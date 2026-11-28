@@ -163,11 +163,13 @@ induced-inflow state cleared the default row reaches -1.9 m in 35.6 s; clearing
 the damping, the unsteady or the previous-step state leaves the stall as it
 was. The hover's inflow velocity is carried on stopped wings into the water and
 holds about the 2.6 N by which a full tank is heavy. The surfacing phase already
-clears the same state when the machine comes afloat. This is a limitation of the
-inflow model (it has no decay for a stopped wing and no change of medium), kept
-as a flag; the model is not edited here.
+clears the same state when the machine comes afloat. Why the state
+lasts about 85 s and then lets go, and why the wetting row does not stall, are
+both unexplained; the model is not edited here.
 
-Frozen for the reported P3-a rows: `reset_parts = {pose phase: ["inflow"]}`,
+Frozen for the reported P3-a rows (an intervention of the harness on solver
+state, not something the machine does; P4's rows will carry it too):
+`reset_parts = {pose phase: ["inflow"]}`,
 i.e. the inflow state is cleared once, when the stroke has stopped and the
 wings start to move flat. Nothing else changes. Without it the default dive
 still happens, about 85 s later (the two rows above).
@@ -236,3 +238,22 @@ Flags (printed, not conditions):
 
 Not done in P3: a dt/2 repeat (P4 asks it of the final row); a commanded turn
 in the air; P1b, P1c, P2b.
+
+## Checks after the read (2026-11-29, same day; no new rollout)
+
+- **The beach touchdown is hard.** At the touch the beat-mean velocity of the
+  CoM (x, y, z; m/s) is (0.04, 0.03, -0.90), (-0.20, 0.04, -0.55) and, wetting,
+  (-0.34, 0.26, -0.48) on the three reported rows, and (-0.40, -0.07, -0.37),
+  (-0.42, -0.14, -0.45) on the two tuning rows, against a commanded descent of
+  0.15 m/s. Condition 4 reads only the end state (standing, 0.99 W, at rest),
+  which these meet; it does not show a controlled touchdown. The 22 to 35 W
+  contact is this arrival. It ends upright on all five.
+- **The descent drifts toward the water** on all five beach landings: -0.58 to
+  -1.59 m along x during the descent, and the machine stands 0.45 to 1.96 m
+  short of its target along x (y within 0.15 m in default, 0.89 m in wetting).
+  A target for P4's last landing needs at least 2 m of beach behind it, more
+  with the surfacing drift.
+- **The 31.9 and 56.3 W on the beach starts** are at t 0.52 and 0.24 s of the
+  first settle, while the machine placed over the slope comes to rest on it
+  (roll and pitch go from 0 to about 6 and 3 deg); after 1 s the load is 0.99 W.
+  They are the placement, not standing across the slope.
