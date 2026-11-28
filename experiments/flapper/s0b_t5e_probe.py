@@ -211,6 +211,8 @@ def mission4(job) -> dict:
             ramp_beats, out_s, after = ph.get("ramp_beats", 3.0), ph.get("out_s", 0.4), ph.get("after", 3.0)
             go = ph.get("go")                                  # PA: the hold point moved (dx, dy) at v, then held stay_s
             t_go = t_ref = None
+            pint = ph.get("p_int")                             # PA tuning: a slow integral of the position error, added to the hold point
+            p_ref, p_I = law.p0.copy(), np.zeros(2)
             off0 = z_start - float(mc.env.ground_height(float(mc.com()[0])))   # the CoM's resting height over what it stands on
         if kind == "swim" and not still:
             R0 = d.xmat[mc.hull].reshape(3, 3).copy()
@@ -329,7 +331,7 @@ def mission4(job) -> dict:
                     if t - t_hold >= hold_s:
                         if go:
                             sub, t_go = "go", t
-                            p_a = law.p0.copy()
+                            p_a = p_ref.copy()
                             p_b = p_a + np.array([go.get("dx", 0.0), go.get("dy", 0.0)])
                             D_go = float(np.linalg.norm(p_b - p_a))
                             st["go"] = dict(t_go=t, p_a=p_a.tolist(), p_b=p_b.tolist(), v=go["v"])
@@ -340,7 +342,8 @@ def mission4(job) -> dict:
                 elif sub == "go":
                     Ht = H
                     s_ref = min(D_go, go["v"] * (t - t_go))
-                    law.p0 = p_a + (p_b - p_a) * (s_ref / D_go if D_go > 0 else 0.0)
+                    p_ref = p_a + (p_b - p_a) * (s_ref / D_go if D_go > 0 else 0.0)
+                    law.p0 = p_ref + p_I
                     if t_ref is None and s_ref >= D_go:
                         t_ref = t
                         st["go"]["t_ref"] = t
@@ -365,6 +368,15 @@ def mission4(job) -> dict:
                     done = t - t_out >= out_s + after
                 else:
                     law.H_t = z_start + Ht
+                if pint and sub in ("hold", "go", "down") and k % 10 == 0:
+                    e_p = com[:2] - p_ref
+                    if float(np.linalg.norm(e_p)) < pint.get("band", 2.0) and not (sub == "go" and t_ref is None and pint.get("hold_in_ramp")):
+                        p_I = p_I - pint["ki"] * e_p * 10 * dt
+                        nI = float(np.linalg.norm(p_I))
+                        if nI > pint.get("lim", 4.0):
+                            p_I = p_I * (pint.get("lim", 4.0) / nI)
+                    law.p0 = p_ref + p_I
+                    st["p_I"] = p_I.tolist()
                 if sub == "up" and tp > ph.get("T_up_max", 12.0):
                     done = True
                     st["never_reached"] = True

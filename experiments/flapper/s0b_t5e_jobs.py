@@ -232,6 +232,53 @@ def _pa_b():
             mission("pab_transit_y180_wetting", "wetting", seq, start="ground", x0=18.0, yaw0_deg=180.0)]
 
 
+@reg("pa_t1")
+def _pa_t1():
+    """Tuning rows (the first PA run did not arrive in its stay): reference speed, tilt cap, position integral."""
+    out = []
+    PI = dict(ki=0.05, band=2.0, lim=4.0)
+    for nm, v, tm in (("A", 0.4, 0.25), ("B", 0.8, 0.40), ("C", 1.2, 0.55)):
+        for k, dx in (("px", 10.0), ("mx", -10.0)):
+            out.append(mission(f"pat1_{nm}_{k}", True, [dict(kind="settle", T=5.0), go_fly(dx, 0.0, v=v, stay=20.0, p_int=PI)],
+                               z_float=ZF + 0.005, law_gains=dict(tilt_max=tm)))
+    out.append(mission("pat1_zero_float", True, [dict(kind="settle", T=5.0), go_fly(0.0, 0.0, stay=30.0, p_int=PI)], z_float=ZF + 0.005))
+    out.append(mission("pat1_zero_beach", True, [dict(kind="settle", T=5.0), go_fly(0.0, 0.0, stay=30.0, p_int=PI)], start="ground", x0=18.0, yaw0_deg=0.0))
+    return out
+
+
+PINT = dict(ki=0.05, band=2.0, lim=4.0, hold_in_ramp=True)
+
+
+@reg("pa_t2")
+def _pa_t2():
+    """Tuning: the cap left at 0.25 rad (0.40 and 0.55 gave 73 deg tilts and one inversion), reference at 0.35 m/s, no integration while the point moves."""
+    return [mission(f"pat2_{k}", True, [dict(kind="settle", T=5.0), go_fly(dx, dy, v=0.35, stay=25.0, p_int=PINT)], z_float=ZF + 0.005)
+            for k, (dx, dy) in dict(px=(10.0, 0.0), mx=(-10.0, 0.0), py=(0.0, 10.0)).items()]
+
+
+@reg("pa_rep")
+def _pa_rep():
+    """PA reported rows on the fresh starts of PREREG_PA_air.md, with the settings frozen after tuning (v 0.35, PINT)."""
+    V, ST = 0.35, 25.0
+    seq = lambda dx, dy, stay=ST: [dict(kind="settle", T=5.0), go_fly(dx, dy, v=V, stay=stay, p_int=PINT)]
+    c, s_ = math.cos(math.radians(60.0)), math.sin(math.radians(60.0))
+    legs = dict(ahead=(8 * c, 8 * s_), astern=(-8 * c, -8 * s_), left=(-8 * s_, 8 * c), right=(8 * s_, -8 * c))
+    zero = seq(0.0, 0.0, stay=ST + 8.0 / V)
+    fl = dict(z_float=ZF + 0.005, yaw0_deg=60.0)
+    out = [mission(f"par_float_{k}_default", True, seq(*d), **fl) for k, d in legs.items()]
+    out += [mission(f"par_float_{k}_wetting", "wetting", seq(*legs[k]), **fl) for k in ("ahead", "astern")]
+    out += [mission("par_float_zero_default", True, zero, **fl), mission("par_float_zero_wetting", "wetting", zero, **fl),
+            mission("par_float_still_default", True, zero, still=True, **fl)]
+    bz = seq(0.0, 0.0, stay=ST + 10.0 / V)
+    out += [mission(f"par_beach_{k}_default", True, seq(0.0, dy), start="ground", x0=22.0, yaw0_deg=135.0) for k, dy in (("py", 10.0), ("my", -10.0))]
+    out += [mission("par_beach_zero_default", True, bz, start="ground", x0=22.0, yaw0_deg=135.0)]
+    tr = seq(-40.0, 0.0)
+    out += [mission("par_transit_y45_default", True, tr, start="ground", x0=16.0, yaw0_deg=45.0),
+            mission("par_transit_y225_default", True, tr, start="ground", x0=16.0, yaw0_deg=225.0),
+            mission("par_transit_y225_wetting", "wetting", tr, start="ground", x0=16.0, yaw0_deg=225.0)]
+    return out
+
+
 if __name__ == "__main__":
     name = sys.argv[1]
     jobs = JOBS[name]()

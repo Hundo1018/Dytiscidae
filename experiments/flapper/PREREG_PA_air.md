@@ -103,3 +103,33 @@ x 16, headings 45 and 225.
 
 Owed and not part of the pass: the stage figure from the built model (a user
 condition; PA is not called done without it).
+
+## First run (2026-11-28; `results/PA_rows.jsonl`, 15 rows): not met, so they are tuning rows
+
+0 QACC resets, 0 limiter steps, no abort on all 15; every row came down afloat
+or standing. But no leg arrived inside its stay. With the tilt capped at
+0.25 rad the machine's top speed was 0.49 m/s nose first, 0.80 m/s tail first
+and 1.14 m/s abeam, against a point moving at 1.5 m/s (lag 6 to 30 m), and it
+was still moving at the end of the stay (0.1 to 0.8 m/s). The zero-command
+twins sat 0.53 to 0.75 m astern of their point in the stay and went on
+drifting in the descent (the beach twin landed 2.4 m down the slope). The
+transit flown tail first did reach the water and landed afloat at x -22.3.
+A P2a row re-run with the new code: 0.0 difference from its stored trace.
+
+## Tuning (`results/PA_tune.jsonl`, 11 rows; harness only, the law is not edited)
+
+- Tilt cap 0.40 and 0.55 rad (`law_gains`): tilts of 73 deg, one row inverted.
+  The cap stays at 0.25 rad; the machine is slow in the air, and that is kept
+  as a fact about it (most of all nose first).
+- `p_int` (new, off unless named): a slow integral of the position error
+  (ki 0.05 /s, inside 2 m, at most 4 m, not while the point moves) added to the
+  hold point. Zero-command offset 0.72 to 0.75 m became 0.20 to 0.26 m.
+- Point speed 0.35 m/s, stay 25 s: legs of 10 m ahead, astern and abeam
+  arrived at 9.52, 10.71 and 10.26 m, speed at the end 0.01 to 0.06 m/s.
+
+## Reported rows (settings frozen before they run): `s0b_t5e_jobs.py pa_rep`
+
+The fresh starts named above, v 0.35 m/s, stay 25 s, `p_int` as tuned, same
+pass conditions (legs of 8 m afloat, so "within 1.0 m of 8 m"). One change:
+`mission4` cannot place a floating start anywhere but x -30, so the afloat
+rows start there at heading 60, not at x -35.
