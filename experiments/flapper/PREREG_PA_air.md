@@ -184,3 +184,36 @@ Written on the rows:
   lift-off from water; hold drift 0.38 against 0.20 m). Still unexplained.
 
 Not done: the stage figure; the commanded turn in the air (deferred above).
+
+## Checks after the read (2026-11-28, same day)
+
+- **"It stops" does not rest on two endpoints.** Over the last 5 s of the stay
+  the peak-to-peak position is at most 0.35 m along and 0.20 m across on every
+  leg (zero-command twins 0.04 and 0.06 m), and the largest distance from the
+  target 0.76 m; over the last 10 s, 0.79 m, 0.44 m and 1.08 m (the afloat leg
+  ahead is still closing its last 0.4 m then). The trace's path length is not a
+  usable speed: it reads 0.37 m/s for the zero-command twin too (the body's
+  motion inside each beat, sampled every 0.02 s).
+- **The six afloat rows are not fresh evidence.** In still water over a flat
+  surface, heading 60 from the same place is the tuning experiment turned
+  round: tilt, hold drift, lag and cross-track repeat the tuning rows to the
+  digit, and only the leg (8 m against 10 m) is new. The rows that had never
+  been run with the final settings are the beach pair, its twin and the three
+  transits: 5 of 5 legs.
+- Stored rows keep their path with the final code: `p2a_fly_x18_y0_default`
+  and `b24r_nokick_default` re-run, 0.0 from their stored traces.
+- The 23.7 (23.8) weights of contact are at t 5.44 s, 0.44 s after the stroke
+  starts, on the ground, from the starts at headings 135 and 225; heading 45
+  gives 4.1. It is the first beats pressing the machine onto the slope, not a
+  landing. Landings: 21.1, 7.0 and 14.4 on the beach.
+- The wetting transit's touchdown reads -0.65 m/s where the others read -0.17:
+  an instant inside the beat (the vertical speed swings between about -1.0 and
+  +0.6 m/s through each beat in that row's last 6 s); the height falls at the
+  commanded 0.15 m/s. Its within-beat heave near the water is larger than the
+  default rows' and is not explained.
+
+For P3: the chain ends with a take-off from water and a landing on the
+ground. PA-b only flew down the slope. Height is absolute over the start, so
+2 m over the water is 0.9 m over the beach at x 18; the reverse transit needs
+the height referenced to the surface below (or a higher climb), and the
+1.75 m descent drift is then along a slope. It is its own row in P3.
