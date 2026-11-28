@@ -43,3 +43,30 @@ to starts 20, 24, 28 m with headings 45, 135, 270 deg.
 
 Not specified yet (hull on passive skids, flapping thrust; "on land" needs the
 weight on the ground). Written after P2a is read.
+
+## P2a result (2026-11-28; `results/P2_rows.jsonl`, 7 rows, first run, nothing tuned)
+
+| start | stand (ground load, hull movement) | hold height over start | lands (ground load; roll, pitch) | largest contact after 2 s | QACC / limiter |
+|---|---|---|---|---|---|
+| x 18, nose up the slope | 0.99, 0.001 m | 1.81 to 2.04 m, 10 s | 0.99; -0.6, 6.8 | 7.9 weights | 0 / 0 |
+| x 22, across the slope | 0.99, 0.000 m | 1.80 to 2.05 m, 10 s | 0.99; -6.5, -2.0 | 16.2 weights | 0 / 0 |
+| x 26, mostly down the slope | 0.99, 0.000 m | 1.80 to 2.05 m, 10 s | 0.99; 2.5, -6.4 | 12.1 weights | 0 / 0 |
+
+Conditions 1 to 4 are met on 3 of 3 starts at the first run, with B24's law
+unchanged; the three still twins do not rise (0.000 m after the settle). No
+wing touches the ground in any row.
+
+Written on the rows, as the pre-registration says:
+- two landings exceed 10 weights of contact (16.2 and 12.1); the wetting row
+  25.9. Rigid contact: these are flagged, and a repeat with the contact time
+  constant doubled is owed before the chain row;
+- the machine comes down 0.7 to 1.5 m from where it left (0.95 and 1.48 m
+  towards the water in two rows): the hold drifts 0.23 to 0.41 m and the
+  descent adds the rest. Nothing commands position over ground yet;
+- attitude in flight reaches 21 to 26 deg (the lift-off transient seen from
+  the water too); X2 share 0.99.
+
+Not as expected: the wetting row on dry ground is not the default row (lands
+1.60 m against 1.48 m down the slope, heading -13.8 deg against +4.8, contact
+peak 25.9 against 7.9). The entrainment mode acts in air; why is not looked
+into. It does not change the verdict.
