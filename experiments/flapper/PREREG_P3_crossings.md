@@ -137,3 +137,37 @@ Run before the reported rows, as tuning rows on a start no reported row uses
 dive, hold and swim at D 2.0 and 3.0, so the dive starts from what a landing
 leaves and not from a quiet float; and a flight from afloat to x 12 (dx +42)
 at H 3.0, landing on the beach.
+
+## Tuning (2026-11-29; `results/P3_tune.jsonl` 4 rows, `P3_tune_b.jsonl` 2, `P3_tune2.jsonl` 4; read with `p3_read.py`)
+
+All rows: 0 QACC, 0 limiter steps, no abort, no wing contact.
+
+**The flight up the beach** (afloat at x -30 to x 12, H 3.0): landed standing at
+the first run in both modes. `s` 41.52 (default) and 41.82 (wetting) of 42 m,
+cross-track 0.00, footprint never under 2.19 m, ground load 0.99 weights at the
+end, tilt 6.8 deg (the slope), descent drift 1.63 and 1.03 m, contact at
+touchdown 10.9 and 10.1 weights, row peak 27.5 and 21.9. Nothing changed.
+
+**The dive** (hop, land, wings flat, tank to depth, hold, swim):
+
+| row | to within 0.1 m of -D | what happened |
+|---|---|---|
+| wetting, D 2.0 | 32.2 s | holds -1.90 to -2.00, swims off at +0.464 m/s |
+| hinges held, D 2.0 | about 45 s | holds -2.00; swim speed 0.0000 (the ballast alone goes under) |
+| default, D 2.0 | not in 120 s | **sits at -0.53 m with the tank full for about 85 s**, then sinks at 0.06 m/s; at -1.98 after the hold; swims off at +0.382 m/s |
+| default, D 3.0 | not in 120 s | the same stall; -2.55 and still sinking at the end of the hold |
+
+The stall is solver state left by the flight, not the machine. Four rows, each
+clearing one piece of that state when the wings stop (`reset_parts`): with the
+induced-inflow state cleared the default row reaches -1.9 m in 35.6 s; clearing
+the damping, the unsteady or the previous-step state leaves the stall as it
+was. The hover's inflow velocity is carried on stopped wings into the water and
+holds about the 2.6 N by which a full tank is heavy. The surfacing phase already
+clears the same state when the machine comes afloat. This is a limitation of the
+inflow model (it has no decay for a stopped wing and no change of medium), kept
+as a flag; the model is not edited here.
+
+Frozen for the reported P3-a rows: `reset_parts = {pose phase: ["inflow"]}`,
+i.e. the inflow state is cleared once, when the stroke has stopped and the
+wings start to move flat. Nothing else changes. Without it the default dive
+still happens, about 85 s later (the two rows above).

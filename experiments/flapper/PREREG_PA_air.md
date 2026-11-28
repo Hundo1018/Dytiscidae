@@ -217,3 +217,14 @@ ground. PA-b only flew down the slope. Height is absolute over the start, so
 2 m over the water is 0.9 m over the beach at x 18; the reverse transit needs
 the height referenced to the surface below (or a higher climb), and the
 1.75 m descent drift is then along a slope. It is its own row in P3.
+
+## Stage figure (2026-11-29)
+
+The figure owed for this stage is the machine itself, unchanged since `612de08`:
+`figures/S0b_T5e_built.png` (three views, waterlines, the swept-volume map) and
+`figures/S0b_T5e_3d.png` (`s0b_t5e_render.py`), both from the built model.
+Checked against DESIGN_S0b_bold.md Addendum 4: dry mass 2.362 kg, four columns
+r 0.022 m at (0.84, +-0.6) and (-0.41, +-0.6), smallest clearance +0.031 m
+(wing to hull), as probe S reported. The swept-volume file
+(`results/S0b_T5e_envelope_A.npz`) was rebuilt for it. No trajectory figure of
+the PA rows is drawn.

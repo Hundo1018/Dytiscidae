@@ -308,8 +308,9 @@ def _p3_rep():
     A = [dict(id="a14", x0=14.0, yaw=300.0, dx=-36.0, dy=4.0, D=2.0), dict(id="a20", x0=20.0, yaw=110.0, dx=-42.0, dy=-5.0, D=3.0)]
     seq = lambda a: [dict(kind="settle", T=5.0), to_fly(a["dx"], a["dy"])] + dive(a["D"])
     gr = lambda a: dict(start="ground", x0=a["x0"], yaw0_deg=a["yaw"])
-    out = [mission(f"p3a_{a['id']}_default", True, seq(a), **gr(a)) for a in A]
-    out.append(mission("p3a_a14_wetting", "wetting", seq(A[0]), **gr(A[0])))
+    RI = dict(reset_parts={"2": ["inflow"]})          # frozen after tuning: the hover's inflow state cleared when the wings stop for the dive
+    out = [mission(f"p3a_{a['id']}_default", True, seq(a), **gr(a), **RI) for a in A]
+    out.append(mission("p3a_a14_wetting", "wetting", seq(A[0]), **gr(A[0]), **RI))
     out.append(mission("p3a_a14_nobal_default", True, [dict(kind="settle", T=5.0), to_fly(A[0]["dx"], A[0]["dy"]), dict(kind="settle", T=60.0)], **gr(A[0])))
     out.append(mission("p3a_float_still_default", True, [dict(kind="settle", T=5.0)] + dive(2.0), still=True, z_float=ZF + 0.005, yaw0_deg=300.0))
     B = [dict(id="b11", depth=2.4, roll0_deg=-3.0, pitch0_deg=2.0, yaw0=160.0, tank_eps=0.02, dx=41.0, dy=3.0),
