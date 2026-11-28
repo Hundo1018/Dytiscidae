@@ -279,6 +279,50 @@ def _pa_rep():
     return out
 
 
+def dive(D, hold=10.0, swim_T=20.0):
+    """P3-a: from afloat with the stroke stopped: wings flat, the tank to depth D, a hold, then the swim law as it stands."""
+    return [dict(kind="pose", to="flat", T=3.0), dict(kind="ballast", depth=D, until="depth", T=120.0),
+            dict(kind="ballast", depth=D, T=hold), swim(T=swim_T)]
+
+
+def to_fly(dx, dy, H=2.0, stay=25.0):
+    return go_fly(dx, dy, v=0.35, stay=stay, p_int=PINT, H=H)
+
+
+@reg("p3_t1")
+def _p3_t1():
+    """P3 tuning rows (PREREG_P3_crossings.md), afloat at x -30, heading 0: hop, land, dive, hold, swim; and the flight up the beach."""
+    fl = dict(z_float=ZF + 0.005)
+    hop = [dict(kind="settle", T=5.0), fly(hold=5.0)]
+    out = [mission(f"p3t_dive{int(D * 10)}_default", True, hop + dive(D), **fl) for D in (2.0, 3.0)]
+    out.append(mission("p3t_dive20_wetting", "wetting", hop + dive(2.0), **fl))
+    out.append(mission("p3t_dive20_still", True, hop + dive(2.0), still=True, **fl))
+    out.append(mission("p3t_up_default", True, [dict(kind="settle", T=5.0), to_fly(42.0, 0.0, H=3.0)], **fl))
+    out.append(mission("p3t_up_wetting", "wetting", [dict(kind="settle", T=5.0), to_fly(42.0, 0.0, H=3.0)], **fl))
+    return out
+
+
+@reg("p3_rep")
+def _p3_rep():
+    """P3 reported rows on the starts of PREREG_P3_crossings.md."""
+    A = [dict(id="a14", x0=14.0, yaw=300.0, dx=-36.0, dy=4.0, D=2.0), dict(id="a20", x0=20.0, yaw=110.0, dx=-42.0, dy=-5.0, D=3.0)]
+    seq = lambda a: [dict(kind="settle", T=5.0), to_fly(a["dx"], a["dy"])] + dive(a["D"])
+    gr = lambda a: dict(start="ground", x0=a["x0"], yaw0_deg=a["yaw"])
+    out = [mission(f"p3a_{a['id']}_default", True, seq(a), **gr(a)) for a in A]
+    out.append(mission("p3a_a14_wetting", "wetting", seq(A[0]), **gr(A[0])))
+    out.append(mission("p3a_a14_nobal_default", True, [dict(kind="settle", T=5.0), to_fly(A[0]["dx"], A[0]["dy"]), dict(kind="settle", T=60.0)], **gr(A[0])))
+    out.append(mission("p3a_float_still_default", True, [dict(kind="settle", T=5.0)] + dive(2.0), still=True, z_float=ZF + 0.005, yaw0_deg=300.0))
+    B = [dict(id="b11", depth=2.4, roll0_deg=-3.0, pitch0_deg=2.0, yaw0=160.0, tank_eps=0.02, dx=41.0, dy=3.0),
+         dict(id="b14", depth=3.1, roll0_deg=2.0, pitch0_deg=-3.0, yaw0=250.0, tank_eps=0.03, dx=44.0, dy=-4.0)]
+    up = lambda dx, dy, stay=25.0: [surface(), dict(kind="pose", to="raised", T=2.0), dict(kind="settle", T=4.0), to_fly(dx, dy, H=3.0, stay=stay)]
+    st = lambda b: {k: b[k] for k in ("depth", "roll0_deg", "pitch0_deg", "yaw0", "tank_eps")}
+    out += [deep(f"p3b_{b['id']}_default", True, up(b["dx"], b["dy"]), **st(b)) for b in B]
+    out.append(deep("p3b_b11_wetting", "wetting", up(B[0]["dx"], B[0]["dy"]), **st(B[0])))
+    out.append(deep("p3b_b11_zero_default", True, up(0.0, 0.0, stay=25.0 + 41.0 / 0.35), **st(B[0])))
+    out.append(deep("p3b_b11_still_default", True, up(B[0]["dx"], B[0]["dy"]), still=True, **st(B[0])))
+    return out
+
+
 if __name__ == "__main__":
     name = sys.argv[1]
     jobs = JOBS[name]()
