@@ -65,6 +65,40 @@ T_max 90 s). The choice is the setting with the smallest trigger-to-rest
 displacement, ties broken by the peak contact; a second batch is allowed only
 on the axes above. Settings are frozen in this file before a reported row runs.
 
+## Tuning (2026-11-29; `results/PL_tune_a.jsonl`, `_b`, `_c`: 11 rows, one batch; read with `pl_read.py`)
+
+All 11: 0 QACC, 0 limiter steps, no abort, wing contact 0; all end standing (0.99 W) or afloat.
+
+| surface | setting | first touch to rest | flying after the first touch | peak contact | tilt max after the trigger |
+|---|---|---|---|---|---|
+| water | stored | 1.90 m | 3.13 s | 0 | 7.4 deg |
+| water | first, out 1.5 s | 0.78 m | 0 | 0 | 9.9 |
+| water | first, out 0.4 s | **0.33 m** | 0 | 0 | 8.7 |
+| water | first, out 0.4 s, freeze | 0.35 m | 0 | 0 | 8.7 |
+| water | drop from 0.5 m | 0.44 m | 0 | 0 | 21.4 |
+| beach | stored | 1.83 m | 5.04 s | 30.5 W | 12.5 |
+| beach | first, out 1.5 s | 0.26 m | 0 | 31.8 W | 17.3 |
+| beach | first, out 0.4 s | **0.13 m** | 0 | 32.2 W | 18.2 |
+| beach | first, out 0.4 s, freeze | 0.15 m | 0 | 39.4 W | 19.2 |
+| beach | drop from 0.5 m | 0.06 m | 0 | 77.2 W | 25.6 |
+
+- The first immersion is at 0.09 m over the resting height and the first contact at 0.15 m: the stored rows flew on
+  3 to 5 s past it. With the stroke out at the first touch the displacement falls from 1.8-1.9 m to 0.13 m (beach)
+  and 0.33 m (water). Competing (a) is out for the drift.
+- **The peak contact does not move**: 29 to 39 W in every flown beach row, against 77 W for the drop. It is the first
+  touch itself, at an instantaneous vertical speed of -0.6 to -1.3 m/s (the body's per-beat heave, about +-1 m/s on a
+  commanded 0.15 m/s), on a rigid contact. The trigger does not address it and nothing in this file will: competing
+  (a) stands for the contact. L4's contact clause against the stored twin is expected to fail and is left as written.
+- The loops during the stroke-out are not the cause (freeze is no better: 0.15 against 0.13 m, 39 against 32 W).
+- Gate row (beach x 14 to the world point (17.0, 2.0)): the gate opened after 38.1 s with no timeout, 0.19 m from
+  the point at the descent's start, at rest 0.08 m from it.
+
+**Frozen for the reported rows:** `touch_on="first"`, `out_s=0.4`, loops on, `go.to` with
+`gate=dict(r=0.25, s=3.0, T_max=90.0)`; everything else as PA froze it (v 0.35, PINT, v_dn 0.15).
+Reported world points: beach x 18 heading 30 to (22.0, 3.0); beach x 24 heading 200 to (20.0, -3.5); afloat x -30
+heading 75 to (-26.0, 3.0). P3-b again: rest at depth 2.7 m (heading 100, roll 2, pitch 2 deg, tank offset 0.02) to
+the beach point (13.0, 2.0) at H 3.0. P3-a again: beach x 17 heading 60 to the water point (-24.0, -3.0), under to 2.5 m.
+
 ## Reads (each landing)
 
 `touch.v_beat_mean` is no longer evidence (with an early trigger it reads the

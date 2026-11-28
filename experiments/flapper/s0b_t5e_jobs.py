@@ -342,6 +342,33 @@ def _pl_t1():
     return out
 
 
+@reg("pl_rep")
+def _pl_rep():
+    """PL reported rows (PREREG_PL_landing.md), settings as frozen there; the stored and drop twins on the same starts."""
+    tr = dict(touch_ref="surface", off_water=0.088, off_ground=0.133)
+    new = dict(FIRST, out_s=0.4)
+    drop = dict(touch_dz=0.5, out_s=0.1, out_law="freeze")
+    S = dict(b18=(dict(start="ground", x0=18.0, yaw0_deg=30.0), (18.0, 0.0), (22.0, 3.0)),
+             b24=(dict(start="ground", x0=24.0, yaw0_deg=200.0), (24.0, 0.0), (20.0, -3.5)),
+             w=(dict(z_float=ZF + 0.005, yaw0_deg=75.0), (-30.0, 0.0), (-26.0, 3.0)))
+    to = lambda pt, kw: [dict(kind="settle", T=5.0), fly(hold=5.0, go=dict(to=list(pt), v=0.35, stay_s=25.0, gate=GATE), p_int=PINT, **tr, **kw)]
+    out = []
+    for k, (st, p0, p1) in S.items():
+        out.append(mission(f"plr_{k}_default", True, to(p1, new), **st))
+        out.append(mission(f"plr_{k}_zero_default", True, to(p0, new), **st))
+        out.append(mission(f"plr_{k}_stored_default", True, [dict(kind="settle", T=5.0), go_fly(p1[0] - p0[0], p1[1] - p0[1], v=0.35, stay=25.0, p_int=PINT)], **st))
+        out.append(mission(f"plr_{k}_drop_default", True, to(p1, drop), **st))
+    out.append(mission("plr_b18_wetting", "wetting", to(S["b18"][2], new), **S["b18"][0]))
+    out.append(mission("plr_w_wetting", "wetting", to(S["w"][2], new), **S["w"][0]))
+    upw = lambda pt: [surface(), dict(kind="pose", to="raised", T=2.0), dict(kind="settle", T=4.0),
+                      fly(hold=5.0, H=3.0, go=dict(to=list(pt), v=0.35, stay_s=25.0, gate=GATE), p_int=PINT, **tr, **new)]
+    b = dict(depth=2.7, roll0_deg=2.0, pitch0_deg=2.0, yaw0=100.0, tank_eps=0.02)
+    out.append(deep("plr_p3b_default", True, upw((13.0, 2.0)), **b))
+    out.append(deep("plr_p3b_wetting", "wetting", upw((13.0, 2.0)), **b))
+    out.append(mission("plr_p3a_default", True, to((-24.0, -3.0), new) + dive(2.5), start="ground", x0=17.0, yaw0_deg=60.0, reset_parts={"2": ["inflow"]}))
+    return out
+
+
 if __name__ == "__main__":
     name = sys.argv[1]
     jobs = JOBS[name]()
