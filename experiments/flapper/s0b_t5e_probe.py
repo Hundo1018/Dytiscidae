@@ -213,6 +213,10 @@ def mission4(job) -> dict:
             t_go = t_ref = None
             pint = ph.get("p_int")                             # PA tuning: a slow integral of the position error, added to the hold point
             p_ref, p_I = law.p0.copy(), np.zeros(2)
+            touch_on, out_law = ph.get("touch_on"), ph.get("out_law", "fly")   # PL: "first" = the stroke goes out at the first contact
+            gate = (go or {}).get("gate")                      # or first immersion of the descent; the descent waits on the position error
+            fc_t = fw_t = t_ok = None
+            W_now = mc.mass * G
             off0 = z_start - float(mc.env.ground_height(float(mc.com()[0])))   # the CoM's resting height over what it stands on
         if kind == "swim" and not still:
             R0 = d.xmat[mc.hull].reshape(3, 3).copy()
@@ -332,7 +336,7 @@ def mission4(job) -> dict:
                         if go:
                             sub, t_go = "go", t
                             p_a = p_ref.copy()
-                            p_b = p_a + np.array([go.get("dx", 0.0), go.get("dy", 0.0)])
+                            p_b = np.array(go["to"], float) if "to" in go else p_a + np.array([go.get("dx", 0.0), go.get("dy", 0.0)])
                             D_go = float(np.linalg.norm(p_b - p_a))
                             st["go"] = dict(t_go=t, p_a=p_a.tolist(), p_b=p_b.tolist(), v=go["v"])
                         else:
@@ -347,7 +351,14 @@ def mission4(job) -> dict:
                     if t_ref is None and s_ref >= D_go:
                         t_ref = t
                         st["go"]["t_ref"] = t
-                    if t_ref is not None and t - t_ref >= go.get("stay_s", 10.0):
+                    ready = t_ref is not None and t - t_ref >= go.get("stay_s", 10.0)
+                    if gate and t_ref is not None:                 # PL: the beat-mean position within r of the point for s seconds, or T_max
+                        e_g = float(np.linalg.norm(np.mean([b_[2][:2] for b_ in law.buf], 0) - p_b))
+                        t_ok = None if e_g > gate["r"] else (t if t_ok is None else t_ok)
+                        ready = (t_ok is not None and t - t_ok >= gate["s"]) or t - t_ref >= gate["T_max"]
+                        if ready:
+                            st["go"].update(gate_s=t - t_ref, gate_err=e_g, gate_timeout=bool(t - t_ref >= gate["T_max"]))
+                    if ready:
                         st["go"]["t_end"] = t
                         if not ph.get("land", True):
                             done = True
@@ -358,14 +369,25 @@ def mission4(job) -> dict:
                     if ph.get("touch_ref") == "surface":           # PA: the surface under it now, not the one it left
                         gh_ = float(mc.env.ground_height(float(com[0])))
                         z_touch = gh_ + (ph.get("off_water", off0) if gh_ <= 1e-9 else ph.get("off_ground", off0))
-                    if com[2] <= z_touch + ph.get("touch_dz", 0.03):
+                    if fc_t is None and d.ncon and mc.contact_load() > 0:
+                        fc_t = t
+                        st["first_contact"] = dict(t=t, z_over_rest=float(com[2] - z_touch))
+                    if fw_t is None and s.diag.buoyancy > 0.02 * W_now:
+                        fw_t = t
+                        st["first_wet"] = dict(t=t, z_over_rest=float(com[2] - z_touch), buoy_W=float(s.diag.buoyancy / W_now))
+                    low = com[2] <= z_touch + ph.get("touch_dz", 0.03)
+                    if low or (touch_on == "first" and (fc_t is not None or fw_t is not None)):
                         sub, t_out = "out", t
                         vb = np.array([b_[2] for b_ in law.buf])
-                        st["touch"] = dict(t=t, vz=float(d.qvel[2]), att=list(att()),
+                        st["touch"] = dict(t=t, vz=float(d.qvel[2]), att=list(att()), com=com.tolist(), z_over_rest=float(com[2] - z_touch),
+                                           why="height" if low else ("contact" if fc_t is not None else "wet"),
                                            v_beat_mean=((vb[-1] - vb[0]) / max((len(vb) - 1) * 10 * dt, 1e-9)).tolist())
                 if sub == "out":
                     osc = osc * (1.0 - P2._smooth((t - t_out) / out_s))
                     done = t - t_out >= out_s + after
+                    st["out_tilt_max"] = max(st.get("out_tilt_max", 0.0), math.degrees(math.acos(min(max(float(d.xmat[mc.hull].reshape(3, 3)[2, 2]), -1.0), 1.0))))
+                    if d.ncon:
+                        st["out_contact"] = max(st.get("out_contact", 0.0), float(mc.contact_load()))
                 else:
                     law.H_t = z_start + Ht
                 if pint and sub in ("hold", "go", "down") and k % 10 == 0:
@@ -380,7 +402,10 @@ def mission4(job) -> dict:
                 if sub == "up" and tp > ph.get("T_up_max", 12.0):
                     done = True
                     st["never_reached"] = True
-                law.step()
+                if sub == "out" and out_law == "freeze":           # PL: the last commands held while the stroke goes out
+                    law.ph += 2 * math.pi * law.f * dt
+                else:
+                    law.step()
                 q, qd = law.targets(osc=osc)
                 qd = qd * osc
                 rb = P2._smooth(tp / 0.3)                           # from the last target into the law's

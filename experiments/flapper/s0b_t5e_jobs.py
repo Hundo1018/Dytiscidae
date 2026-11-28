@@ -324,6 +324,24 @@ def _p3_rep():
     return out
 
 
+FIRST = dict(touch_on="first")
+GATE = dict(r=0.25, s=3.0, T_max=90.0)
+
+
+@reg("pl_t1")
+def _pl_t1():
+    """PL tuning rows (PREREG_PL_landing.md): short hops, afloat at x -30 heading 0 and standing at x 14 heading 135."""
+    var = dict(base=dict(), first15=dict(FIRST), first04=dict(FIRST, out_s=0.4), first04f=dict(FIRST, out_s=0.4, out_law="freeze"),
+               drop=dict(touch_dz=0.5, out_s=0.1, out_law="freeze"))
+    tr = dict(touch_ref="surface", off_water=0.088, off_ground=0.133)
+    hop = lambda kw: [dict(kind="settle", T=5.0), fly(hold=5.0, **tr, **kw)]
+    out = [mission(f"plt_w_{k}", True, hop(kw), z_float=ZF + 0.005) for k, kw in var.items()]
+    out += [mission(f"plt_b_{k}", True, hop(kw), start="ground", x0=14.0, yaw0_deg=135.0) for k, kw in var.items()]
+    g = fly(hold=5.0, go=dict(to=[17.0, 2.0], v=0.35, stay_s=25.0, gate=GATE), p_int=PINT, **tr, **var["first04"])
+    out.append(mission("plt_b_gate", True, [dict(kind="settle", T=5.0), g], start="ground", x0=14.0, yaw0_deg=135.0))
+    return out
+
+
 if __name__ == "__main__":
     name = sys.argv[1]
     jobs = JOBS[name]()
