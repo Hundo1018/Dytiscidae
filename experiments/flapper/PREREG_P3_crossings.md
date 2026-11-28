@@ -171,3 +171,68 @@ Frozen for the reported P3-a rows: `reset_parts = {pose phase: ["inflow"]}`,
 i.e. the inflow state is cleared once, when the stroke has stopped and the
 wings start to move flat. Nothing else changes. Without it the default dive
 still happens, about 85 s later (the two rows above).
+
+## P3 result (2026-11-29; `results/P3_rep_a.jsonl`, `_b`, `_c`: 10 rows, one run on the starts above, settings as frozen)
+
+Every row: 0 QACC resets, 0 limiter steps, no abort, no wing contact.
+
+**P3-a, air to water.** Conditions 1 to 7 are met on both default rows and on the wetting row.
+
+| row | flight: s of D, cross | never under | dive: to within 0.1 m of -D | hold (10 s), end | roll, pitch max / at end | end of hold: speed, fill | swim from 6 s; heading; depth change |
+|---|---|---|---|---|---|---|---|
+| beach x 14, D 2.0, default | 36.75 of 36.22, -0.35 | 1.97 m | 35.4 s | -1.90 to -1.99, -1.989 | 0.0, 3.7 / 0.0, 1.4 | 0.004 m/s, 0.949 | +0.382 m/s; +0.9 deg; 0.37 m up |
+| beach x 20, D 3.0, default | 42.46 of 42.30, +0.25 | 1.93 m | 50.9 s | -2.90 to -2.99, -2.987 | 0.0, 3.7 / 0.0, 1.4 | 0.004 m/s, 0.950 | +0.383 m/s; +1.4 deg; 0.45 m up |
+| beach x 14, D 2.0, wetting | 36.65 of 36.22, -0.27 | 1.97 m | 35.5 s | -1.90 to -1.99, -1.993 | 0.0, 3.7 / 0.0, 1.6 | 0.010 m/s, 0.950 | +0.464 m/s; -4.6 deg; 0.37 m up |
+
+Contact load is 0 from the start of the dive to the end of every row. The two
+default rows end the hold 1.00 m apart, each at the depth it was given.
+
+Nulls: with the ballast held the machine stays afloat for the 60 s (CoM height
+0.085 to 0.086 m, tank 0). With the hinges held from afloat the ballast alone
+takes it to -2.00 m and holds it there (as expected: going under is the tank's
+doing), and its speed in the swim phase is 0.0000 m/s.
+
+**P3-b, water to air to ground.** Conditions 1, 3, 4 and 5 are met on both
+default rows and the wetting row. Condition 2 is met in the reads it lists
+(arrival, stop, peak to peak); its last clause is not met as written.
+
+| row | surfacing | flight: s of D, cross; speed, peak to peak in the last 5 s | footprint never under | end: load, speed, tilt | touchdown contact |
+|---|---|---|---|---|---|
+| depth 2.4, to +41/+3, default | afloat at 71 s, roll 3.2, pitch 3.6 max | 41.43 of 41.11, -0.33; 0.018 m/s, 0.09 m | 2.25 m | 0.99 W, 0.000, 6.9 deg | 35.0 W |
+| depth 3.1, to +44/-4, default | afloat at 93 s, 2.4, 2.0 | 44.84 of 44.18, +0.14; 0.024 m/s, 0.13 m | 2.06 m | 0.99 W, 0.000, 6.8 deg | 22.0 W |
+| depth 2.4, to +41/+3, wetting | afloat at 66 s, 3.8, 3.7 | 41.62 of 41.11, +0.23; 0.012 m/s, 0.09 m | 1.70 m | 0.99 W, 0.000, 6.9 deg | 31.2 W |
+
+Not met as written:
+- "the two rows end 3 m apart along x": they stand at x 10.87 and 11.51. The
+  target is set from where the machine takes off, and the two surfacings left
+  it at x -29.68 and -31.40 (the wetting row at -25.31: 4.9 m of drift while
+  surfacing); the descents then drifted 0.87 and 1.80 m. Each row flew the leg
+  it was given (41.43 against 44.84 m, y +3.89 against -3.92), so the command
+  is answered both ways, but a place on the beach is not reached to better than
+  about 2 m. The clause asked a world position of a relative command.
+- the zero-command null "comes down within 1.0 m of where it left the water":
+  1.99 m. It held its point through the stay (s 0.00, peak to peak 0.04 m); the
+  1.99 m is drift in the descent from 3 m.
+
+The hinges-held null: the ballast-only rise reaches the surface (not counted)
+and the machine does not leave the water (highest CoM 0.08 m).
+
+Flags (printed, not conditions):
+- descent drift 0.87 to 2.36 m, larger than PA's 0.7 to 1.75 m; from 3 m it is
+  about 2 m. A landing at a chosen spot is not shown.
+- contact over 10 weights: on the beach starts 31.9 and 56.3 W in the first
+  settle (the placement onto the slope) and 27.0 and 25.3 W at stroke start-up;
+  at the beach touchdowns 35.0, 22.0 and 31.2 W. The repeat with the contact
+  time constant doubled is still owed.
+- the default dive needs the inflow state cleared (Tuning, above); without it,
+  about 85 s more.
+- the swim after the dive rises 0.37 to 0.45 m in 20 s against a 0.5 m line
+  (P1a: 0.38 m in 30 s): P1c, depth hold on command, is still open.
+- surfacing drifts 0.7 to 4.9 m sideways before the take-off.
+- torque: stroke 96 N m in the swim, sweep 97 and stroke 70 to 78 in the
+  surfacing (over the witness); X2 share 1.00 on every flight.
+- default and wetting still differ in the air (tilt max 12.7 against 19.4 on
+  the same transit); unexplained.
+
+Not done in P3: a dt/2 repeat (P4 asks it of the final row); a commanded turn
+in the air; P1b, P1c, P2b.
