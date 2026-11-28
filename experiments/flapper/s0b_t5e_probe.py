@@ -95,9 +95,13 @@ def mission4(job) -> dict:
     start = job.get("start", "float")
     cfg = job.get("law") or law_cfg_e(gains=job.get("law_gains"))
     Pl = dict(LW.LEVEL, **cfg.get("P", {}))
-    mc = _make("water", 0.0 if start == "float" else T5.F_NEUTRAL, job.get("motor", "x4"), dt,
-               z=job.get("z_float", Z_FLOAT) if start == "float" else -job.get("depth", 3.0), g=job.get("geom"),
-               mod=job.get("mod", "s0b_t5e_machine"))
+    if start == "ground":                                  # on the beach at ``x0`` (PREREG_P2_land.md): built over it, then
+        mc = _make("land", 0.0, job.get("motor", "x4"), dt, z=5.0, x=job.get("x0", 20.0), g=job.get("geom"),   # lowered onto it below
+                   mod=job.get("mod", "s0b_t5e_machine"))
+    else:
+        mc = _make("water", 0.0 if start == "float" else T5.F_NEUTRAL, job.get("motor", "x4"), dt,
+                   z=job.get("z_float", Z_FLOAT) if start == "float" else -job.get("depth", 3.0), g=job.get("geom"),
+                   mod=job.get("mod", "s0b_t5e_machine"))
     d, s, m = mc.d, mc.env.solver, mc.m
     s.entrainment = job.get("entrainment", True)
     n = len(mc.aid)
@@ -120,7 +124,7 @@ def mission4(job) -> dict:
     for tag in ("FR", "HR"):
         q_flipR[mc.ix[(tag, "feather")]] = -math.pi
     POSE = dict(raised=q_raised, flat=q_flat, sink=q_sink, swim=q_swim, flipped=q_flip, flipL=q_flipL, flipR=q_flipR)
-    q_now = POSE[job.get("pose0", "raised" if start == "float" else "sink")].copy()
+    q_now = POSE[job.get("pose0", "raised" if start in ("float", "ground") else "sink")].copy()
     d.qpos[mc.qad] = q_now
     d.qpos[3:7] = (math.cos(math.radians(job.get("yaw0_deg", 0.0)) / 2), 0.0, 0.0, math.sin(math.radians(job.get("yaw0_deg", 0.0)) / 2))
     if job.get("roll0_deg") or job.get("pitch0_deg"):            # an initial attitude (B25's starts): yaw, then pitch, then roll
@@ -135,6 +139,8 @@ def mission4(job) -> dict:
     if start == "deep":
         d.qpos[2] += -job.get("depth", 3.0) - float(mc.com()[2])
         mc.mj.mj_forward(m, d)
+    if start == "ground":
+        mc.drop_to_ground()
     T.regain(mc)
     s.reset()
     fill_rate = job.get("fill_rate", 0.1)
