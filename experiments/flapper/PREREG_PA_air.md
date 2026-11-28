@@ -133,3 +133,54 @@ The fresh starts named above, v 0.35 m/s, stay 25 s, `p_int` as tuned, same
 pass conditions (legs of 8 m afloat, so "within 1.0 m of 8 m"). One change:
 `mission4` cannot place a floating start anywhere but x -30, so the afloat
 rows start there at heading 60, not at x -35.
+
+## PA result (2026-11-28; `results/PA_rep_rows.jsonl`, 15 rows, one run on the fresh starts)
+
+Along the commanded direction `s` and across it, means over the last 5 s of
+the stay; speed over the same 5 s.
+
+| row | mode | `s` (m) | cross (m) | speed at the end (m/s) | least height over the surface (m) | largest tilt (deg) | ends |
+|---|---|---|---|---|---|---|---|
+| afloat, 8 m ahead | default | 7.55 | 0.00 | 0.070 | 1.90 | 23.6 | afloat |
+| afloat, 8 m astern | default | 8.71 | 0.00 | 0.011 | 1.90 | 23.6 | afloat |
+| afloat, 8 m left | default | 8.26 | 0.30 | 0.025 | 1.90 | 23.6 | afloat |
+| afloat, 8 m right | default | 8.25 | -0.30 | 0.025 | 1.90 | 23.6 | afloat |
+| afloat, 8 m ahead | wetting | 7.83 | 0.00 | 0.060 | 1.90 | 15.3 | afloat |
+| afloat, 8 m astern | wetting | 8.59 | 0.00 | 0.008 | 1.90 | 15.3 | afloat |
+| beach x 22, 10 m +y | default | 9.82 | -0.26 | 0.045 | 1.93 | 12.7 | standing, load 0.99 |
+| beach x 22, 10 m -y | default | 10.59 | 0.32 | 0.014 | 1.93 | 12.7 | standing, load 0.99 |
+| transit 40 m, heading 45 | default | 40.57 | 0.32 | 0.002 | 1.97 | 10.9 | afloat at x -22.7 |
+| transit 40 m, heading 225 | default | 39.82 | -0.28 | 0.055 | 1.93 | 12.7 | afloat at x -25.7 |
+| transit 40 m, heading 225 | wetting | 40.02 | -0.11 | 0.034 | 1.93 | 19.3 | afloat at x -24.4 |
+
+Pairs (mean signed `s`; half the difference): ahead / astern -0.58, 8.13
+(wetting -0.38, 8.21); left / right 0.005, 8.26; beach +y / -y -0.39, 10.2.
+Zero-command twins in the stay: (-0.02, -0.04) m afloat default, (-0.01,
+-0.02) wetting, (0.01, -0.01) on the beach. The still twin rises 0.006 m.
+0 QACC resets, 0 limiter steps, no abort, no wing contact on all 15.
+
+**Conditions 1 to 7 are met on every row, PA-a and PA-b.** The transit rows
+are the chain's land-to-water flight: standing on the beach at x 16, take-off,
+40 m to over 3.7 m of water, descent, afloat and upright (0.1 to 0.3 deg).
+
+Written on the rows:
+- **It is slow.** Largest speed 0.45 m/s nose first, 0.46 astern, 0.52 abeam;
+  the transit takes about 115 s of flight for 40 m. The tilt cap cannot be
+  raised with this law (tuning: inversion).
+- **It drifts while coming down**, after the stay and outside conditions 1 to
+  5: 0.7 to 1.75 m during the descent, and on water another 0.5 to 0.9 m after
+  touchdown. On the beach the zero-command twin lands 1.75 m from its point.
+  Nothing here needs it tighter; a landing on a marked spot would.
+- Contact over 10 weights on the beach: 23.7 at lift-off (heading 135 and 225,
+  the same in every row from those starts) and 21.1 and 14.4 at two of three
+  landings. The repeat with the contact time constant doubled is still owed.
+- X2 share 1.00 on every flying row (feather over 30 deg below 6 m/s, as in
+  B24). Law clip share 0.00 to 0.02 (0.13 on the wetting transit), saturation
+  0. Torque peaks: stroke up to 15.0, sweep 14.9, feather 7.4 N m.
+- Ahead / astern asymmetry: the same command leaves it 0.45 m short ahead and
+  0.71 m long astern after 25 s; the body is pushed astern in hover (the
+  integral ends at 0.4 to 0.9 m).
+- Default and wetting differ in the air again (tilt 23.6 against 15.3 at
+  lift-off from water; hold drift 0.38 against 0.20 m). Still unexplained.
+
+Not done: the stage figure; the commanded turn in the air (deferred above).
