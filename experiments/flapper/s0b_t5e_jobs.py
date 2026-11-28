@@ -204,6 +204,34 @@ def _b27_u2():
     return out
 
 
+def go_fly(dx=0.0, dy=0.0, v=1.5, stay=15.0, **kw):
+    return fly(hold=5.0, go=dict(dx=dx, dy=dy, v=v, stay_s=stay), touch_ref="surface", off_water=0.088, off_ground=0.133, **kw)
+
+
+@reg("pa_a")
+def _pa_a():
+    D, v = 10.0, 1.5
+    legs = dict(px=(D, 0.0), mx=(-D, 0.0), py=(0.0, D), my=(0.0, -D))
+    seq = lambda dx, dy, stay=15.0: [dict(kind="settle", T=5.0), go_fly(dx, dy, v=v, stay=stay)]
+    zero = seq(0.0, 0.0, stay=15.0 + D / v)                       # the zero-command twin: the same time in the air
+    out = [mission(f"paa_float_{k}_default", True, seq(*d), z_float=ZF + 0.005) for k, d in legs.items()]
+    out += [mission(f"paa_float_{k}_wetting", "wetting", seq(*legs[k]), z_float=ZF + 0.005) for k in ("px", "mx")]
+    out += [mission("paa_float_zero_default", True, zero, z_float=ZF + 0.005),
+            mission("paa_float_zero_wetting", "wetting", zero, z_float=ZF + 0.005),
+            mission("paa_float_still_default", True, zero, z_float=ZF + 0.005, still=True)]
+    out += [mission(f"paa_beach_{k}_default", True, seq(*legs[k]), start="ground", x0=18.0, yaw0_deg=0.0) for k in ("py", "my")]
+    out += [mission("paa_beach_zero_default", True, zero, start="ground", x0=18.0, yaw0_deg=0.0)]
+    return out
+
+
+@reg("pa_b")
+def _pa_b():
+    seq = [dict(kind="settle", T=5.0), go_fly(-40.0, 0.0, v=1.5, stay=15.0)]
+    return [mission("pab_transit_y0_default", True, seq, start="ground", x0=18.0, yaw0_deg=0.0),
+            mission("pab_transit_y180_default", True, seq, start="ground", x0=18.0, yaw0_deg=180.0),
+            mission("pab_transit_y180_wetting", "wetting", seq, start="ground", x0=18.0, yaw0_deg=180.0)]
+
+
 if __name__ == "__main__":
     name = sys.argv[1]
     jobs = JOBS[name]()

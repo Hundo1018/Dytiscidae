@@ -209,6 +209,9 @@ def mission4(job) -> dict:
             H, hold_s = ph.get("H", 2.0), ph.get("hold_s", 10.0)
             v_up, v_dn = ph.get("v_up", 0.8), ph.get("v_dn", 0.25)
             ramp_beats, out_s, after = ph.get("ramp_beats", 3.0), ph.get("out_s", 0.4), ph.get("after", 3.0)
+            go = ph.get("go")                                  # PA: the hold point moved (dx, dy) at v, then held stay_s
+            t_go = t_ref = None
+            off0 = z_start - float(mc.env.ground_height(float(mc.com()[0])))   # the CoM's resting height over what it stands on
         if kind == "swim" and not still:
             R0 = d.xmat[mc.hull].reshape(3, 3).copy()
             yaw0 = math.atan2(R0[1, 0], R0[0, 0])
@@ -324,12 +327,35 @@ def mission4(job) -> dict:
                         hold["xy"].append(com[:2].tolist())
                         hold["up"].append(float(d.xmat[mc.hull].reshape(3, 3)[2, 2]))
                     if t - t_hold >= hold_s:
+                        if go:
+                            sub, t_go = "go", t
+                            p_a = law.p0.copy()
+                            p_b = p_a + np.array([go.get("dx", 0.0), go.get("dy", 0.0)])
+                            D_go = float(np.linalg.norm(p_b - p_a))
+                            st["go"] = dict(t_go=t, p_a=p_a.tolist(), p_b=p_b.tolist(), v=go["v"])
+                        else:
+                            if not ph.get("land", True):
+                                done = True
+                            sub, t_dn, H_dn = "down", t, float(com[2]) - z_start
+                elif sub == "go":
+                    Ht = H
+                    s_ref = min(D_go, go["v"] * (t - t_go))
+                    law.p0 = p_a + (p_b - p_a) * (s_ref / D_go if D_go > 0 else 0.0)
+                    if t_ref is None and s_ref >= D_go:
+                        t_ref = t
+                        st["go"]["t_ref"] = t
+                    if t_ref is not None and t - t_ref >= go.get("stay_s", 10.0):
+                        st["go"]["t_end"] = t
                         if not ph.get("land", True):
                             done = True
                         sub, t_dn, H_dn = "down", t, float(com[2]) - z_start
                 elif sub == "down":
                     Ht = H_dn - v_dn * (t - t_dn)
-                    if com[2] <= z_start + ph.get("touch_dz", 0.03):
+                    z_touch = z_start
+                    if ph.get("touch_ref") == "surface":           # PA: the surface under it now, not the one it left
+                        gh_ = float(mc.env.ground_height(float(com[0])))
+                        z_touch = gh_ + (ph.get("off_water", off0) if gh_ <= 1e-9 else ph.get("off_ground", off0))
+                    if com[2] <= z_touch + ph.get("touch_dz", 0.03):
                         sub, t_out = "out", t
                         vb = np.array([b_[2] for b_ in law.buf])
                         st["touch"] = dict(t=t, vz=float(d.qvel[2]), att=list(att()),
@@ -347,7 +373,7 @@ def mission4(job) -> dict:
                 qd = qd * osc
                 rb = P2._smooth(tp / 0.3)                           # from the last target into the law's
                 q = q_from + (q - q_from) * rb
-                if k % 50 == 0 and sub in ("up", "hold", "down"):
+                if k % 50 == 0 and sub in ("up", "hold", "go", "down"):
                     x2n += 1
                     x2k += int(np.linalg.norm(d.qvel[:3]) < 6.0
                                and np.abs(d.qpos[mc.qad][mc.role == "feather"]).max() > math.radians(30.0))
