@@ -69,6 +69,7 @@ stopping are withdrawn.
 | `test_search.py` | GPU; a few functions skip without it |
 | `test_devroll.py` | `requirements-device.txt` (mujoco-warp, warp) and a CUDA device; the device-path functions skip without them |
 | `test_devroll_agreement.py` | the same as `test_devroll.py`, and about 9 minutes on a GPU (A5 score agreement; red as of 2026-10-26, see ROADMAP) |
+| `test_fluid_jit.py` | MuJoCo and numba (the compiled CPU fluid step, `DYTISCIDAE_FLUID_JIT=1`; skips without numba), no GPU, about 35 s |
 
 `tools/suite_probe.py --all` re-measures this. `.github/workflows/checks.yml`
 runs the first three rows; `test_search.py` is not in CI.

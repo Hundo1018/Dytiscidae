@@ -653,6 +653,24 @@ FluidSolver:
     - tests.test_stall_blend
     - tests.test_reduced_frequency
 
+CompiledFluidStep:
+  # FluidSolver.apply's per-strip arithmetic in numba kernels (2026-11-28), for
+  # CPU rollouts that call apply every step (experiments/flapper).  Not a
+  # second law: the numpy body of apply is the reference and stays.
+  implementation:
+    - physics.fluid.use_compiled
+    - physics.fluid_jit
+    - physics.fluid_jit.table_coefficients
+    - physics.fluid_jit.pack_section
+  tests:
+    - tests.test_fluid_jit
+    - tests.test_fluid_jit::test_the_flapper_steps_the_same_on_both_paths
+    - tests.test_fluid_jit::test_seed_plans_step_the_same_on_both_paths
+    - tests.test_fluid_jit::test_every_solver_option_takes_the_same_branch
+    - tests.test_fluid_jit::test_the_coefficient_kernels_are_the_numpy_laws
+    - tests.test_fluid_jit::test_the_switch_can_change_between_two_steps
+  note: off unless fluid.use_compiled(True) or DYTISCIDAE_FLUID_JIT=1, and numba is installed (not in requirements; the suite skips without it). Every stall_law, section, cop_law, camber_moment, unsteady, inflow, quasi_static, tensor, implicit_damping and entrainment branch is in the kernel; waves, record_state and an unknown law name take the numpy path for that call. Bit-identical to the numpy step on the machine it was written on (9,860 whole-apply comparisons; the unrounded end state of a 14 s, 140,000-step b24r_kick_default rollout; the stored b24r_kick_default and b25_S7_default traces at their 1 mm and 0.1 deg); the suite's bound is 1e-9 relative. ImplicitAeroDamping.projected stays numpy (BLAS order). The Mojo and warp mirrors are not involved.
+
 ThinPlateTableLaw:
   # The default lift and drag of a lifting strip since 2026-11-17 (repair R3):
   # two measured thin sections, linear in camber.  One law in three places.

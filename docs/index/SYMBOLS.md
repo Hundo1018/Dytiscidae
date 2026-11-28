@@ -1571,49 +1571,59 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 | `camber_lift_factor` | function | 315 | `(re)` | The share of thin-airfoil theory's camber lift a thin arc makes at |
 | `chordwise_cop` | function | 385 | `(alpha: np.ndarray, re: np.ndarray, law: str, camber=0.0, ar=None, stall_law: str='legacy') -> np.ndarray` | Centre of pressure of a strip's lift and drag, as a fraction of chord |
 | `drag_coefficient` | function | 448 | `(alpha: np.ndarray, re: np.ndarray, ar: np.ndarray, cl: np.ndarray, lev: np.ndarray \| float=0.0, camber: np.ndarray \| float=0.0, law: str='legacy') -> np.ndarray` | Skin friction, plus induced drag, plus separated pressure drag. |
-| `entrainment_reaction` | function | 1155 | `(fb: np.ndarray, m_new: np.ndarray, m_old: np.ndarray, lever2: np.ndarray, vel: np.ndarray, h: float) -> None` | The ``-dm/dt v`` half of ``F = -d(m_a v)/dt``, added in place to ``fb`` |
-| `finish_bodies` | function | 1131 | `(fb: np.ndarray, fsum_b: np.ndarray, m_body: np.ndarray, limit: float) -> bool` | Per-machine limiter and weight cancellation, in place on ``fb`` (nb, 6). |
-| `FluidDiagnostics` | class | 701 | — | Per-step aggregates, recorded for observability and for scoring. |
-| `FluidSolver` | class | 1191 | — | Applies blade-element fluid loads to a MuJoCo model each step. |
-| `ImplicitAeroDamping` | class | 912 | — | Lift and drag made implicit by splitting their damping off. |
-| `InducedFlow` | class | 800 | — | Momentum-theory downwash of a machine's lifting system, one vector. |
+| `entrainment_reaction` | function | 1209 | `(fb: np.ndarray, m_new: np.ndarray, m_old: np.ndarray, lever2: np.ndarray, vel: np.ndarray, h: float) -> None` | The ``-dm/dt v`` half of ``F = -d(m_a v)/dt``, added in place to ``fb`` |
+| `finish_bodies` | function | 1185 | `(fb: np.ndarray, fsum_b: np.ndarray, m_body: np.ndarray, limit: float) -> bool` | Per-machine limiter and weight cancellation, in place on ``fb`` (nb, 6). |
+| `FluidDiagnostics` | class | 750 | — | Per-step aggregates, recorded for observability and for scoring. |
+| `FluidSolver` | class | 1245 | — | Applies blade-element fluid loads to a MuJoCo model each step. |
+| `ImplicitAeroDamping` | class | 961 | — | Lift and drag made implicit by splitting their damping off. |
+| `InducedFlow` | class | 849 | — | Momentum-theory downwash of a machine's lifting system, one vector. |
 | `lift_coefficient` | function | 413 | `(alpha: np.ndarray, re: np.ndarray, ar: np.ndarray, lev: np.ndarray, alpha_e: np.ndarray \| None=None, camber: np.ndarray \| float=0.0, law: str='legacy') -> np.ndarray` | Lift coefficient: attached below stall, separated normal force above. |
-| `machine_flow` | function | 903 | `(model, data, medium, t: float) -> np.ndarray` | The flow the machine's root body sees: medium velocity minus its own. |
+| `machine_flow` | function | 952 | `(model, data, medium, t: float) -> np.ndarray` | The flow the machine's root body sees: medium velocity minus its own. |
 | `PanelSet` | class | 94 | — | The fluid-facing discretisation of a machine. |
 | `plate_lift_limit` | function | 321 | `(alpha, re, camber=0.0)` | ``(CLmax, plateau)`` of a thin plate of signed camber ``camber`` (as |
-| `rossby_lev` | function | 745 | `(U, chord, omega, s_hat)` | LEV strength from the strip's own Rossby number, ``U / (\|w_perp\| c)``. |
+| `rossby_lev` | function | 794 | `(U, chord, omega, s_hat)` | LEV strength from the strip's own Rossby number, ``U / (\|w_perp\| c)``. |
 | `SectionPolar` | class | 484 | — | A wing section's measured lift and drag, for `FluidSolver.section`. |
 | `skin_friction_cd` | function | 242 | `(re: np.ndarray) -> np.ndarray` | Two-sided skin friction coefficient of a flat plate. |
-| `slam_mass` | function | 1117 | `(m_add, rho, chord, dr, is_wing, scale: float=1.0) -> np.ndarray` | The entrained mass the slam diagnostic differences: a wing's *normal* |
-| `strip_damping` | function | 1093 | `(q, area, lift, drag, rho, aspect_ratio, is_wing, lift_scale: float=1.0) -> np.ndarray` | Per-strip damping bound ``b_i`` for `ImplicitAeroDamping`, N s/m. |
-| `table_coefficients` | function | 653 | `(alpha, re, ar, lev, alpha_e=None, camber=0.0)` | ``(cl, cd, w)`` of a thin plate of signed camber ``camber`` from two |
-| `UnsteadyState` | class | 760 | — | Per-strip history: Wagner lag and chords travelled since reversal. |
-| `FluidSolver.__init__` | method | 1202 | `(self, model, panels: PanelSet, medium: MediumField, *, c_rot: float \| None=None, added_mass_scale: float=1.0, cd_scale: float=1.0, lift_scale: float=1.0, disc_span: float \| None=None) -> None` | — |
-| `FluidSolver.apply` | method | 1425 | `(self, data, t: float) -> FluidDiagnostics` | Compute and accumulate fluid loads into ``data.xfrc_applied``. |
-| `FluidSolver.instantaneous_power` | method | 1946 | `(self, data) -> float` | Mechanical power the machine is currently putting into the fluid, W. |
-| `FluidSolver.reset` | method | 1406 | `(self) -> None` | — |
-| `FluidSolver.steady` | method | 1383 | `(self)` | Context for quasi-static probes (trim, lift and thrust margins). |
-| `ImplicitAeroDamping.__init__` | method | 938 | `(self, model, medium=None, half_height=None) -> None` | — |
-| `ImplicitAeroDamping.apply` | method | 1059 | `(self, data, pos: np.ndarray, body_id: np.ndarray, b) -> None` | ``pos`` (n, 3) world strip positions, ``b`` (n,) N s/m per strip -- |
-| `ImplicitAeroDamping.clear` | method | 1007 | `(self, data) -> None` | The step's damping with the split off: the dry model's own.  Called |
-| `ImplicitAeroDamping.due` | method | 979 | `(self) -> bool` | Whether this step recomputes B (callers skip forming ``b`` if not). |
-| `ImplicitAeroDamping.projected` | method | 1014 | `(self, data, pos, body_id, b) -> np.ndarray` | ``B_k = sum_i b_i \|lin_k + rot_k x r_i\|^2`` over strips on bodies dof |
-| `ImplicitAeroDamping.reset` | method | 999 | `(self) -> None` | — |
-| `InducedFlow.__init__` | method | 829 | `(self, span: float) -> None` | — |
-| `InducedFlow.due` | method | 835 | `(self) -> bool` | — |
-| `InducedFlow.reset` | method | 841 | `(self) -> None` | — |
-| `InducedFlow.tick` | method | 838 | `(self) -> None` | — |
-| `InducedFlow.update` | method | 845 | `(self, F: np.ndarray, V: np.ndarray, rho: float, dt: float) -> np.ndarray` | — |
+| `slam_mass` | function | 1171 | `(m_add, rho, chord, dr, is_wing, scale: float=1.0) -> np.ndarray` | The entrained mass the slam diagnostic differences: a wing's *normal* |
+| `strip_damping` | function | 1147 | `(q, area, lift, drag, rho, aspect_ratio, is_wing, lift_scale: float=1.0) -> np.ndarray` | Per-strip damping bound ``b_i`` for `ImplicitAeroDamping`, N s/m. |
+| `table_coefficients` | function | 699 | `(alpha, re, ar, lev, alpha_e=None, camber=0.0)` | ``(cl, cd, w)`` of a thin plate of signed camber ``camber`` from two |
+| `UnsteadyState` | class | 809 | — | Per-strip history: Wagner lag and chords travelled since reversal. |
+| `use_compiled` | function | 635 | `(on: bool=True) -> bool` | Run `FluidSolver.apply`'s per-strip arithmetic, and `table_coefficients`, |
+| `FluidSolver.__init__` | method | 1256 | `(self, model, panels: PanelSet, medium: MediumField, *, c_rot: float \| None=None, added_mass_scale: float=1.0, cd_scale: float=1.0, lift_scale: float=1.0, disc_span: float \| None=None) -> None` | — |
+| `FluidSolver.apply` | method | 1594 | `(self, data, t: float) -> FluidDiagnostics` | Compute and accumulate fluid loads into ``data.xfrc_applied``. |
+| `FluidSolver.instantaneous_power` | method | 2117 | `(self, data) -> float` | Mechanical power the machine is currently putting into the fluid, W. |
+| `FluidSolver.reset` | method | 1463 | `(self) -> None` | — |
+| `FluidSolver.steady` | method | 1440 | `(self)` | Context for quasi-static probes (trim, lift and thrust margins). |
+| `ImplicitAeroDamping.__init__` | method | 987 | `(self, model, medium=None, half_height=None) -> None` | — |
+| `ImplicitAeroDamping.apply` | method | 1108 | `(self, data, pos: np.ndarray, body_id: np.ndarray, b, wet=None, ahead=None) -> None` | ``pos`` (n, 3) world strip positions, ``b`` (n,) N s/m per strip -- |
+| `ImplicitAeroDamping.clear` | method | 1056 | `(self, data) -> None` | The step's damping with the split off: the dry model's own.  Called |
+| `ImplicitAeroDamping.due` | method | 1028 | `(self) -> bool` | Whether this step recomputes B (callers skip forming ``b`` if not). |
+| `ImplicitAeroDamping.projected` | method | 1063 | `(self, data, pos, body_id, b) -> np.ndarray` | ``B_k = sum_i b_i \|lin_k + rot_k x r_i\|^2`` over strips on bodies dof |
+| `ImplicitAeroDamping.reset` | method | 1048 | `(self) -> None` | — |
+| `InducedFlow.__init__` | method | 878 | `(self, span: float) -> None` | — |
+| `InducedFlow.due` | method | 884 | `(self) -> bool` | — |
+| `InducedFlow.reset` | method | 890 | `(self) -> None` | — |
+| `InducedFlow.tick` | method | 887 | `(self) -> None` | — |
+| `InducedFlow.update` | method | 894 | `(self, F: np.ndarray, V: np.ndarray, rho: float, dt: float) -> np.ndarray` | — |
 | `PanelSet.concat` | method | 213 | `(sets: list['PanelSet']) -> 'PanelSet'` | — |
 | `PanelSet.empty` | method | 191 | `() -> 'PanelSet'` | — |
 | `PanelSet.total_area` | property | 183 | `(self) -> float` | — |
 | `PanelSet.total_volume` | property | 187 | `(self) -> float` | — |
 | `SectionPolar.__init__` | method | 532 | `(self, name: str, tables, lift_tables=None, drag_past: str='normal') -> None` | — |
-| `SectionPolar.coefficients` | method | 612 | `(self, alpha, re, ar, lev, alpha_e=None)` | ``(cl, cd)`` for incidence ``alpha`` measured towards the section's |
-| `SectionPolar.table_part` | method | 582 | `(self, alpha, re, alpha_e=None)` | ``(cl, cd, w)``: the measured part of `coefficients`, two- |
-| `UnsteadyState.__init__` | method | 768 | `(self, n: int) -> None` | — |
-| `UnsteadyState.reset` | method | 774 | `(self) -> None` | — |
-| `UnsteadyState.update` | method | 780 | `(self, alpha, rev, U, chord, omega, s_hat, dt)` | — |
+| `SectionPolar.coefficients` | method | 614 | `(self, alpha, re, ar, lev, alpha_e=None)` | ``(cl, cd)`` for incidence ``alpha`` measured towards the section's |
+| `SectionPolar.table_part` | method | 584 | `(self, alpha, re, alpha_e=None)` | ``(cl, cd, w)``: the measured part of `coefficients`, two- |
+| `UnsteadyState.__init__` | method | 817 | `(self, n: int) -> None` | — |
+| `UnsteadyState.reset` | method | 823 | `(self) -> None` | — |
+| `UnsteadyState.update` | method | 829 | `(self, alpha, rev, U, chord, omega, s_hat, dt)` | — |
+
+## `physics.fluid_jit` — `dytiscidae/physics/fluid_jit.py`
+
+> Compiled mirrors of `fluid`'s per-strip arithmetic (numba).
+
+| symbol | kind | line | signature | summary |
+|---|---|---:|---|---|
+| `pack_section` | function | 511 | `(section)` | A `SectionPolar`'s tables as the padded arrays `_section` reads, kept on |
+| `table_coefficients` | function | 325 | `(alpha, re, ar, lev, alpha_e, camber, plate_by, sep, cn_plate, cn_lev)` | `fluid.table_coefficients` for one-dimensional ``alpha``. |
 
 ## `physics.jet` — `dytiscidae/physics/jet.py`
 

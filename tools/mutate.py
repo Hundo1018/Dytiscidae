@@ -1545,6 +1545,24 @@ MUTATIONS: tuple = (
         defect="rotational lift has the wrong sign and opposes nose-up pitching",
         suites=("test_physics",), item="fluid rotation"),
     Mutation(
+        id="compiled-kramer-opposes-pitch-up",
+        path="dytiscidae/physics/fluid_jit.py",
+        find="            f_rot = -c_rot[i] * rho * U * omega_s * (chord[i] * chord[i]) * dr[i]",
+        replace="            f_rot = c_rot[i] * rho * U * omega_s * (chord[i] * chord[i]) * dr[i]",
+        defect="the compiled fluid step (DYTISCIDAE_FLUID_JIT) no longer computes "
+               "what the numpy step does: its rotational lift has the other sign",
+        suites=("test_fluid_jit::test_the_flapper_steps_the_same_on_both_paths", "test_fluid_jit"),
+        item="compiled fluid step"),
+    Mutation(
+        id="compiled-step-skips-the-entrainment-reaction",
+        path="dytiscidae/physics/fluid_jit.py",
+        find="    if (entrain == 2 and has_prev_rho) or (entrain == 1 and has_prev_mbody):",
+        replace="    if entrain == 2 and has_prev_rho:",
+        defect="the compiled fluid step reacts the entrained mass only in the "
+               "wetting mode: with the default it creates dm v of momentum",
+        suites=("test_fluid_jit::test_seed_plans_step_the_same_on_both_paths", "test_fluid_jit"),
+        item="compiled fluid step"),
+    Mutation(
         id="servo-without-feed-forward",
         path="dytiscidae/envs/triphibian.py",
         find="        return tgt + self.servo_lead[: len(tgt)] * rate",

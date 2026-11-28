@@ -57,7 +57,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .medium import GRAVITY, MediumField
+from .medium import GRAVITY, MediumField, SeaState
 
 def _cross3(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     """Row-wise cross product of two (N, 3) arrays.
@@ -550,13 +550,15 @@ class SectionPolar:
             if len(a) < 3 or np.any(np.diff(a) <= 0) or len(l) != len(a) or len(d) != len(a):
                 raise ValueError(f"section {name!r}: a table needs three or more ascending angles")
         self._logre = np.log([t[0] for t in self.tables])
+        # the drag table's own trend past its last angle (constant per table)
+        self._d_end = [max(float(np.polyfit(a[-3:], d[-3:], 1)[0]), 0.0) for _, a, _, d in self.tables]
 
     def _at(self, alpha, re):
         """Table values and the measured range's two ends at each strip's Re."""
         vals = np.array([[np.interp(alpha, a, l), np.interp(alpha, a, d),
                           np.full_like(alpha, a[0]), np.full_like(alpha, a[-1]),
-                          np.full_like(alpha, max(float(np.polyfit(a[-3:], d[-3:], 1)[0]), 0.0))]
-                         for _, a, l, d in self.tables])                   # (n_re, 5, n)
+                          np.full_like(alpha, e)]
+                         for (_, a, l, d), e in zip(self.tables, self._d_end)])   # (n_re, 5, n)
         if len(self.tables) == 1:
             return vals[0]
         x = np.clip(np.log(np.maximum(re, 1.0)), self._logre[0], self._logre[-1])
@@ -626,6 +628,50 @@ class SectionPolar:
         return cl, cd
 
 
+#: `fluid_jit` when the compiled step is on, else None (`use_compiled`).
+_COMPILED = None
+
+
+def use_compiled(on: bool = True) -> bool:
+    """Run `FluidSolver.apply`'s per-strip arithmetic, and `table_coefficients`,
+    through `fluid_jit` (numba) instead of numpy: the same arithmetic in the
+    same order, 1.56 ms -> 0.10 ms a call for the 161-strip flapper
+    (2026-11-28; `tests/test_fluid_jit.py` holds the two paths together).  Off by default;
+    ``DYTISCIDAE_FLUID_JIT=1`` turns it on at import.  It can be switched
+    between two steps.  Returns whether it is on: False when numba is not
+    installed."""
+    global _COMPILED
+    if not on:
+        _COMPILED = None
+        return False
+    try:
+        from . import fluid_jit
+    except ImportError:
+        _COMPILED = None
+        return False
+    _COMPILED = fluid_jit
+    return True
+
+
+#: `fluid_jit._apply`'s codes for `FluidSolver.stall_law` and `.cop_law`.
+_JIT_LAW = {"table": 0, "legacy": 1, "plate": 2}
+_JIT_COP = {None: 0, "plate": 1, "insect": 2}
+_JIT_CONST: tuple = ((), None)
+
+
+def _jit_constants() -> np.ndarray:
+    """This module's constants as the vector `fluid_jit`'s kernels index
+    (``fluid_jit.K_*``), read at each call so the compiled step follows a
+    constant that is changed here."""
+    global _JIT_CONST
+    key = (float(SectionPolar.PLATE_BY), float(SEPARATION_COMPLETE), CN_PLATE, CN_LEV, float(PLATE_SEPARATION),
+           *CAMBER_RE, *CAMBER_LIFT, *PLATE_CLMAX, *PLATE_CAP, *PLATE_CAP_RE, *PLATE_DROP, *WAGNER_A,
+           *WAGNER_B, *LEV_TRAVEL, *LEV_ROSSBY, INFLOW_AR, CD_CROSSFLOW, GRAVITY)
+    if key != _JIT_CONST[0]:
+        _JIT_CONST = (key, np.array(key, dtype=np.float64))
+    return _JIT_CONST[1]
+
+
 def _thin_plate(section, alpha, alpha_e, re):
     """One anchor of `table_coefficients`: its baked row values at the lagged
     angle and the weight ``w`` by which the strip has left the measured range
@@ -667,6 +713,9 @@ def table_coefficients(alpha, re, ar, lev, alpha_e=None, camber=0.0):
     """
     from . import thin_plate_tables as T
     alpha, re = np.asarray(alpha, float), np.asarray(re, float)
+    if _COMPILED is not None and alpha.ndim == 1:
+        return _COMPILED.table_coefficients(alpha, re, ar, lev, alpha_e, camber, float(SectionPolar.PLATE_BY),
+                                            float(SEPARATION_COMPLETE), CN_PLATE, CN_LEV)
     ae = alpha if alpha_e is None else np.asarray(alpha_e, float)
     camber = np.broadcast_to(np.asarray(camber, float), alpha.shape)
     lev = np.clip(lev, 0.0, 1.0)
@@ -1056,9 +1105,11 @@ class ImplicitAeroDamping:
         u = lin[None, :, :] + np.cross(rot[None, :, :], r[:, None, :])
         return b @ (np.einsum("nkd,nkd->nk", u, u) * self.anc[body_id])
 
-    def apply(self, data, pos: np.ndarray, body_id: np.ndarray, b) -> None:
+    def apply(self, data, pos: np.ndarray, body_id: np.ndarray, b, wet=None, ahead=None) -> None:
         """``pos`` (n, 3) world strip positions, ``b`` (n,) N s/m per strip --
-        or None on a step that is not `due`, which reuses the last B."""
+        or None on a step that is not `due`, which reuses the last B.
+        ``wet`` and ``ahead``: the two wet sets below when the caller has
+        already formed them (the compiled step, `fluid_jit`)."""
         m = self.model
         if m.nv == 0:
             return
@@ -1070,10 +1121,13 @@ class ImplicitAeroDamping:
             # it was formed on, so the step that first wets a strip forms its
             # own.  Both paths call this every step with the strip positions,
             # so the batched one refreshes on the same steps.
-            wet = self._wet(pos, data.time)
+            if wet is None:
+                wet = self._wet(pos, data.time)
             if b is not None:
                 self._wet_ref = wet
-            if self._prev_pos is not None and self._prev_pos.shape == pos.shape:
+            if ahead is not None:
+                pass
+            elif self._prev_pos is not None and self._prev_pos.shape == pos.shape:
                 ahead = self._wet(2.0 * pos - self._prev_pos,
                                   data.time + m.opt.timestep)
             else:
@@ -1364,6 +1418,9 @@ class FluidSolver:
         self._nbody = model.nbody
         self._vel6 = np.zeros(6)
         self._bodies = np.unique(panels.body_id)
+        # The panel set whose arrays `_compiled_ready` has checked.
+        self._jit_panels = None
+        self._jit_pows = None
 
     def _publish_inertia(self, mass: np.ndarray, inertia: np.ndarray) -> None:
         """Write the augmented inertia into the model so the solver uses it.
@@ -1420,6 +1477,118 @@ class FluidSolver:
         self._prev_rho = None
         self.diag = FluidDiagnostics()
 
+    # ---------------------------------------------------- the compiled step
+
+    def _compiled_ready(self) -> bool:
+        """Whether this call can go through `fluid_jit._apply`.  What the
+        kernel does not carry stays on the numpy path below: a free surface
+        with waves or a medium of another class, ``record_state``, a law name
+        the kernel has no branch for (the numpy code raises or defaults as it
+        always did), panels that are not float64."""
+        if self.record_state or self.stall_law not in _JIT_LAW or self.cop_law not in _JIT_COP:
+            return False
+        md = self.medium
+        if type(md) is not MediumField or type(md.sea_state) is not SeaState or md.sea_state.amplitude > 0.0:
+            return False
+        if self.section is not None and type(self.section) is not SectionPolar:
+            return False
+        dm = self._damping
+        p = self.panels
+        if dm._medium is not md or dm._half is None or len(dm._half) != p.n:
+            return False
+        if self._jit_panels is not p:
+            f8 = np.dtype(np.float64)
+            arrays = (p.pos_local, p.span_local, p.chord_local, p.normal_local, p.chord, p.dr, p.area,
+                      p.volume, p.volume_buoyant, p.half_height, p.aspect_ratio, p.cd_bluff, p.ext_local,
+                      p.camber, self.c_rot, self._dry_mass, self._dry_inertia, self._lever2)
+            if any(not isinstance(a, np.ndarray) or a.dtype != f8 for a in arrays):
+                return False
+            if not all(np.issubdtype(a.dtype, np.integer) for a in (p.body_id, p.kind)):
+                return False
+            self._jit_panels = p
+            self._jit_pows = np.full((p.n, 3), np.nan)
+        return True
+
+    def _apply_compiled(self, data, t: float) -> FluidDiagnostics:
+        """`apply` with its per-strip arithmetic in `fluid_jit._apply`: the
+        same state in the same attributes, so the switch can change between
+        two steps.  The numpy body of `apply` is the reference
+        (`tests/test_fluid_jit.py`)."""
+        J = _COMPILED
+        p = self.panels
+        model = self.model
+        dt = model.opt.timestep if self._prev_t is None else max(t - self._prev_t, 1e-6)
+        self._prev_t = t
+
+        md = self.medium
+        live = not self.quasi_static
+        live_inflow = self.inflow and live
+        unsteady = self.unsteady and live
+        un, dm, infl = self._unsteady, self._damping, self._inflow
+        if live_inflow:
+            ar_mode = 0
+        elif self._machine_ar is not None:
+            ar_mode = 1
+        else:
+            ar_mode = 2
+        ent = self.entrainment
+        entrain = 0 if (not ent or not live) else (2 if ent == "wetting" else 1)
+        damp_due = bool(self.implicit_damping and dm.due())
+        prev_rho, prev_mbody, prev_pos = self._prev_rho, self._prev_mbody, dm._prev_pos
+        has_pos = prev_pos is not None and prev_pos.shape == (p.n, 3)
+        # the inflow's own update runs inside the kernel when it is this
+        # module's `InducedFlow` and the model has a root body to read
+        inflow_due = bool(live_inflow and infl.due())
+        inflow_inside = inflow_due and type(infl) is InducedFlow and self._nbody > 1
+        (pos, rev, rho, vn, m_s, m_body, mass, inertia, fb, strip_b, wet, ahead, f_wing, rho_wing,
+         wing_any, dg, clamped) = J._apply(
+            data.xpos, data.xmat, data.xipos, data.cvel, data.subtree_com, model.body_rootid, self._bodies,
+            self._jit_pows, p.body_id, p.kind, p.pos_local, p.span_local,
+            p.chord_local, p.normal_local, p.chord, p.dr, p.area, p.volume, p.volume_buoyant,
+            p.half_height, p.aspect_ratio, p.cd_bluff, p.ext_local, p.camber, self.c_rot,
+            self._dry_mass, self._dry_inertia, self._lever2,
+            un.x, un.s, un.rev, self._prev_ma,
+            self._prev_ma if prev_rho is None else prev_rho,
+            self._lever2 if prev_mbody is None else prev_mbody,
+            prev_pos if has_pos else p.pos_local, dm._half, infl.w, md.wind, md.current,
+            float(dt), float(model.opt.timestep), float(md.air.rho), float(md.water.rho), float(md.air.mu),
+            float(md.water.mu), float(self.added_mass_scale), float(self.cd_scale), float(self.lift_scale),
+            0.0 if self._machine_ar is None else float(self._machine_ar),
+            _JIT_LAW[self.stall_law], _JIT_COP[self.cop_law], ar_mode, entrain,
+            self.section is not None, bool(self.camber_moment), bool(unsteady), bool(un.primed),
+            bool(live_inflow), bool(self.wing_added_mass_tensor), bool(self._primed), damp_due,
+            prev_rho is not None, prev_mbody is not None, has_pos,
+            inflow_inside, float(dt * InducedFlow.UPDATE_EVERY), infl.span, float(infl.area), 2.0,
+            _jit_constants(), *J._TAB, *J.pack_section(self.section))
+        if unsteady:
+            un.rev = rev
+            un.primed = True
+        if live_inflow:
+            if inflow_due and not inflow_inside:
+                infl.update(f_wing, machine_flow(model, data, md, t), float(rho_wing) if wing_any else 0.0,
+                            dt * InducedFlow.UPDATE_EVERY)
+            infl.tick()
+        self._publish_inertia(mass, inertia)
+        self._primed = True
+        self._prev_vn = vn
+        self._prev_ma = m_s
+        if self.implicit_damping:
+            dm.apply(data, pos, p.body_id, strip_b if damp_due else None, wet, ahead)
+        else:
+            dm.clear(data)
+        if clamped:
+            self.diag.clamped = True
+        if entrain:
+            if entrain == 2:
+                self._prev_rho = rho
+            self._prev_mbody = m_body
+        data.xfrc_applied[:] += fb
+
+        d = self.diag
+        (d.lift, d.drag, d.buoyancy, d.added_mass, d.max_submerged, d.mean_submerged, d.max_alpha,
+         d.max_dynamic_pressure, d.slam) = dg.tolist()
+        return d
+
     # ------------------------------------------------------------------ step
 
     def apply(self, data, t: float) -> FluidDiagnostics:
@@ -1429,6 +1598,8 @@ class FluidSolver:
         p = self.panels
         if p.n == 0:
             return self.diag
+        if _COMPILED is not None and self._compiled_ready():
+            return self._apply_compiled(data, t)
 
         dt = self.model.opt.timestep if self._prev_t is None else max(t - self._prev_t, 1e-6)
         self._prev_t = t
@@ -1963,3 +2134,7 @@ class FluidSolver:
             v_com = vel6[3:]  # already at xipos for mjOBJ_BODY
             power -= float(f[:3] @ v_com + f[3:] @ vel6[:3])
         return power
+
+
+if __import__("os").environ.get("DYTISCIDAE_FLUID_JIT") == "1":
+    use_compiled(True)
