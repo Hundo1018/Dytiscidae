@@ -234,3 +234,48 @@ far from it. The bias rule is not changed; b = 13.2 % is carried as the upper br
   step. This is not the mesh half of Q3, which is a refinement and stays not run. Rule: if coarse to level 0 moves the
   vertical force or the power by 5 % or more, level 0 is not shown to be resolved and the level-1 hover is run
   overnight before the reading is used; if both move by less than 5 %, that is recorded as support, not as Q3.
+
+## The fore-hind pair (2026-11-30; written before any pair case is built; the user chose it ahead of the lift-law repair)
+
+**What the strip run says the pair is** (`px_export_pair.py` -> `results/PX_ref_pair.json`; the same held hover, six
+beats, all four wings beating):
+
+- The fore-left and hind-left wings beat in phase: their hinge angles differ by at most 0.007 rad and their rotation
+  matrices by 0.006. Their shoulders are 0.270 m apart along the hull (0.325 and 0.055 m), a chord being 0.258 m. They
+  are two parallel slats turning about their own shoulders, not one rigid body: the whole-mesh motion of the
+  single-wing cases cannot carry both, and the pair needs overset (as the first section said).
+- Strip solver, each of the two wings: 7.403 N and 62.9 W with the inflow off (beats 3-4 and 5-6 alike), 6.956 N and
+  57.3 W with it on (6.913 N on beats 5-6). The fore wing reprints `PX_ref_hover.json`. The strip solver has no
+  wing-on-wing term; the two differ only through the per-machine inflow.
+- Distance between the two flat mid-surfaces: 12.4 mm at rest, 51 mm or more after the first 20 ms, 127 mm or more
+  over beats 3 to 6.
+
+**Runs, level-0 spacing on both plates.**
+
+1. `pair_ctl`: the fore wing alone by the overset method, with the pair's background and component mesh, the hind
+   wing's component absent.
+2. `pair_L0`: both wings.
+
+A hind wing alone is not run: in still air it is the fore wing alone moved 0.27 m (same motion to 0.006 rad).
+
+**Rules.**
+
+- Method control: `pair_ctl`'s vertical force and power on beats 3-4 each within 5 % of the single-wing level-0
+  reading (4.647 N, 50.15 W; or what `hover_L0_far` replaces them with under its rule). If not, the pair's numbers
+  are reported and **not** read as interference.
+- Periodicity, on the two wings' summed vertical force: beat 4 within 5 % of beat 3, read on beats 3-4. If not, beats
+  5-6 with beat 6 within 5 % of beat 5. If neither, no verdict from this run.
+- Interference, per wing: pair over `pair_ctl`, vertical force and power, same window. Both numbers are overset, so
+  the method's own offset divides out.
+- Verdict: r_pair = (fore + hind, outside solver) / (fore + hind, strip solver), against 14.806 N (inflow off) and
+  13.912 N (on); the bands, the two-comparator rule and the bias rule (b = 13.2 %) as for the single wing. This
+  replaces the single-wing r as PX's hover reading.
+- Start: the first half beat (the ramp, t < 0.111 s) may be changed in the outside solver to open the 12 mm gap
+  enough for the overset interpolation; the change is written here before `pair_L0` is run, and `pair_ctl` uses the
+  same start. Nothing after the ramp is changed.
+- A step inside the read window with orphan cells (no donor for an interpolated cell) voids that run.
+- Overset force histories can jump when cells change type: only beat means are gated; the rms difference of
+  `pair_ctl`'s history from `hover_L0`'s over the window is printed.
+- Cost: if the measured rate puts `pair_L0` beyond 12 h on this machine, it is not started and that is reported.
+- No sign is predicted for the interference. Left out and said so: the hull, the floats, the two right wings (no
+  mirror plane), the ground. This run measures one thing, the hind wing in the fore wing's company.
