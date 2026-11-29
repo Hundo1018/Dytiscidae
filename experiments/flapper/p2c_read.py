@@ -30,7 +30,7 @@ def read(r, job, v=False):
     line = (f"{r['id']:16s} abort {bool(r['abort'])} qacc {r['bad_qacc']} lim {r['clamped_steps']} atlim {sum(r.get('at_limit', [0])) if isinstance(r.get('at_limit'), list) else r.get('at_limit')}"
             f" | adv {adv:+.3f} m ({adv / ncyc:+.3f}/cycle, stride {stride:+.3f}, {adv / T:+.3f} m/s) side {side:+.3f}"
             f" | contact {cf:.3f} air_max {max(x.get('air_max_s', 0) for x in g):.3f}s peak {max(x.get('peak_W', 0) for x in g):.1f} W"
-            f" | clear {mn('clear_min'):+.3f} float {mn('wing_float_min'):+.3f} ww {ww:+.3f}"
+            f" | clear {mn('clear_min'):+.3f} hull {mn('clear_hull_min'):+.3f} float {mn('wing_float_min'):+.3f} ww {ww:+.3f}"
             f" | tq st {tq['stroke']:.1f} sw {tq['sweep']:.1f} fe {tq['feather']:.1f}")
     if rest:
         p = rest[-1]

@@ -177,21 +177,31 @@ Reported, not gated:
 - across the slope the machine drifts downhill 0.03 to 0.05 m per cycle; nothing corrects heading or drift, the gait is
   open loop.
 - peak contact 4.5 to 6.4 W forward and 9.3 to 11.7 W reversed (the flight touchdown is 30 to 42 W, P2b's bounce 34 to
-  161 W). Reversed is harder because the body is set down from the forward end of the sweep.
+  161 W). By phase (`p2c_read.py -v`), up the slope: forward 3.7 W at the plant, 4.6 W in the stance, 4.3 W at the
+  set-down; reversed 4.0, 11.7 and 2.8 W. The peak is in the stance, not at the set-down: it is the machine coming
+  down onto the other pair of tips (below).
 - friction 0.3: still crawls, +0.217 m per cycle (29 % slip against 9 % at 0.9). The result does not rest on the 0.9
   placeholder; the slip does.
 - dt/2: the same to three figures.
 - what the wing has to carry: the stroke hinge holds 12.3 N m forward and 22.7 N m reversed at its peak (4 N m standing
-  still), the sweep hinge 7.0 N m, the feather hinge 3.2 N m, of bands of 96, 96 and 64 N m. That peak is also the
-  bending moment at the wing root, and the load enters at the tip's leading corner. The model's wing is a rigid box:
-  these are requirements on a wing, not a statement that one carries them.
+  still), the sweep hinge 7.0 N m, the feather hinge 3.2 N m, of bands of 96, 96 and 64 N m. Tip load, from the figure's
+  re-run of the forward gait (`p2c_draw.py`, second cycle, read every 1 ms): the hind pair carries up to 0.96 W steadily
+  (0.48 W, 11 N, per tip) and 2.76 W at its peak; the fore pair takes 4.51 W (2.3 W, 52 N, per tip) for an instant when
+  the machine comes down on it. The load enters at the tip's leading corner, 0.66 m from the hinge. The model's wing is
+  a rigid box: these are requirements on a wing, not a statement that one carries them.
+- smallest wing to hull distance (`clear_hull_min`, not in C2 as written): 0.083 m.
+- the figure's re-run (same targets, no mission harness) advances 0.282 m along the slope in its second cycle against
+  the row's 0.279 m per cycle.
 
 Flags:
 
-- **the body rocks** (`figures/P2c_crawl.png`). At the plant the tips are ahead of the CoM, so the tail stays on its
-  rear columns and the nose rises (pitch +11.8 deg against 6.8 at rest); in the middle of the stance the machine stands
-  on the hind tips and the rear columns (up to +19 deg in the figure's re-run); at the end it is on all four tips,
-  level with the slope. The skids carry 0.06 W on the stance's average. It is not a walk on four tips.
+- **it is a vault over the hind tips, not a walk on four** (`figures/P2c_crawl.png`, and the rows' pitch at the phase
+  ends). At the plant the tips are ahead of the CoM: only the hind tips take load (0.50 W), the rear columns keep 0.16 W
+  and the nose rises (pitch +11.8 deg against 6.8 at rest). Through the first three quarters of the stance the hind
+  pair alone carries the machine (0.68 to 0.96 W, fore tips 0, skids 0 with a rear column foot at the ground), the pitch
+  reaching +20 deg; then it pitches forward and ends on the fore pair alone (1.00 W), nose 6.5 deg below the slope
+  (+0.4 deg). Two tips do not hold a body statically: the stance is a controlled fall forward, and the frozen timing is
+  part of why it works. Pitch over a cycle: +0.3 to +20.0 deg.
 - **clearances are small**: 5 mm between the fore and the hind wing, by the built tandem spacing (11 mm at rest).
   Feather 0 overlaps them by 4 mm at 20 deg of sweep; the gait depends on the +15 deg feather.
 - the usable stroke is cut at about -32 deg by the pontoons, the cross struts and the hind boom, which is why the
@@ -200,3 +210,8 @@ Flags:
   heading control; the hinges are position-held with no feedback from the ground.
 - the wing's aerodynamics run through the whole gait and are negligible at these speeds; the lifted twin, which moves
   the wings the same way in the air, moves the machine 0.006 m.
+
+Check after the read: `par_float_zero_default` (PA, stored) re-run with the harness as changed for P2b and P2c
+(`Hover4.step`, the pose phase, the ground reads off) reproduces at 0.0 (trace and end state).
+
+C6 is a check of the end state only. A take-off from where the crawl ends has not been run.
