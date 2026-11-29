@@ -301,3 +301,31 @@ wing, unchanged).
 
 The single-wing reading, r = 0.628 / 0.668, has now been repeated at half the time step, on a fifth of the cells and
 with the boundary twice as far, each within 1 %. Not done on the hover: a refinement (Q3's mesh half).
+
+### 2026-11-30 05:10: the pair's layout, start and checks, written before `pair_ctl` or `pair_L0` takes a solver step
+
+What the layout search found (`px/NOTES.md`, "Pair layout search", commit 9653a0c; mesh motion only, no force read
+on the level-0 plates): with the level-0 plates, components cut 82 / 84 / 73 mm beyond the plate and 5 mm hole voxels
+leave no orphan, rim hole or unsolved wall cell at any of the 444 steps of beat 3, on a 20 mm and on a 25 mm
+background. The coarse plates have no such layout. From rest the 12 mm gap leaves orphans until t = 0.0365 s.
+
+Fixed now:
+
+- **Start.** Both runs begin at `t_start = 0.050 s` with the wings posed as `PX_ref_pair.json` has them at that
+  instant and the fluid at rest; nothing after 0.050 s is changed. This uses the allowance above (first half beat
+  only, identical in control and pair). The first step is impulsive (a coarse smoke run read 105 N on it); beat 1 is
+  partial and is not read.
+- **Layout.** `far=0.07 voxel=0.005 bg_h=0.02` (the 20 mm background, the one with more estimated room; 571,792
+  cells for the pair), the same background for the control. Chosen before any force on it exists.
+- **Length.** Both runs go six beats (`t_end = 1.3333 s`). The control is gated on its beats 3-4 against `hover_L0`
+  (4.647 N, 50.15 W, 5 %). If the pair's periodicity rule sends the reading to beats 5-6, the interference ratio
+  uses the control's beats 5-6; otherwise both use beats 3-4.
+- **If the control misses 5 %**, the pair is not read and the start is not re-tuned; that is reported as it is.
+- **Before any solver step:** (a) the posed start is motion-tested: both zones' points against p(t) + R(t) x_body
+  of the json at samples spread over the six beats, since no force gate would catch a wrong hind-wing motion;
+  (b) the mesh-only census covers the level-0 control over beats 3-4, the pair over beat 4 as well as beat 3, and
+  the pair from 0.111 s to 2T (not a void condition, a waste guard). Beats 5-6 are censused only if they are read.
+- **On the production runs themselves** (the census is serial, the solver runs on 6 ranks): the solver log's hole
+  and interpolated counts are compared with the census at every step of the read window, and `cellTypes` is written
+  at times inside beats 3-4 and its orphans counted. A mismatch or an orphan there voids the run as above.
+- **Rate.** The first 50 steps of `pair_L0` under the load it will run with give the rate for the 12 h rule.
