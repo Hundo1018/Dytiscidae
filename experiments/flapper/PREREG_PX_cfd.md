@@ -134,3 +134,29 @@ against the rows above.
 `hover_L0` is being computed at the unchanged settings while the follow-up runs; it is not post-processed before this
 amendment is committed. The two hover means seen during the builder's time-step probe were outside solver against
 outside solver on a coarse mesh and were not compared with the strip figures.
+
+## Hover, single wing, level 0 (2026-11-29; read after the amendment above; Q2 and Q3 not run yet)
+
+`px/read.py` (`hover_L0`: 234,368 cells, dt 0.5 ms, laminar, four beats from rest, window beats 3 and 4):
+
+| | outside solver | strip, inflow off | strip, inflow on |
+|---|---|---|---|
+| mean vertical force on the wing | 4.647 N | 7.403 N (r = 0.628) | 6.956 N (r = 0.668) |
+| mean fluid power | 50.1 W | 62.9 W (0.797) | 57.3 W (0.875) |
+| peak moment about the shoulder | 8.49 N m | 11.7 N m | 10.8 N m |
+| mean force along the hull, x and y | -0.89, -2.92 N | -0.40, -4.04 N | -0.16, -2.54 N |
+
+- Periodicity: vertical force by beat 0.80, 4.83, 4.65, 4.64 N; beat 4 is 0.2 % from beat 3. Met.
+- Both comparators: 0.628 and 0.668, the same band. Met.
+- Bias while Q1 is failed (b = 13.2 %): r / (1 - b) = 0.723 and 0.770, the same band. Met.
+- Follow-up on Q1 so far: `q1_a45_n2` (half the time step, corrector on) reads CL 1.572, CD 1.658 on 60 to 180 deg, the
+  original row to three decimals. The time step is not the cause at 45 deg. 30 deg and the level-1 mesh are running.
+
+**Reading as it stands: 0.59 <= r < 0.88, the hover is not established.** The strip solver's lift on this stroke is
+about a third above the outside solver's (the robofly fit against the solver's own normal coefficient had put it at
+0.62 to 0.74 before any run). Four wings at 4.647 N carry 18.6 N of the machine's 23.2 N. This is provisional on Q3
+(mesh, time step) and has no Q2; it is one wing alone, with no fore-hind interference and no body.
+
+Not clean in this run: the outer boundary sees up to 0.745 m/s and -0.28 Pa in the second half (the revolving cases
+saw 0.04 of their reference speed), so the wake reaches the boundary within four beats; near-wing Courant number up to
+5.4. Film: `figures/PX_hover_vorticity.mp4` (`px/film.py`, last beat, mid-span section and a horizontal plane).
