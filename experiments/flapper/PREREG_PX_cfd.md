@@ -75,3 +75,62 @@ also adjudicates the default against the wetting added-mass bookkeeping, which d
 Films: vorticity on cut planes, sampled by the solver and drawn with matplotlib (the environment has no ParaView).
 
 No P-stage number is corrected until this is read.
+
+## Q1 as run, and the amendment of 2026-11-29 (written before any hover number of the outside solver was read)
+
+**Q1 fails as written.** Level 0 (275,456 cells, 1040 steps per revolution, laminar), `px/read.py q1`:
+
+| deg | CL third rev / fit | | CD third rev / fit | | window 0.25-0.75 of rev 1: CL, CD | CL rev 1 / 2 / 3 |
+|---|---|---|---|---|---|---|
+| 30 | 0.866 / 1.546 | -44.0 % | 0.734 / 0.953 | -22.9 % | -16.1 %, -4.9 % | 1.288 / 0.928 / 0.866 |
+| 45 | 1.100 / 1.805 | -39.1 % | 1.290 / 1.704 | -24.3 % | -13.0 %, -3.1 % | 1.559 / 1.184 / 1.100 |
+| 60 | 1.078 / 1.585 | -32.0 % | 1.994 / 2.515 | -20.7 % | -12.0 %, -3.2 % | 1.381 / 1.157 / 1.078 |
+
+The window stated beside the primary before any number was read (0.25 to 0.75 of the first revolution) misses too, at
+one point. The rows are kept; no window is substituted for the gate.
+
+Two things are in those rows, read after the fact (`px/q1_window.py`, 60 to 180 deg of the first sweep):
+
+| deg | CL | CD | resultant | lift/drag angle: run, fit, plate normal |
+|---|---|---|---|---|
+| 30 | 1.289 (-16.6 %) | 0.907 (-4.8 %) | 1.576 (-13.2 %) | 54.9, 58.4, 60.0 |
+| 45 | 1.572 (-12.9 %) | 1.658 (-2.7 %) | 2.285 (-7.9 %) | 43.5, 46.6, 45.0 |
+| 60 | 1.405 (-11.4 %) | 2.452 (-2.5 %) | 2.826 (-4.9 %) | 29.8, 32.2, 30.0 |
+
+1. **The third revolution was the wrong window for this reference.** The force steps down each time the plate returns
+   to its start and is still falling 2 to 7 % per half revolution in the third: a plate revolving in unbounded still
+   fluid meets its own induced flow, and three revolutions are not a steady state of it. The robofly fits are, as I
+   recall the paper (not re-read today), from single sweeps of 180 deg. The gate's first option copied what
+   `experiments/robofly/run.py` does with the strip solver, which has no wake to meet.
+2. **Before any wake is met, lift is 11 to 17 % under the fit while drag is within 5 %.** That is a difference in the
+   direction of the force. The run's force lies 0.2 to 5.1 deg behind the plate normal (skin friction at Re 136); the
+   fit's lies 1.6 and 2.2 deg ahead of it at 45 and 60 deg, which pressure and friction on a flat plate cannot give.
+   Whether the run is short of suction at the leading edge (numerics) or the reference is not a flat rectangle rooted
+   on its axis is not known from these rows.
+
+**Follow-up, with its rule fixed here.** `q1_a45_n2`, `q1_a30_n2`: the same case to 0.75 revolution at half the time
+step and with the non-orthogonal corrector (dropped for cost at 15:36) back on; read on 60 to 180 deg of the sweep
+against the rows above.
+- CL at either incidence rises by 5 % of the fit or more: the cause is numerics, the baseline takes the new settings,
+  and every hover case is computed again with them.
+- Otherwise one level-1 run at 45 deg on the same rule.
+- Neither moves it: Q1 stays failed with cause open (reference or section geometry), and the outside solver carries a
+  stated bias b = its largest resultant miss on that window (13.2 % as it stands).
+
+**Rules added for the hover reading** (the comparator is unchanged: 7.403 N primary, 6.956 N as the bracket):
+- *Periodicity.* Q1 shows a start-up that outlasts three revolutions, and the hover window is beats 3 and 4 of four
+  from rest. Beat 4's mean vertical force must be within 5 % of beat 3's; if not, the window is not periodic, the
+  figure is reported as a start-up value and no band is named until a longer reference motion is exported and run.
+- *Both comparators.* A band is named only if r falls in the same band against 7.403 N and against 6.956 N.
+- *Bias.* While Q1 is failed, a band is named only if r and r / (1 - b) fall in the same band. Otherwise the result is
+  "not decided by this solver", with both figures.
+- *Q2.* Its references are steady propeller measurements, so it runs 6 revolutions and counts only if the last
+  revolution's mean vertical coefficient is within 3 % of the one before; otherwise Q2 is not passed (not "failed on
+  the gate").
+- *Camber side.* The solver's stated convention (`fluid.py`: upper normal n = s x c, positive camber toward n) gives
+  body -z for this wing (s = +x, c = -y); the mesh bulges toward -z (`px/mesh.py`, `camber_dir = -1`), and the strip
+  rows' window-mean body-frame force is -0.12 N, toward -z. Not checked by a zero-incidence run.
+
+`hover_L0` is being computed at the unchanged settings while the follow-up runs; it is not post-processed before this
+amendment is committed. The two hover means seen during the builder's time-step probe were outside solver against
+outside solver on a coarse mesh and were not compared with the strip figures.

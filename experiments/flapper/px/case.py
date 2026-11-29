@@ -282,7 +282,12 @@ def build_rev(cid, **o):
               f"omega table ((0 0) ({tr} {om:.12g}) (1e9 {om:.12g}));\n")
     dictionaries(case, nu=1.0 / re_, rho=1.0, dt=dt, t_end=t_end, closure=closure, cofr=(0, 0, 0), write_steps=n // 2,
                  motion=motion, n_proc=int(o.get("np", 4)), k0=1.5e-6, omega0=1.5e-6 * re_)
+    nonorth = int(o.get("nonorth", 0))                 # 2026-11-29 Q1 follow-up: the corrector dropped at 15:36 back on
+    if nonorth:
+        f = case / "system" / "fvSolution"
+        f.write_text(f.read_text().replace("nNonOrthogonalCorrectors 0;", f"nNonOrthogonalCorrectors {nonorth};"))
     meta = dict(id=cid, kind="rev", re=re_, rc=rc, alpha=alpha, revs=revs, level=level, dt=dt, steps_per_rev=n, t_end=t_end,
+                nonorth=nonorth,
                 closure=closure, rho=1.0, nu=1.0 / re_, omega=om, ramp=tr, period=period, mesh=info,
                 res={k: getattr(P, k) for k in RES}, thick=P.thick)
     (case / "px_meta.json").write_text(json.dumps(meta, indent=1))
