@@ -73,3 +73,17 @@ P3-b's still surfacing, not re-run.
 
 dt/2: r3 at dt 5e-5. It counts as a repeat if K0 to K5 hold again; a 400 s closed-loop episode is not expected to
 match figure for figure, and the differences are reported.
+
+## Trial (2026-11-29, `results/P4_trial.jsonl`, not a reported row)
+
+The trial start ran the whole chain in one episode: 404.5 s, no abort, 0 QACC resets, 0 limiter steps, no gate or
+surface time-out. Crawl +1.637 m (0.327 m per cycle, contact 0.999); take-off 4.2 s after the crawl's rest; on the
+water 0.55 m from its point; hold at -2.19 m for D 2.2; swim +0.383 m/s; surfaced in 58 s; standing on the beach
+0.52 m from its point, 0.99 W. Both new joins worked as they stand. Nothing is changed in the job.
+
+One reading is fixed here, before the reported rows. P3-b's "stops" (mean speed under 0.1 m/s and position peak to
+peak under 0.5 m over the last 5 s before the descent) was written for a fixed stay. Under PL's descent gate the stay
+ends as soon as the machine has been within 0.25 m of the point for 3 s, so those 5 s include the approach: the
+trial's second flight reads 0.145 m/s and 0.72 m there while starting its descent 0.16 m from the point. For K2 and K4
+"arrives and stops" is therefore read as: the descent gate is met without its time-out and the descent starts within
+1.0 m of the point. The two P3-b figures are reported beside it.
