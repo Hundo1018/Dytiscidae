@@ -227,6 +227,9 @@ def mission4(job) -> dict:
             z_start = float(mc.com()[2])
             law = HoverE(mc, cfg["f"], cfg["mix"], cfg["chan"], I, cfg["a0"], P=Pl, H_t=z_start, **cfg.get("gains", {}))
             sub, t_hold, t_dn, t_out, H_dn = "up", None, None, None, None
+            if ph.get("amp0") is not None:                     # PC: the take-off starts at this amplitude (the height loop's integral
+                law.out["amp"] = ph["amp0"]                    # set to match), not at the hover's
+                law.integ = (ph["amp0"] - cfg["a0"]) / max(law.ki_vz, 1e-9)
             hold = dict(z=[], xy=[], up=[])
             H, hold_s = ph.get("H", 2.0), ph.get("hold_s", 10.0)
             v_up, v_dn = ph.get("v_up", 0.8), ph.get("v_dn", 0.25)
@@ -240,6 +243,20 @@ def mission4(job) -> dict:
             fc_t = fw_t = t_ok = None
             W_now = mc.mass * G
             off0 = z_start - float(mc.env.ground_height(float(mc.com()[0])))   # the CoM's resting height over what it stands on
+            lz_T, lz_blend, lz_from, lz = 0.0, 0.3, q_from, ph.get("launch")
+            if lz:                                             # PC: off the ground on the wings before the stroke starts: tips down
+                def _wp(sw_, st_, fe_):                        # (reach), to the ground (touch), a push, and the law takes over
+                    q__ = q_from.copy()
+                    for tag_ in ("FL", "FR", "HL", "HR"):
+                        q__[mc.ix[(tag_, "sweep")]] = math.radians(sw_) * (-1.0 if tag_[1] == "R" else 1.0)
+                        q__[mc.ix[(tag_, "stroke")]] = math.radians(st_)
+                        q__[mc.ix[(tag_, "feather")]] = math.radians(fe_)
+                    return q__
+                sw_, fe_ = lz["pose"][0], lz["pose"][2]
+                lz = dict(lz, keys=[q_from.copy(), _wp(sw_, lz.get("st_up", -8.0), fe_), _wp(sw_, lz.get("st_touch", -20.0), fe_),
+                                    _wp(sw_, lz.get("st_touch", -20.0), fe_), _wp(sw_, lz["pose"][1], fe_)],
+                          edges=np.cumsum(lz["T"]).tolist())       # T: reach, to the touch stroke, a pause, the push
+                lz_T, lz_blend, lz_from = lz["edges"][-1], lz.get("blend", 0.12), lz["keys"][-1]
             catch = ph.get("catch")                            # PC: over ground, the wings stop at mid-sweep at a stroke reversal, swing
             ct = None                                          # down into the crawl's stance pose and take the ground first; then set down
 
@@ -410,12 +427,22 @@ def mission4(job) -> dict:
                 else:
                     done = tp >= ph.get("T", 10.0)
             elif kind == "fly":
-                osc = P2._smooth(tp * cfg["f"] / ramp_beats)
-                if sub == "up":
-                    Ht = min(H, v_up * tp)
+                tpl = tp - lz_T                                # PC: time since the stroke began (after the launch, if any)
+                in_launch = tpl < 0.0
+                osc = 0.0 if in_launch else P2._smooth(tpl * cfg["f"] / ramp_beats)
+                if in_launch:
+                    i_l = min(int(np.searchsorted(lz["edges"], tp, side="right")), len(lz["edges"]) - 1)
+                    e0_ = lz["edges"][i_l - 1] if i_l else 0.0
+                    q_lz = lz["keys"][i_l] + (lz["keys"][i_l + 1] - lz["keys"][i_l]) * P2._smooth((tp - e0_) / (lz["edges"][i_l] - e0_))
+                if in_launch:
+                    Ht = 0.0
+                elif sub == "up":
+                    Ht = min(H, v_up * tpl)
                     if com[2] >= z_start + H - 0.2:
                         sub, t_hold = "hold", t
-                        st["at_height_s"] = tp
+                        st["at_height_s"] = tpl
+                        if gr is not None:                         # what the ground took before the machine was up
+                            st["takeoff"] = dict(peak_wing_W=gr["pk_wing"] / W_now, peak_skid_W=gr["pk_skid"] / W_now, touches=list(gr["touches"]))
                         if ph.get("kick"):                         # a test disturbance (tuning rows only): a step
                             d.qvel[3] += ph["kick"].get("roll_rate", 0.0)       # in roll rate (rad/s) and in
                             d.qvel[1] += ph["kick"].get("vy", 0.0)              # lateral velocity (m/s)
@@ -495,7 +522,14 @@ def mission4(job) -> dict:
                         st["touch"] = dict(t=t, vz=float(d.qvel[2]), att=list(att()), com=com.tolist(), z_over_rest=float(com[2] - z_touch), why="catch",
                                            v_com=[float(v_) for v_ in (com - law.buf[-1][2]) / max(10 * dt, 1e-9)] if law.buf else None)
                         low = False
-                    if sub == "down" and (low or (touch_on == "first" and (fc_t is not None or fw_t is not None))):
+                    sw_ = ph.get("stop_water")                 # PC: on the water, the stroke stopped at a reversal with the wings
+                    if sub == "down" and sw_ and fw_t is not None and float(mc.env.ground_height(float(com[0]))) <= 1e-9:      # brought to their raised
+                        if math.cos(law.ph) * math.cos(law.ph - 2 * math.pi * law.f * dt) <= 0.0:                          # pose, not ramped out
+                            sub = "catch"
+                            ct = dict(t=t, q0=q_prev.copy(), kp0=mc.kp.copy(), kv0=mc.kv.copy(), stage="stiff",
+                                      keys=[q_prev.copy(), q_raised.copy(), q_raised.copy()], edges=[sw_.get("T", 0.08), sw_.get("T", 0.08) + 0.5])
+                            st["touch"] = dict(t=t, vz=float(d.qvel[2]), att=list(att()), com=com.tolist(), z_over_rest=float(com[2] - z_touch), why="wet")
+                    elif sub == "down" and (low or (touch_on == "first" and (fc_t is not None or fw_t is not None))):
                         sub, t_out = "out", t
                         vb = np.array([b_[2] for b_ in law.buf])
                         st["touch"] = dict(t=t, vz=float(d.qvel[2]), att=list(att()), com=com.tolist(), z_over_rest=float(com[2] - z_touch),
@@ -531,10 +565,10 @@ def mission4(job) -> dict:
                             p_I = p_I * (pint.get("lim", 4.0) / nI)
                     law.p0 = p_ref + p_I
                     st["p_I"] = p_I.tolist()
-                if sub == "up" and tp > ph.get("T_up_max", 12.0):
+                if sub == "up" and tpl > ph.get("T_up_max", 12.0):
                     done = True
                     st["never_reached"] = True
-                if sub == "catch":
+                if sub == "catch" or in_launch:
                     pass
                 elif sub == "out" and out_law == "freeze":           # PL: the last commands held while the stroke goes out
                     law.ph += 2 * math.pi * law.f * dt
@@ -542,8 +576,10 @@ def mission4(job) -> dict:
                     law.step()
                 q, qd = law.targets(osc=osc)
                 qd = qd * osc
-                rb = P2._smooth(tp / 0.3)                           # from the last target into the law's
-                q = q_from + (q - q_from) * rb
+                rb = P2._smooth(max(tpl, 0.0) / lz_blend)           # from the last target into the law's
+                q = lz_from + (q - lz_from) * rb
+                if in_launch:
+                    q, qd = q_lz, np.zeros(n)
                 if sub == "catch":
                     if i_ >= len(ct["edges"]):
                         q = ct["keys"][-1]

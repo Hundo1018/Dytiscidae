@@ -106,3 +106,65 @@ the 0.7 s of the stroke's ramp the skids leave and meet the ground 7 times, clos
 
 Not done: the fixed 0.55 m offset on the water; a pre-registration with gates and reported rows for any of the above;
 the chain with the new control.
+
+## Tuning, continued (2026-11-29, after the user accepted wing contact at landing and take-off)
+
+**Take-off.** A launch off the wings (tips to the ground, a push of the stroke hinge, then the stroke;
+`results/PC_t1.jsonl`, 8 rows) does not help: the skids still meet the ground at 22 to 41 W and the stroke hinge
+reaches 89 to 95 N m. Dropped (the option stays in the harness, off). What does: the stroke's ramp and its first
+amplitude (`results/PC_t2.jsonl`, 8 rows, same hop):
+
+| ramp (beats), first amplitude | off the ground after (s) | skid peak before it is up (W) | largest closing speed (m/s) |
+|---|---|---|---|
+| 3, hover's 0.76 (every row so far) | 0.73 | 30.1 | 3.35 |
+| 1, 0.76 | 0.26 | 16.6 | 0.11 |
+| 0.5 / 0.25, 0.76 | 0.23 | 16.4 / 16.0 | 0.00 |
+| 1, 0.90 | 0.25 | 9.6 | 0.95 |
+| 0.5 / 0.25, 0.90 | 0.25 / 0.22 | 11.9 / 10.6 | 0.86 / 0.88 |
+
+The old ramp kept the machine on the ground for three beats of full pitch reaction with its lift under its weight.
+From the water the same start works in both modes (`results/PC_t3.jsonl`: at height in 3.3 s, no limiter step).
+
+**On the water.** After the first wet the machine always moves 0.33 to 0.35 m along its nose (7 stored rows, sideways
+0.00 to 0.08 m): the ramp-out's reaction, not drift. With the stroke stopped at a reversal and the wings brought to
+their raised pose over T (`fly.stop_water`, `results/PC_w1.jsonl`): T 0.06 s +0.365 m, 0.11 s +0.186 m (wetting
++0.177), 0.22 s (one beat) -0.007 m.
+
+**Reproduction.** `par_float_zero_default` (PA, stored) re-run with the harness as it now stands and every PC option
+off: 0.0 (trace).
+
+## Frozen settings (before any reported row)
+
+- take-off, ground and water: `ramp_beats=1.0`, `amp0=0.9` (`TAKEOFF`);
+- landing on ground: `CATCH2` (h 0.22 m, stance pose sweep -5, stroke -30, feather +15 deg, 0.06 s to mid-sweep,
+  0.07 s down, 0.8 s hold, set-down 0.6 + 0.3 s, wings raised over 1.5 s), stroke hinge as built;
+- landing on water: `stop_water` T 0.22 s;
+- crawl: `crawl_to` with P2c's gait, `k_turn=2.0`, cap 0.8, stop radius 0.2 m;
+- heading in flight: `go.yaw`, 20 deg/s.
+
+Everything else as P4 ran it.
+
+## Reported rows and gates
+
+Fresh starts (no x, heading, point or depth a stored row used).
+
+- **A1 clean**: 0 QACC resets, no abort, 0 limiter steps, no gate or surface time-out, on every row.
+- **A2 take-off from the ground** (4 hops, `pc_rep` L rows): skid peak before it is up at most 15 W, largest closing
+  speed after the first lift at most 1.5 m/s (stored: 27 to 31 W, 3.35 m/s), no wing contact.
+- **A3 landing on the ground** (the same 4 hops and the chain's last landing): peak after the trigger at most 20 W on
+  every row and at most 15 W at the median (stored 32 to 45 W; the crawl's set-down 4.6 W; a drop from 0.5 m 73 to
+  75 W); ends on the skids (0.9 to 1.1 W), wings raised, within 5 deg of the slope's attitude; all four clearances
+  above 0. One hop is repeated at twice the contact time constant and reported.
+- **A4 on the water** (2 flights from the beach, both modes, and the chain): at rest within 0.30 m of the point (stored
+  0.54 to 0.56 m), afloat, tilt under 5 deg.
+- **A5 heading in flight**: lands within 5 deg of the commanded heading (the 2 water flights, 2 of the hops with a turn
+  of 90 deg or more, the chain's two flights). Twin: the same flight with no heading command ends at its start heading.
+- **A6 crawl**: a heading step of +45 and of -75 deg is within 5 deg after at most 7 cycles and stays; a point 1.5 m
+  away, 20 to 40 deg off the nose, is reached (stop within 0.25 m); contact at least 0.90, clearances above 0, peak at
+  most 10 W. Twin: the +45 row with `k_turn=0` must end more than 30 deg from the commanded heading.
+- **A7 the chain** (`chain2`, 3 fresh starts, r3 again at dt/2): K0, K2, K3, K4 as `PREREG_P4_chain.md`, with K1 = the
+  crawl reaches its world point (within 0.25 m, contact at least 0.90, clearances above 0), K5 = no wing contact
+  outside the crawl and the catch, and A2 to A5 on the chain's own take-offs, landings and headings.
+
+P4's nulls stand (nothing in PC lets a still or zero-displacement machine move); they are not re-run.
+If A7 fails on a join, that is reported and the stage stops there.

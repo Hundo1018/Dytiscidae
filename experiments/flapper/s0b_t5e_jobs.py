@@ -611,6 +611,113 @@ def _pc_l3():
     return out
 
 
+LAUNCH = dict(pose=(3.0, -32.0, 15.0), st_touch=-20.0, st_up=-8.0, T=(0.6, 0.5, 0.3, 0.06), blend=0.12)
+
+
+@reg("pc_t1")
+def _pc_t1():
+    """PC take-off rows, tuning: the beach hop (x 15, heading 40) leaving the ground on the wings, then the catch."""
+    tr = dict(touch_ref="surface", off_water=0.088, off_ground=0.133)
+    g = dict(start="ground", x0=15.0, yaw0_deg=40.0, ground_read=True)
+    V = dict(base=({}, {}), r1=({}, dict(ramp_beats=1.0)), r15=({}, dict(ramp_beats=1.5)), p04_r1=(dict(T=(0.6, 0.5, 0.3, 0.04)), dict(ramp_beats=1.0)),
+             p10_r1=(dict(T=(0.6, 0.5, 0.3, 0.10)), dict(ramp_beats=1.0)))
+    V["swm5_r1"] = (dict(pose=(-5.0, -32.0, 15.0)), dict(ramp_beats=1.0))
+    V["st30_r1"] = (dict(pose=(3.0, -30.0, 15.0)), dict(ramp_beats=1.0))
+    V["nolaunch_r1"] = (None, dict(ramp_beats=1.0))
+    out = []
+    for k, (lv, fv) in V.items():
+        kw = dict(catch=CATCH2, **tr, **dict(FIRST, out_s=0.4), **fv)
+        if lv is not None:
+            kw["launch"] = dict(LAUNCH, **lv)
+        out.append(mission(f"pct_{k}", True, [dict(kind="settle", T=3.0), fly(hold=5.0, **kw)], **g))
+    return out
+
+
+@reg("pc_t2")
+def _pc_t2():
+    """PC take-off rows, tuning, second set: no launch; the stroke's ramp shortened and the first amplitude raised."""
+    tr = dict(touch_ref="surface", off_water=0.088, off_ground=0.133)
+    g = dict(start="ground", x0=15.0, yaw0_deg=40.0, ground_read=True)
+    V = dict(r3=dict(), r1=dict(ramp_beats=1.0), r05=dict(ramp_beats=0.5), r025=dict(ramp_beats=0.25), r1_a90=dict(ramp_beats=1.0, amp0=0.9),
+             r05_a90=dict(ramp_beats=0.5, amp0=0.9), r025_a90=dict(ramp_beats=0.25, amp0=0.9), r05_a90_v15=dict(ramp_beats=0.5, amp0=0.9, v_up=1.5))
+    return [mission(f"pct2_{k}", True, [dict(kind="settle", T=3.0), fly(hold=5.0, catch=CATCH2, **tr, **dict(FIRST, out_s=0.4), **v)], **g) for k, v in V.items()]
+
+
+TAKEOFF = dict(ramp_beats=1.0, amp0=0.9)
+
+
+@reg("pc_t3")
+def _pc_t3():
+    """PC take-off, tuning: the same quick start from the water (afloat at x -30, both modes), then down onto the water."""
+    tr = dict(touch_ref="surface", off_water=0.088, off_ground=0.133)
+    seq = [dict(kind="settle", T=5.0), fly(hold=5.0, catch=CATCH2, **tr, **dict(FIRST, out_s=0.4), **TAKEOFF)]
+    return [mission(f"pct3_float_{nm}", ent, seq, z_float=ZF + 0.005, yaw0_deg=75.0, ground_read=True) for nm, ent in MODES]
+
+
+@reg("pc_w1")
+def _pc_w1():
+    """PC, tuning: afloat hop (x -30, heading 75), the stroke stopped at a reversal on the first wet instead of ramped out."""
+    tr = dict(touch_ref="surface", off_water=0.088, off_ground=0.133)
+    seq = lambda T: [dict(kind="settle", T=5.0), fly(hold=5.0, catch=CATCH2, stop_water=dict(T=T), **tr, **dict(FIRST, out_s=0.4), **TAKEOFF)]
+    return [mission(f"pcw_T{int(T * 100)}_{nm}", ent, seq(T), z_float=ZF + 0.005, yaw0_deg=75.0, ground_read=True)
+            for T in (0.06, 0.11, 0.22) for nm, ent in MODES[:1]] + [mission("pcw_T11_wetting", "wetting", seq(0.11), z_float=ZF + 0.005, yaw0_deg=75.0, ground_read=True)]
+
+
+PC_FLY = dict(touch_ref="surface", off_water=0.088, off_ground=0.133, touch_on="first", out_s=0.4, catch=CATCH2, stop_water=dict(T=0.22), **TAKEOFF)
+K_TURN = 2.0
+
+
+def fly_pc(to=None, yaw=None, H=2.0, hold=5.0, **kw):
+    """A flight at PC's frozen settings: quick take-off, world point and heading if given, catch on ground / stop at a reversal on water."""
+    g = dict(v=0.35, stay_s=25.0, gate=GATE, **(dict(to=list(to)) if to is not None else dict(dx=0.0, dy=0.0)), **({} if yaw is None else dict(yaw=yaw)))
+    return fly(hold=hold, H=H, go=g, p_int=PINT, **PC_FLY, **kw)
+
+
+def chain2(id_, ent, x0, yaw, crawl_pt, water, yaw_w, D, beach, yaw_b, **kw):
+    """The chain with PC's control: crawl to a world point, fly to the water point at a commanded heading, dive, hold, swim,
+    surface, fly to the beach point at a commanded heading, land on the wings."""
+    ph = [dict(kind="settle", T=3.0), crawl_to(n=12, to=list(crawl_pt), k_turn=K_TURN), dict(kind="pose", to="raised", T=1.5), dict(kind="settle", T=3.0),
+          fly_pc(water, yaw_w)]
+    i_dive = len(ph)
+    ph += dive(D) + [surface(), dict(kind="pose", to="raised", T=2.0), dict(kind="settle", T=4.0), fly_pc(beach, yaw_b, H=3.0)]
+    return mission(id_, ent, ph, start="ground", x0=x0, yaw0_deg=yaw, ground_read=True, T=1000.0, reset_parts={str(i_dive): ["inflow"]},
+                   chain=dict(crawl=list(crawl_pt), water=list(water), yaw_w=yaw_w, D=D, beach=list(beach), yaw_b=yaw_b, i_dive=i_dive, null=None), **kw)
+
+
+PC_CHAIN = dict(c1=(True, dict(x0=14.5, yaw=205.0, crawl_pt=(13.0, 0.0), water=(-6.5, -1.0), yaw_w=160.0, D=2.1, beach=(14.0, 2.0), yaw_b=30.0)),
+                c2=("wetting", dict(x0=12.0, yaw=140.0, crawl_pt=(10.6, 0.6), water=(-11.0, 1.0), yaw_w=200.0, D=2.45, beach=(17.0, 0.5), yaw_b=330.0)),
+                c3=(True, dict(x0=16.5, yaw=170.0, crawl_pt=(15.1, -0.7), water=(-8.5, 3.0), yaw_w=180.0, D=2.75, beach=(13.5, -2.5), yaw_b=90.0)))
+
+
+@reg("pc_rep")
+def _pc_rep():
+    """PC reported component rows (PREREG_PC_control.md): L hops, W flights to the water, C crawls."""
+    g = lambda x, y: dict(start="ground", x0=x, yaw0_deg=y, ground_read=True)
+    S = [dict(kind="settle", T=3.0)]
+    end = [dict(kind="pose", to="raised", T=1.5), dict(kind="settle", T=3.0)]
+    out = [mission("pcr_L_x12_y20", True, S + [fly_pc()], **g(12.0, 20.0)),
+           mission("pcr_L_x21_y285", True, S + [fly_pc()], **g(21.0, 285.0)),
+           mission("pcr_L_x23_y95_turn", True, S + [fly_pc(to=(21.0, 2.0), yaw=215.0)], **g(23.0, 95.0)),
+           mission("pcr_L_x165_y190_turn", True, S + [fly_pc(to=(18.5, -1.5), yaw=60.0)], **g(16.5, 190.0)),
+           mission("pcr_L_x165_y190_noyaw", True, S + [fly_pc(to=(18.5, -1.5))], **g(16.5, 190.0)),
+           mission("pcr_L_x12_y20_tc2", True, S + [fly_pc()], contact_tc=2.0, **g(12.0, 20.0)),
+           mission("pcr_W_default", True, S + [fly_pc(to=(-4.5, -2.5), yaw=110.0)], **g(9.5, 235.0)),
+           mission("pcr_W_wetting", "wetting", S + [fly_pc(to=(-5.5, 3.5), yaw=250.0)], **g(11.0, 155.0)),
+           mission("pcr_C_step45", True, S + [crawl_to(n=9, heading=55.0, k_turn=K_TURN)] + end, **g(18.5, 10.0)),
+           mission("pcr_C_step45_k0", True, S + [crawl_to(n=9, heading=55.0, k_turn=0.0)] + end, **g(18.5, 10.0)),
+           mission("pcr_C_step-75", True, S + [crawl_to(n=10, heading=135.0, k_turn=K_TURN)] + end, **g(21.5, 210.0)),
+           mission("pcr_C_to_a", True, S + [crawl_to(n=12, to=[18.33, -0.75], k_turn=K_TURN)] + end, **g(19.5, 180.0)),
+           mission("pcr_C_to_b", True, S + [crawl_to(n=12, to=[13.63, 1.44], k_turn=K_TURN)] + end, **g(12.5, 20.0))]
+    return out
+
+
+@reg("pc_chain")
+def _pc_chain():
+    out = [chain2(f"pc4_{k}", ent, **st) for k, (ent, st) in PC_CHAIN.items()]
+    out.append(chain2("pc4_c3_dt2", True, dt=5e-5, **PC_CHAIN["c3"][1]))
+    return out
+
+
 if __name__ == "__main__":
     name = sys.argv[1]
     jobs = JOBS[name]()
