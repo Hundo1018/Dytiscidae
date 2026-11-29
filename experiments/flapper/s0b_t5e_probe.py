@@ -197,6 +197,7 @@ def mission4(job) -> dict:
         from PIL import Image, ImageDraw
         Wf_, Hf_ = film.get("size", (960, 540))
         m.vis.global_.offwidth, m.vis.global_.offheight = max(Wf_, m.vis.global_.offwidth), max(Hf_, m.vis.global_.offheight)
+        m.vis.map.znear = min(m.vis.map.znear, 0.2 / max(float(m.stat.extent), 1e-6))     # a close camera (rendering only)
         f_r = mc.mj.Renderer(m, Hf_, Wf_)
         f_cam, f_opt = mc.mj.MjvCamera(), mc.mj.MjvOption()
         f_opt.geomgroup[:] = 1
@@ -204,6 +205,12 @@ def mission4(job) -> dict:
         f_cam.lookat[:] = mc.com()
         f_w = imageio.get_writer(film["path"], fps=25, macro_block_size=None, quality=6)
         f_next, f_n = 0.0, 0
+        f_wake = None
+        if film.get("forces"):                             # the solver's own per-strip forces as arrows, and the vortex particles
+            from dytiscidae.physics.wake import VortexWake      # its bound circulation sheds (physics/wake.py: a picture derived from the
+            from dytiscidae.viz.showcase import _add_wake_geoms  # forces in use, never fed back).  Recording them takes the solver off
+            s.record_state = True                               # its compiled path, so such a run is a film, not a reported row
+            f_wake = VortexWake(max_particles=film.get("particles", 600), decay_time=film.get("decay", 1.2), shed_interval=film.get("shed", 0.01))
         f_speed = dict(dict(settle=2.0, pose=2.0, crawl=2.0, up=1.0, hold=2.0, go=6.0, down=2.0, out=0.5, catch=0.25, ballast=8.0, swim=2.0, surface=8.0),
                        **film.get("speed", {}))
     for pi, ph in enumerate(job["phases"]):
@@ -801,6 +808,8 @@ def mission4(job) -> dict:
                     T5.set_fill(mc, mc.fill + step, eps=tank_eps + trim["e"])
             # ---- step
             mc.step(q, qd)
+            if film and f_wake is not None and getattr(s, "last_state", None) and k % 20 == 0:
+                f_wake.update(s, d, mc.t, 20 * dt)
             if film and mc.t >= f_next:
                 key_ = sub if kind == "fly" and sub else kind
                 if kind == "fly" and sub == "catch" and t - ct["t"] > 1.0:
@@ -810,6 +819,22 @@ def mission4(job) -> dict:
                 c_ = mc.com()
                 f_cam.lookat[:] = f_cam.lookat + 0.25 * (c_ - f_cam.lookat) if np.linalg.norm(c_ - f_cam.lookat) < 1.0 else c_
                 f_r.update_scene(d, f_cam, f_opt)
+                if f_wake is not None and getattr(s, "last_state", None):
+                    _add_wake_geoms(f_r.scene, f_wake)
+                    ls_ = s.last_state
+                    Fs_ = film.get("force_scale", 0.25)        # m of arrow per newton
+                    for i_ in range(len(ls_["pos"])):
+                        fv_ = np.asarray(ls_["force"][i_], float)
+                        fn_ = float(np.linalg.norm(fv_))
+                        if fn_ < film.get("force_min", 0.03) or f_r.scene.ngeom >= f_r.scene.maxgeom:
+                            continue
+                        z_ = fv_ / fn_
+                        x_ = np.cross(z_, [0.0, 0.0, 1.0] if abs(z_[2]) < 0.9 else [1.0, 0.0, 0.0])
+                        x_ /= np.linalg.norm(x_)
+                        mat_ = np.stack([x_, np.cross(z_, x_), z_], axis=1).flatten()
+                        mc.mj.mjv_initGeom(f_r.scene.geoms[f_r.scene.ngeom], mc.mj.mjtGeom.mjGEOM_ARROW, np.array([0.006, 0.006, min(fn_ * Fs_, 0.8)]),
+                                           np.asarray(ls_["pos"][i_], float), mat_, np.array([1.0, 0.95, 0.2, 0.9], dtype=np.float32))
+                        f_r.scene.ngeom += 1
                 im_ = Image.fromarray(f_r.render())
                 ImageDraw.Draw(im_).text((14, 12), f"{job['id']}   t {mc.t:6.1f} s   {key_ if kind != 'fly' else 'fly: ' + key_}   speed x{sp_:g}   "
                                                    f"CoM x {c_[0]:.1f} y {c_[1]:.1f} z {c_[2]:.2f} m", fill=(255, 255, 255))
