@@ -160,3 +160,16 @@ about a third above the outside solver's (the robofly fit against the solver's o
 Not clean in this run: the outer boundary sees up to 0.745 m/s and -0.28 Pa in the second half (the revolving cases
 saw 0.04 of their reference speed), so the wake reaches the boundary within four beats; near-wing Courant number up to
 5.4. Film: `figures/PX_hover_vorticity.mp4` (`px/film.py`, last beat, mid-span section and a horizontal plane).
+
+### 2026-11-29 20:30: Q1 at half the time step, and the time-step half of Q3
+
+- `q1_a30_n2` on 60 to 180 deg: CL 1.287, CD 0.913 (original row 1.289, 0.907). With 45 deg (1.572, 1.658 both ways)
+  the rule's first branch is closed: the lift gap is not the time step or the dropped corrector.
+- `hover_L0_dt2` (dt 0.25 ms): vertical force 4.648 N (4.647), power 50.18 W (50.15), by beat 0.79, 4.83, 4.65,
+  4.64 N. The time-step half of Q3 is met (0.02 % and 0.06 %).
+- `q1_a45_L1` (1,965,888 cells) advances at 20 to 42 s a step, a quarter of the predicted rate (the pressure solve
+  takes 20 to 60 sweeps eight times a step), and its unit's time cap ends it near 115 to 135 deg of the sweep. It will
+  be read on the part of the 60 to 180 deg window it reaches, against the same part of the original row; stated here
+  before it is read. A level-1 hover (1,665,216 cells, 1777 steps) is beyond this machine at that rate (15 h or more):
+  the mesh half of Q3 is **not run**, and is open.
+- `q2_lam` rebuilt for 6 revolutions and started (the amendment's convergence rule).
