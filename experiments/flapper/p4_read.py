@@ -21,23 +21,37 @@ def read(r, job):
     flies = [p for p in P if p["kind"] == "fly"]
     surf = [p for p in P if p["kind"] == "surface"]
     tmo = [bool((p.get("go") or {}).get("gate_timeout")) for p in flies] + [bool(p.get("surface_timeout")) for p in surf]
-    ran = len(P) == len(J) and r["t_end"] < job["T"] - 1.0 and (not flies or flies[-1].get("sub_end") == "out")
+    ran = len(P) == len(J) and r["t_end"] < job["T"] - 1.0 and (not flies or flies[-1].get("sub_end") in ("out", "catch"))
     ok["K0"] = (not r["abort"]) and r["bad_qacc"] == 0 and ran and not any(tmo)
     out.append(f"   K0 abort {r['abort']}  qacc {r['bad_qacc']}  phases {len(P)}/{len(J)}  last fly {flies[-1].get('sub_end') if flies else None}  time-outs {sum(tmo)}  limiter steps {r['clamped_steps']}  hinge at limit (share of steps) {r.get('at_limit')}")
     # K1 crawl
-    gait = [(p, j) for p, j in zip(P, J) if j.get("gait") in ("reach", "plant", "stance", "down")]
-    yaw0 = math.radians(job.get("yaw0_deg", 0.0))
-    nose = np.array([math.cos(yaw0), math.sin(yaw0)])
-    d = np.array(gait[-1][0]["com1"])[:2] - np.array(gait[0][0]["com0"])[:2]
-    ncyc = sum(1 for _, j in gait if j["gait"] == "stance")
-    stride = next(j["stride"] for _, j in gait if "stride" in j)
-    dur = [p["t1"] - p["t0"] for p, _ in gait]
-    cf = sum(p["ground"]["contact_frac"] * w for (p, _), w in zip(gait, dur)) / sum(dur)
-    cl = [min(p.get(k, 9.0) for p, _ in gait) for k in ("clear_min", "wing_float_min", "clear_hull_min")] + [min(p["ground"]["wing_wing_min"] for p, _ in gait)]
-    adv = float(d @ nose) / ncyc
-    ok["K1"] = adv >= 0.5 * stride and cf >= 0.90 and min(cl) > 0
-    out.append(f"   K1 crawl: advance {float(d @ nose):+.3f} m, {adv:+.3f} per cycle of {stride:.3f}, sideways {float(d @ np.array([-nose[1], nose[0]])):+.3f}; contact {cf:.3f}; peak {max(p['ground']['peak_W'] for p, _ in gait):.1f} W; "
-               f"clear fixed {cl[0]:+.3f} pontoon {cl[1]:+.3f} hull {cl[2]:+.3f} wing-wing {cl[3]:+.3f}; never wet {max(p['wet_main_max'] for p, _ in gait) == 0}")
+    cr = [p for p in P if p["kind"] == "crawl"]
+    if cr:                                                 # PC: one closed-loop phase, to a world point
+        p = cr[0]
+        g = p["ground"]
+        pt = np.array(ch["crawl"])
+        dist = float(np.linalg.norm(np.array(p["com1"][:2]) - pt))
+        cl = [p.get("clear_min", 9.0), p.get("wing_float_min", 9.0), p.get("clear_hull_min", 9.0), g["wing_wing_min"]]
+        ok["K1"] = p["crawl"]["stop"] == "reached" and dist <= 0.25 and g["contact_frac"] >= 0.90 and min(cl) > 0
+        L = p["crawl"]["log"]
+        out.append(f"   K1 crawl to {ch['crawl']}: stop {p['crawl']['stop']} after {p['crawl']['cycles']} cycles, {dist:.2f} m from the point, moved {math.hypot(p['com1'][0] - p['com0'][0], p['com1'][1] - p['com0'][1]):.2f} m, "
+                   f"heading {L[0]['yaw']:.0f} -> {p['crawl']['yaw1']:.0f}; contact {g['contact_frac']:.3f}; peak {g['peak_W']:.1f} W; clear fixed {cl[0]:+.3f} pontoon {cl[1]:+.3f} hull {cl[2]:+.3f} wing-wing {cl[3]:+.3f}; never wet {p['wet_main_max'] == 0}")
+    else:
+        gait = [(p, j) for p, j in zip(P, J) if j.get("gait") in ("reach", "plant", "stance", "down")]
+        yaw0 = math.radians(job.get("yaw0_deg", 0.0))
+        nose = np.array([math.cos(yaw0), math.sin(yaw0)])
+        d = np.array(gait[-1][0]["com1"])[:2] - np.array(gait[0][0]["com0"])[:2]
+        ncyc = sum(1 for _, j in gait if j["gait"] == "stance")
+        stride = next(j["stride"] for _, j in gait if "stride" in j)
+        dur = [p["t1"] - p["t0"] for p, _ in gait]
+        cf = sum(p["ground"]["contact_frac"] * w for (p, _), w in zip(gait, dur)) / sum(dur)
+        cl = [min(p.get(k, 9.0) for p, _ in gait) for k in ("clear_min", "wing_float_min", "clear_hull_min")] + [min(p["ground"]["wing_wing_min"] for p, _ in gait)]
+        adv = float(d @ nose) / ncyc
+        ok["K1"] = adv >= 0.5 * stride and cf >= 0.90 and min(cl) > 0
+        out.append(f"   K1 crawl: advance {float(d @ nose):+.3f} m, {adv:+.3f} per cycle of {stride:.3f}, sideways {float(d @ np.array([-nose[1], nose[0]])):+.3f}; contact {cf:.3f}; peak {max(p['ground']['peak_W'] for p, _ in gait):.1f} W; "
+                   f"clear fixed {cl[0]:+.3f} pontoon {cl[1]:+.3f} hull {cl[2]:+.3f} wing-wing {cl[3]:+.3f}; never wet {max(p['wet_main_max'] for p, _ in gait) == 0}")
+
+    pcs = {}
 
     def flight(p, land):
         g, tc = p.get("go") or {}, p.get("touch") or {}
@@ -57,12 +71,23 @@ def read(r, job):
         c1 = p["com1"]
         rest = math.hypot(c1[0] - pb[0], c1[1] - pb[1])
         spd = math.hypot(x[e][-1] - x[e][0], y[e][-1] - y[e][0]) / 2.0
-        base = (not g.get("gate_timeout")) and d_desc <= 1.0 and con[air].max() == 0 and p["contact_wing"] == 0 and rest <= 1.0 and p.get("sub_end") == "out"
+        caught = tc.get("why") == "catch" or p.get("sub_end") == "catch"
+        wingc = (p.get("takeoff") or {}).get("peak_wing_W", p["contact_wing"]) if caught else p["contact_wing"]      # PC: the catch is on the wings
+        to_ = p.get("takeoff") or {}
+        tch = (p.get("ground") or {}).get("touches", [])
+        t_tr = tc.get("t", 9e9)
+        v_to = max([x_["v_n"] for x_ in tch[1:] if x_["t"] < t_tr - 0.5], default=0.0)
+        yaw_cmd = g.get("yaw") if "yaw" in g else (job["phases"][p["i"]].get("go") or {}).get("yaw")
+        yaw_err = None if yaw_cmd is None else abs((p["att1"][2] - yaw_cmd + 180.0) % 360.0 - 180.0)
+        base = (not g.get("gate_timeout")) and d_desc <= 1.0 and con[air].max() == 0 and wingc == 0 and rest <= 1.0 and p.get("sub_end") in ("out", "catch")
         if land == "water":
             good = base and clr >= 1.0 and con[e].max() == 0 and gh(c1[0]) == 0 and tilt[e].mean() <= 5.0 and spd < 0.05
         else:
             good = base and foot >= 0.5 and 0.9 <= con[e].min() and con[e].max() <= 1.1 and spd < 0.05 and abs(tilt[e].mean() - 6.8) <= 5.0
-        return good, (f"at height {p.get('at_height_s', float('nan')):.1f} s; leg {np.linalg.norm(pb - np.array(g['p_a'])):.1f} m; descent starts {d_desc:.2f} m from the point (gate {g.get('gate_s'):.1f} s, time-out {bool(g.get('gate_timeout'))}; "
+        extra = (f" || PC: take-off skid peak {to_.get('peak_skid_W', float('nan')):.1f} W, closing max {v_to:.2f} m/s; landing {'on the wings' if caught and land != 'water' else 'as PL'}; "
+                 f"heading {p['att1'][2]:.1f} (commanded {yaw_cmd}, error {yaw_err if yaw_err is None else round(yaw_err, 1)})") if "takeoff" in p else ""
+        pcs[p["i"]] = dict(land=land, skid_to=to_.get("peak_skid_W"), v_to=v_to, peak_land=p.get("out_contact", 0.0), rest=rest, yaw_err=yaw_err, tilt=float(tilt[e].mean()))
+        return good, extra + (f"at height {p.get('at_height_s', float('nan')):.1f} s; leg {np.linalg.norm(pb - np.array(g['p_a'])):.1f} m; descent starts {d_desc:.2f} m from the point (gate {g.get('gate_s'):.1f} s, time-out {bool(g.get('gate_timeout'))}; "
                       f"last 5 s {v_end:.3f} m/s, p2p {p2p:.2f}); CoM clear min {clr:.2f}, footprint min {foot:.2f}, contact in transit {con[air].max():.1f}, tilt max {tilt[air].max():.1f}; "
                       f"touch {tc.get('why')} at +{tc.get('z_over_rest', float('nan')):.2f}, peak after {p.get('out_contact', 0.0):.1f} W, wing contact {p['contact_wing']:.1f}; "
                       f"end: load {con[e].min():.2f}..{con[e].max():.2f} W, speed {spd:.3f}, tilt {tilt[e].mean():.1f}, {rest:.2f} m from the point, x {c1[0]:.2f}")
@@ -97,18 +122,28 @@ def read(r, job):
         ok["K4"] = g4 and not p.get("surface_timeout") and p.get("heave_stage_end") == "float" and p["fill1"] < 0.01
         ms = ph == p["i"]
         out.append(f"   K4 water to ground: surfaced in {p['t1'] - p['t0']:.0f} s (stage {p.get('heave_stage_end')}, fill {p['fill1']:.2f}, time-out {bool(p.get('surface_timeout'))}, roll max {np.abs(roll[ms]).max():.1f} pitch max {np.abs(pitch[ms]).max():.1f}); " + s_)
-    wc = max(p["contact_wing"] for p, j in zip(P, J) if j.get("gait") not in ("reach", "plant", "stance", "down"))
+    wc = max([(p.get("takeoff") or {}).get("peak_wing_W", 0.0) if (p.get("touch") or {}).get("why") == "catch" else p["contact_wing"]
+              for p, j in zip(P, J) if j.get("gait") not in ("reach", "plant", "stance", "down") and p["kind"] != "crawl"])
     ok["K5"] = wc == 0
-    out.append(f"   K5 wing contact outside the crawl: {wc:.1f} W")
+    out.append(f"   K5 wing contact outside the crawl{' and the catch' if pcs else ''}: {wc:.1f} W")
+    if pcs and ch.get("yaw_w") is not None:                # PC's own gates on the chain's flights
+        a = list(pcs.values())
+        gl = [x for x in a if x["land"] == "ground"]
+        gw = [x for x in a if x["land"] == "water"]
+        ok["A2"] = all(x["skid_to"] <= 15.0 and x["v_to"] <= 1.5 for x in a[:1])        # the take-off from the ground is the first flight's
+        ok["A3"] = all(x["peak_land"] <= 20.0 for x in gl)
+        ok["A4"] = all(x["rest"] <= 0.30 and x["tilt"] <= 5.0 for x in gw)
+        ok["A5"] = all(x["yaw_err"] is not None and x["yaw_err"] <= 5.0 for x in a)
+        out.append(f"   PC on the chain: take-off from the ground {a[0]['skid_to']:.1f} W, {a[0]['v_to']:.2f} m/s; landing on the ground {[round(x['peak_land'], 1) for x in gl]} W; on the water {[round(x['rest'], 2) for x in gw]} m from the point; heading errors {[x['yaw_err'] if x['yaw_err'] is None else round(x['yaw_err'], 1) for x in a]} deg")
     out.append(f"   end: com {[round(v, 2) for v in r['com_end']]}, moved {math.hypot(r['com_end'][0] - P[0]['com1'][0], r['com_end'][1] - P[0]['com1'][1]):.2f} m from where it settled; wet at any time {bool(max(p['wet_main_max'] for p in P))}; z min {z.min():.2f}, z max {z.max():.2f}; "
                f"contact peak {r['contact_peak_W']:.1f} W; torque peaks {({k: round(v, 1) for k, v in r['tq_peak'].items()})}")
-    out.append("   gates: " + "  ".join(f"{k} {'met' if v else 'NOT MET'}" for k, v in ok.items()) + (f"   -> chain {'REACHED' if len(ok) == 6 and all(ok.values()) else 'not reached'}"))
+    out.append("   gates: " + "  ".join(f"{k} {'met' if v else 'NOT MET'}" for k, v in ok.items()) + (f"   -> chain {'REACHED' if len(ok) >= 6 and all(ok.values()) else 'not reached'}"))
     print("\n".join(out))
 
 
 if __name__ == "__main__":
     jobs = {}
-    for jf in glob.glob("results/t5e/p4_*.json"):
+    for jf in glob.glob("results/t5e/p4_*.json") + glob.glob("results/t5e/pc_chain.json"):
         for j in json.load(open(jf)):
             jobs[j["id"]] = j
     for f in sys.argv[1:]:

@@ -168,3 +168,47 @@ Fresh starts (no x, heading, point or depth a stored row used).
 
 P4's nulls stand (nothing in PC lets a still or zero-displacement machine move); they are not re-run.
 If A7 fails on a join, that is reported and the stage stops there.
+
+## Result (2026-11-29; 13 component rows `results/PC_rep.jsonl` read by `pc_gates.py`, 4 chain rows
+`results/PC_chain.jsonl` read by `p4_read.py`; films `figures/PC_hop_turn_catch.mp4`, `figures/PC_chain_c1.mp4`)
+
+**The chain is reached again with the new control (K0 to K5 on 3 of 3 fresh starts and on c3 at dt/2). PC's own
+gates are met in the default mode and not in the wetting mode, with two more misses.**
+
+| gate | component rows | chain c1 (default) | c2 (wetting) | c3 (default) | c3 at dt/2 |
+|---|---|---|---|---|---|
+| A1 clean | 13 of 13 | met | met | met | met |
+| A2 take-off from the ground: skid peak (W), largest closing speed (m/s) | default, 7 rows: 8.6 to 10.0, 0.00 to 0.96; **wetting: 68.4, 1.91** | 8.7, 0.13 | **71.9, 4.12** | 8.8, 0.11 | 8.6, 0.11 |
+| A3 landing on the ground: peak (W) | 8.7, 9.7, 11.6, 12.5, 16.0 | 12.4 | 17.6 | 12.7 | 14.3 |
+| A4 on the water: from the point (m) | 0.12, 0.13 | 0.22 | **0.60** | 0.19 | 0.19 |
+| A5 heading error at rest (deg) | 0.0, 0.1, 0.3, 4.7 | 0.0, 1.5 | 3.3, 2.6 | 0.0, **8.9** | 0.0, 0.9 |
+| A6 crawl | +45 deg: within 5 deg from cycle 4, ends 0.8 off; -75 deg: from cycle 7, ends 1.3 off; points: 0.17 and 0.16 m; **peak 12.9 W on one point row** (others 3.5 to 4.9) | to its point, 0.12 m, 5 cycles | 0.18 m, 4 cycles | 0.16 m, 8 cycles | 0.16 m |
+| K0 to K5 | | met | met | met | met |
+
+- **A2**: met on every default-mode take-off (8.6 to 10.0 W against 27 to 31 W; the feet close at under 1 m/s against
+  3.35). **Not met in the wetting mode**: 68 and 72 W, the machine takes 6.3 to 6.7 s to its height and on c2 tilts
+  76 deg in the transit that follows. The quick start was tuned on the ground in the default mode only (from the water
+  both modes were checked); in the wetting mode it is worse than the ramp it replaced.
+- **A3**: met. Nine ground landings on the wings, 8.7 to 17.6 W, median 12.5 W (stored 32 to 45 W). At twice the
+  contact time constant the same hop reads 6.6 W against 12.5 W (and its take-off 4.8 against 10.0 W).
+- **A4**: met in the default mode (0.12 to 0.22 m against 0.54 to 0.56 m); **not met on the wetting chain** (0.60 m; the
+  wetting component row is 0.13 m).
+- **A5**: met on 9 of 10 flights. **c3's last landing rests 8.9 deg off** (0.9 deg at dt/2): the heading is right in
+  the air and the catch turns the machine on the ground.
+- **A6**: headings and points are met; **one point row peaks at 12.9 W** against the 10 W bar. The twin with no steering
+  ends 39.8 deg from the heading.
+
+What changed against P4, default mode: take-off 27-31 W -> 8.6-10.0 W; beach landing 32-45 W -> 8.7-16.0 W; on the
+water 0.54-0.56 m -> 0.12-0.22 m from the point; the crawl goes to a world point (0.12 to 0.18 m) instead of drifting
+0.08 to 0.15 m; the machine lands at a commanded heading.
+
+Flags:
+
+- the wetting mode is the open failure: the take-off there, and what it does to the flight after it.
+- the catch is a fall of 0.13 s or more onto the wing tips; its peak varies 8.7 to 17.6 W with the reversal that
+  fires it and it can turn the machine by several degrees.
+- the feather hinge is at its motor band (70 N m) for an instant in every catch; the stroke hinge at 96 N m in flight
+  as before (4 times the witness stall).
+- the films are of the reported runs themselves: the filmed re-run of `pcr_L_x23_y95_turn` matches its row to 0.0.
+- everything P4 flagged about the model still holds (rigid wing, placeholder friction, quasi-steady fluid, scripted
+  phase changes, deterministic starts).

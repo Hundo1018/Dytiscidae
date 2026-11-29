@@ -191,6 +191,21 @@ def mission4(job) -> dict:
     def att():
         return P2._att(d.xmat[mc.hull].reshape(3, 3))
 
+    film = job.get("film")                                 # a film of this very run (needs MUJOCO_GL=osmesa): frames every 0.04 s of
+    if film:                                               # film time, the simulation running at ``speed`` x by phase; reads only
+        import imageio
+        from PIL import Image, ImageDraw
+        Wf_, Hf_ = film.get("size", (960, 540))
+        m.vis.global_.offwidth, m.vis.global_.offheight = max(Wf_, m.vis.global_.offwidth), max(Hf_, m.vis.global_.offheight)
+        f_r = mc.mj.Renderer(m, Hf_, Wf_)
+        f_cam, f_opt = mc.mj.MjvCamera(), mc.mj.MjvOption()
+        f_opt.geomgroup[:] = 1
+        f_cam.distance, f_cam.azimuth, f_cam.elevation = film.get("distance", 4.2), film.get("azimuth", 110.0), film.get("elevation", -14.0)
+        f_cam.lookat[:] = mc.com()
+        f_w = imageio.get_writer(film["path"], fps=25, macro_block_size=None, quality=6)
+        f_next, f_n = 0.0, 0
+        f_speed = dict(dict(settle=2.0, pose=2.0, crawl=2.0, up=1.0, hold=2.0, go=6.0, down=2.0, out=0.5, catch=0.25, ballast=8.0, swim=2.0, surface=8.0),
+                       **film.get("speed", {}))
     for pi, ph in enumerate(job["phases"]):
         kind = ph["kind"]
         t0 = mc.t
@@ -786,6 +801,20 @@ def mission4(job) -> dict:
                     T5.set_fill(mc, mc.fill + step, eps=tank_eps + trim["e"])
             # ---- step
             mc.step(q, qd)
+            if film and mc.t >= f_next:
+                key_ = sub if kind == "fly" and sub else kind
+                if kind == "fly" and sub == "catch" and t - ct["t"] > 1.0:
+                    key_ = "pose"
+                sp_ = f_speed.get(key_, 2.0)
+                f_next = mc.t + 0.04 * sp_
+                c_ = mc.com()
+                f_cam.lookat[:] = f_cam.lookat + 0.25 * (c_ - f_cam.lookat) if np.linalg.norm(c_ - f_cam.lookat) < 1.0 else c_
+                f_r.update_scene(d, f_cam, f_opt)
+                im_ = Image.fromarray(f_r.render())
+                ImageDraw.Draw(im_).text((14, 12), f"{job['id']}   t {mc.t:6.1f} s   {key_ if kind != 'fly' else 'fly: ' + key_}   speed x{sp_:g}   "
+                                                   f"CoM x {c_[0]:.1f} y {c_[1]:.1f} z {c_[2]:.2f} m", fill=(255, 255, 255))
+                f_w.append_data(np.asarray(im_))
+                f_n += 1
             q_prev = q
             k += 1
             af = np.abs(d.actuator_force[mc.aid])
@@ -927,6 +956,9 @@ def mission4(job) -> dict:
         phases_out.append(st)
         if abort or mc.t >= t_end:
             break
+    if film:
+        f_w.close()
+        job = dict(job, film=dict(film, frames=f_n))
     tq = {r: max(p["tq"][r] for p in phases_out) for r in roles}
     fly_ph = [p for p in phases_out if p["kind"] == "fly" and "x2_share" in p]
     R = d.xmat[mc.hull].reshape(3, 3)
