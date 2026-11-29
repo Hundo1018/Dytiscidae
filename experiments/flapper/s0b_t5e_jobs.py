@@ -543,6 +543,74 @@ def _pc_drop():
     return out
 
 
+def crawl_to(n=5, heading=None, to=None, k_turn=0.0, **kw):
+    """The P2c gait as one closed-loop phase (PC): frozen P2C settings, the inner side's stride cut by k_turn x heading error."""
+    g = {k: v for k, v in P2C.items() if k != "n"}
+    return dict(kind="crawl", n=n, heading=heading, to=to, k_turn=k_turn, st_up=-8.0, **g, **kw)
+
+
+@reg("pc_h1")
+def _pc_h1():
+    """PC heading rows, tuning: the crawl phase with no steering against P2c's pose list (x 14, heading 0), heading steps
+    at three gains, and a point to reach."""
+    g = dict(start="ground", x0=14.0, ground_read=True)
+    end = [dict(kind="pose", to="raised", T=1.5), dict(kind="settle", T=3.0)]
+    seq = lambda **kw: [dict(kind="settle", T=3.0), crawl_to(**kw)] + end
+    out = [mission("pch_same", True, seq(n=5), yaw0_deg=0.0, **g)]
+    out += [mission(f"pch_step30_k{int(k * 10)}", True, seq(n=8, heading=30.0, k_turn=k), yaw0_deg=0.0, **g) for k in (1.0, 2.0, 4.0)]
+    out.append(mission("pch_step-60_k2", True, seq(n=10, heading=120.0, k_turn=2.0), yaw0_deg=180.0, **g))
+    out.append(mission("pch_to_k2", True, seq(n=14, to=[11.5, 1.5], k_turn=2.0), yaw0_deg=180.0, **g))
+    out.append(mission("pch_hold_y150_k2", True, seq(n=5, heading=150.0, k_turn=2.0), yaw0_deg=150.0, **g))
+    return out
+
+
+CATCH = dict(h=0.30, pose=(-5.0, -30.0, 15.0), k=0.1, zeta=1.0, st_touch=-20.0, st_up=-8.0, T=(0.06, 0.10, 0.8, 0.6, 0.3, 1.5))
+
+
+@reg("pc_l1")
+def _pc_l1():
+    """PC landing rows, tuning: the beach hop of pc_d1 (x 15, heading 40) coming down onto the wings."""
+    tr = dict(touch_ref="surface", off_water=0.088, off_ground=0.133)
+    g = dict(start="ground", x0=15.0, yaw0_deg=40.0, ground_read=True)
+    V = dict(base={}, h25=dict(h=0.25), h35=dict(h=0.35), k30=dict(k=0.3), k100=dict(k=1.0), z2=dict(zeta=2.0),
+             slow=dict(T=(0.10, 0.15, 0.8, 0.6, 0.3, 1.5)), fast=dict(T=(0.04, 0.07, 0.8, 0.6, 0.3, 1.5)))
+    return [mission(f"pcl_{k}", True, [dict(kind="settle", T=3.0), fly(hold=5.0, catch=dict(CATCH, **v), **tr, **dict(FIRST, out_s=0.4))], **g)
+            for k, v in V.items()]
+
+
+@reg("pc_l2")
+def _pc_l2():
+    """PC landing rows, tuning, second set: stroke hinge as built (no softening), tips a little behind the mean sweep."""
+    tr = dict(touch_ref="surface", off_water=0.088, off_ground=0.133)
+    g = dict(start="ground", x0=15.0, yaw0_deg=40.0, ground_read=True)
+    F = (0.04, 0.07, 0.8, 0.6, 0.3, 1.5)
+    B = dict(CATCH, k=1.0, pose=(8.0, -30.0, 15.0), T=F)
+    V = dict(h20=dict(h=0.20), h25=dict(h=0.25), h15=dict(h=0.15), h20_mid=dict(h=0.20, T=(0.05, 0.08, 0.8, 0.6, 0.3, 1.5)),
+             h20_sw5=dict(h=0.20, pose=(-5.0, -30.0, 15.0)), h20_st26=dict(h=0.20, pose=(8.0, -26.0, 15.0)),
+             h25_base=dict(h=0.25, T=CATCH["T"]), h20_sw15=dict(h=0.20, pose=(15.0, -28.0, 15.0)))
+    return [mission(f"pcl2_{k}", True, [dict(kind="settle", T=3.0), fly(hold=5.0, catch=dict(B, **v), **tr, **dict(FIRST, out_s=0.4))], **g)
+            for k, v in V.items()]
+
+
+CATCH2 = dict(h=0.22, pose=(-5.0, -30.0, 15.0), k=1.0, zeta=1.0, st_touch=-20.0, st_up=-8.0, T=(0.06, 0.07, 0.8, 0.6, 0.3, 1.5))
+
+
+@reg("pc_l3")
+def _pc_l3():
+    """PC tuning, third set: one catch setting on four starts (the spread), and the heading command in flight (a 90 deg turn
+    during a 3 m leg on the beach, and a 120 deg turn on a leg from the beach to the water)."""
+    tr = dict(touch_ref="surface", off_water=0.088, off_ground=0.133)
+    new = dict(FIRST, out_s=0.4)
+    hop = lambda **kw: [dict(kind="settle", T=3.0), fly(hold=5.0, catch=CATCH2, **tr, **new, **kw)]
+    out = [mission(f"pcl3_x{int(x)}_y{int(y)}", True, hop(), start="ground", x0=x, yaw0_deg=y, ground_read=True)
+           for x, y in ((15.0, 40.0), (13.0, 250.0), (19.0, 130.0), (22.0, 345.0))]
+    out.append(mission("pcl3_turn90", True, hop(go=dict(dx=3.0, dy=1.0, v=0.35, stay_s=25.0, gate=GATE, yaw=165.0), p_int=PINT),
+                       start="ground", x0=16.0, yaw0_deg=75.0, ground_read=True))
+    out.append(mission("pcl3_turn_water", True, hop(go=dict(to=[-3.0, 2.0], v=0.35, stay_s=25.0, gate=GATE, yaw=-20.0), p_int=PINT),
+                       start="ground", x0=10.0, yaw0_deg=220.0, ground_read=True))
+    return out
+
+
 if __name__ == "__main__":
     name = sys.argv[1]
     jobs = JOBS[name]()

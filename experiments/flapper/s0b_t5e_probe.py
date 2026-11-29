@@ -240,6 +240,48 @@ def mission4(job) -> dict:
             fc_t = fw_t = t_ok = None
             W_now = mc.mass * G
             off0 = z_start - float(mc.env.ground_height(float(mc.com()[0])))   # the CoM's resting height over what it stands on
+            catch = ph.get("catch")                            # PC: over ground, the wings stop at mid-sweep at a stroke reversal, swing
+            ct = None                                          # down into the crawl's stance pose and take the ground first; then set down
+
+            def _gain(role_, k_, zeta_=1.0):                   # a hinge role's stiffness times k (the built gains are kept in ct)
+                for n_ in np.where(mc.role == role_)[0]:
+                    kp_, kv_ = ct["kp0"][n_] * k_, ct["kv0"][n_] * math.sqrt(k_) * zeta_
+                    mc.kp[n_], mc.kv[n_] = kp_, kv_
+                    m.actuator_gainprm[mc.aid[n_], 0] = kp_
+                    m.actuator_biasprm[mc.aid[n_], 1], m.actuator_biasprm[mc.aid[n_], 2] = -kp_, -kv_
+        if kind == "crawl" and not still:                  # PC: the P2c gait as one phase, the inner side's stride shortened by the
+            cw = dict(ph)                                  # heading error read at the start of each cycle (a heading, or a point)
+            cw_T = cw["T"]
+            cw_Tc = float(sum(cw_T))
+            cw_c0 = math.cos(math.radians(cw["st"])) * math.cos(math.radians(max(abs(cw["s0"]), abs(cw["s1"]))))
+            cw_sts = lambda s_: -math.degrees(math.acos(min(1.0, cw_c0 / math.cos(math.radians(s_)))))
+            cw_s = dict(c=-1, u=0.0, end=dict(L=cw["s0"], R=cw["s0"]), prev=None, log=[], stop=None, n_done=0)
+
+            def cw_yaw():
+                R_ = d.xmat[mc.hull].reshape(3, 3)
+                return math.atan2(R_[1, 0], R_[0, 0])
+
+            def cw_side(side, tau, first):
+                """(sweep, stroke) in degrees for one side at time tau of the cycle."""
+                s0_, s1_ = cw["s0"], cw_s["end"][side]
+                up_, tch_ = cw.get("st_up", -8.0), cw.get("st_touch", -20.0)
+                a_ = tau
+                if a_ < cw_T[0]:
+                    r_ = P2._smooth(a_ / cw_T[0])
+                    sp_ = cw_s["prev"][side] if cw_s["prev"] else s0_
+                    return sp_ + (s0_ - sp_) * r_, up_
+                a_ -= cw_T[0]
+                if a_ < cw_T[1]:
+                    return s0_, up_ + (cw_sts(s0_) - up_) * P2._smooth(a_ / cw_T[1])
+                a_ -= cw_T[1]
+                if a_ < cw_T[2]:
+                    sw_ = s0_ + (s1_ - s0_) * P2._smooth(a_ / cw_T[2])
+                    return sw_, cw_sts(sw_)
+                a_ -= cw_T[2]
+                if a_ < cw_T[3]:
+                    return s1_, cw_sts(s1_) + (tch_ - cw_sts(s1_)) * P2._smooth(a_ / cw_T[3])
+                a_ -= cw_T[3]
+                return s1_, tch_ + (up_ - tch_) * P2._smooth(a_ / cw_T[4])
         if kind == "taxi" and not still:                   # P2b: on the ground, the stroke at a commanded amplitude (no height
             I = np.array(T.report(mc)["inertia_hull_diag"])    # loop), thrust by the feather offset psi0, the resting attitude held
             law = HoverE(mc, cfg["f"], cfg["mix"], cfg["chan"], I, cfg["a0"], P=Pl, H_t=float(mc.com()[2]), **cfg.get("gains", {}))
@@ -399,6 +441,10 @@ def mission4(job) -> dict:
                     s_ref = min(D_go, go["v"] * (t - t_go))
                     p_ref = p_a + (p_b - p_a) * (s_ref / D_go if D_go > 0 else 0.0)
                     law.p0 = p_ref + p_I
+                    if go.get("yaw") is not None:                  # PC: a commanded heading (deg, world), slewed at yaw_rate deg/s
+                        e_y = (math.radians(go["yaw"]) - law.yaw0 + math.pi) % (2 * math.pi) - math.pi
+                        r_y = math.radians(go.get("yaw_rate", 20.0)) * dt
+                        law.yaw0 += min(max(e_y, -r_y), r_y)
                     if t_ref is None and s_ref >= D_go:
                         t_ref = t
                         st["go"]["t_ref"] = t
@@ -427,13 +473,48 @@ def mission4(job) -> dict:
                         fw_t = t
                         st["first_wet"] = dict(t=t, z_over_rest=float(com[2] - z_touch), buoy_W=float(s.diag.buoyancy / W_now))
                     low = com[2] <= z_touch + ph.get("touch_dz", 0.03)
-                    if low or (touch_on == "first" and (fc_t is not None or fw_t is not None)):
+                    if catch and float(mc.env.ground_height(float(com[0]))) > 1e-9 and com[2] <= z_touch + catch["h"] \
+                            and math.cos(law.ph) * math.cos(law.ph - 2 * math.pi * law.f * dt) <= 0.0:      # a stroke reversal
+                        sub = "catch"
+                        ct = dict(t=t, q0=q_prev.copy(), kp0=mc.kp.copy(), kv0=mc.kv.copy(), stage="in")
+                        qa_, qb_ = q_prev.copy(), q_prev.copy()
+                        for tag_ in ("FL", "FR", "HL", "HR"):
+                            sg_ = -1.0 if tag_[1] == "R" else 1.0
+                            for q__ in (qa_, qb_):
+                                q__[mc.ix[(tag_, "sweep")]] = sg_ * math.radians(catch["pose"][0])
+                                q__[mc.ix[(tag_, "feather")]] = math.radians(catch["pose"][2])
+                            qa_[mc.ix[(tag_, "stroke")]] = q_prev[mc.ix[(tag_, "stroke")]]
+                            qb_[mc.ix[(tag_, "stroke")]] = math.radians(catch["pose"][1])
+                        qc_, qd_ = qb_.copy(), qb_.copy()
+                        for tag_ in ("FL", "FR", "HL", "HR"):
+                            qc_[mc.ix[(tag_, "stroke")]] = math.radians(catch.get("st_touch", -20.0))
+                            qd_[mc.ix[(tag_, "stroke")]] = math.radians(catch.get("st_up", -8.0))
+                        Tc_ = catch.get("T", (0.06, 0.10, 0.8, 0.6, 0.3, 1.5))      # centre the sweep, stroke down, hold, to the touch stroke, up, raise
+                        ct["keys"] = [q_prev.copy(), qa_, qb_, qb_, qc_, qd_, q_raised.copy()]
+                        ct["edges"] = np.cumsum(Tc_).tolist()
+                        st["touch"] = dict(t=t, vz=float(d.qvel[2]), att=list(att()), com=com.tolist(), z_over_rest=float(com[2] - z_touch), why="catch",
+                                           v_com=[float(v_) for v_ in (com - law.buf[-1][2]) / max(10 * dt, 1e-9)] if law.buf else None)
+                        low = False
+                    if sub == "down" and (low or (touch_on == "first" and (fc_t is not None or fw_t is not None))):
                         sub, t_out = "out", t
                         vb = np.array([b_[2] for b_ in law.buf])
                         st["touch"] = dict(t=t, vz=float(d.qvel[2]), att=list(att()), com=com.tolist(), z_over_rest=float(com[2] - z_touch),
                                            why="height" if low else ("contact" if fc_t is not None else "wet"),
                                            v_beat_mean=((vb[-1] - vb[0]) / max((len(vb) - 1) * 10 * dt, 1e-9)).tolist())
-                if sub == "out":
+                if sub == "catch":
+                    ta_ = t - ct["t"]
+                    i_ = int(np.searchsorted(ct["edges"], ta_, side="right"))
+                    if i_ >= 1 and ct["stage"] == "in":            # the sweep is centred: the stroke hinge softens before the tips land
+                        _gain("stroke", catch.get("k", 0.1), catch.get("zeta", 1.0))
+                        ct["stage"] = "soft"
+                    if i_ >= 3 and ct["stage"] == "soft":          # after the hold: the hinge as built again, for the set-down
+                        _gain("stroke", 1.0)
+                        ct["stage"] = "stiff"
+                    done = ta_ >= ct["edges"][-1] + after
+                    st["out_tilt_max"] = max(st.get("out_tilt_max", 0.0), math.degrees(math.acos(min(max(float(d.xmat[mc.hull].reshape(3, 3)[2, 2]), -1.0), 1.0))))
+                    if d.ncon:
+                        st["out_contact"] = max(st.get("out_contact", 0.0), float(mc.contact_load()))
+                elif sub == "out":
                     osc = osc * (1.0 - P2._smooth((t - t_out) / out_s))
                     done = t - t_out >= out_s + after
                     st["out_tilt_max"] = max(st.get("out_tilt_max", 0.0), math.degrees(math.acos(min(max(float(d.xmat[mc.hull].reshape(3, 3)[2, 2]), -1.0), 1.0))))
@@ -453,7 +534,9 @@ def mission4(job) -> dict:
                 if sub == "up" and tp > ph.get("T_up_max", 12.0):
                     done = True
                     st["never_reached"] = True
-                if sub == "out" and out_law == "freeze":           # PL: the last commands held while the stroke goes out
+                if sub == "catch":
+                    pass
+                elif sub == "out" and out_law == "freeze":           # PL: the last commands held while the stroke goes out
                     law.ph += 2 * math.pi * law.f * dt
                 else:
                     law.step()
@@ -461,12 +544,57 @@ def mission4(job) -> dict:
                 qd = qd * osc
                 rb = P2._smooth(tp / 0.3)                           # from the last target into the law's
                 q = q_from + (q - q_from) * rb
-                if k % 50 == 0 and sub in ("up", "hold", "go", "down"):
+                if sub == "catch":
+                    if i_ >= len(ct["edges"]):
+                        q = ct["keys"][-1]
+                    else:
+                        e0_ = ct["edges"][i_ - 1] if i_ else 0.0
+                        q = ct["keys"][i_] + (ct["keys"][i_ + 1] - ct["keys"][i_]) * P2._smooth((ta_ - e0_) / (ct["edges"][i_] - e0_))
+                    qd = np.zeros(n)
+                if k % 50 == 0 and sub in ("up", "hold", "go", "down"):       # (not in the catch)
                     x2n += 1
                     x2k += int(np.linalg.norm(d.qvel[:3]) < 6.0
                                and np.abs(d.qpos[mc.qad][mc.role == "feather"]).max() > math.radians(30.0))
                 if d.xmat[mc.hull].reshape(3, 3)[2, 2] < 0.0:
                     abort = dict(t=t, why="inverted", phase=pi)
+            elif kind == "crawl":
+                c_ = int(tp / cw_Tc)
+                if c_ != cw_s["c"]:                            # a new cycle: read the heading, set each side's stride
+                    yaw_ = cw_yaw()
+                    if cw_s["c"] >= 0:
+                        cw_s["prev"] = dict(cw_s["end"])
+                        cw_s["n_done"] += 1
+                    tgt_ = None
+                    if cw.get("to") is not None:
+                        dv_ = np.array(cw["to"], float) - com[:2]
+                        dist_ = float(np.linalg.norm(dv_))
+                        tgt_ = math.atan2(dv_[1], dv_[0])
+                        if dist_ <= cw.get("r_stop", 0.2):
+                            cw_s["stop"] = "reached"
+                    elif cw.get("heading") is not None:
+                        tgt_ = math.radians(cw["heading"])
+                    if cw_s["n_done"] >= cw.get("n", 5) and cw_s["stop"] is None:
+                        cw_s["stop"] = "cycles"
+                    e_h = 0.0 if tgt_ is None else (tgt_ - yaw_ + math.pi) % (2 * math.pi) - math.pi
+                    u_ = min(max(cw.get("k_turn", 0.0) * e_h, -cw.get("u_max", 0.8)), cw.get("u_max", 0.8))
+                    span_ = cw["s1"] - cw["s0"]
+                    cw_s["end"] = dict(L=cw["s0"] + span_ * (1.0 - max(u_, 0.0)), R=cw["s0"] + span_ * (1.0 - max(-u_, 0.0)))   # u > 0: turn left
+                    cw_s["c"], cw_s["u"] = c_, u_
+                    cw_s["log"].append(dict(t=round(t, 3), com=[round(float(v_), 3) for v_ in com[:2]], yaw=round(math.degrees(yaw_), 2),
+                                            err=round(math.degrees(e_h), 2), u=round(u_, 3)))
+                if cw_s["stop"]:
+                    done = True
+                    q = q_prev
+                else:
+                    tau_ = tp - c_ * cw_Tc
+                    q = q_prev.copy()
+                    for tag_ in ("FL", "FR", "HL", "HR"):
+                        sw_, st_ = cw_side(tag_[1], tau_, c_ == 0)
+                        q[mc.ix[(tag_, "sweep")]] = math.radians(sw_) * (-1.0 if tag_[1] == "R" else 1.0)
+                        q[mc.ix[(tag_, "stroke")]] = math.radians(st_)
+                        q[mc.ix[(tag_, "feather")]] = math.radians(cw.get("fe", 0.0))
+                    if c_ == 0 and tau_ < cw_T[0]:             # from the pose it was in (wings raised) into the first reach
+                        q = q_from + (q - q_from) * P2._smooth(tau_ / cw_T[0])
             elif kind == "taxi":
                 rmp = P2._smooth(tp / tx_ramp)
                 osc = P2._smooth(tp * cfg["f"] / 3.0) * (1.0 - P2._smooth((tp - tx_T) / tx_out) if tp > tx_T else 1.0)
@@ -737,6 +865,8 @@ def mission4(job) -> dict:
                       hold_tilt_max_deg=float(np.degrees(np.arccos(np.clip(min(hold["up"]), -1, 1)))) if len(hz) else None,
                       x2_share=(x2k / x2n) if x2n else 0.0, law_sat=law.sat / max(law.n_upd, 1),
                       law_clip=getattr(law, "n_clip", 0) / max(getattr(law, "n_t", 1), 1), inertia=I.tolist(), law_rng=getattr(law, "rng", None))
+        if kind == "crawl" and not still:
+            st["crawl"] = dict(stop=cw_s["stop"], cycles=cw_s["n_done"], log=cw_s["log"], yaw1=math.degrees(cw_yaw()))
         if kind == "taxi" and not still and tx["n"]:
             R0_ = law.R_ref
             fwd = np.array([R0_[0, 0], R0_[1, 0]]) / max(float(np.hypot(R0_[0, 0], R0_[1, 0])), 1e-9)     # the nose's ground direction at the start

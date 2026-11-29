@@ -53,3 +53,56 @@ collapse to one; that is the feet's speed in a landing):
 On the tips the peak is 3 to 4 times lower at the same closing speed, at both time constants; the softer hinge takes
 the skids' second touch from 15 W to 5 W but not the tips' first (13 to 14 W: the wing's own mass meeting rigid
 ground). The peak in weights depends on the contact time constant by a factor of 1.7; the closing speed does not.
+
+## What was built and tuned (2026-11-29; tuning rows only, nothing frozen, no reported row)
+
+All options are off by default; a stored PA row has not been re-run since these edits (to do before any reported row).
+
+**Heading on the ground: the crawl as one closed-loop phase** (`kind="crawl"`, `s0b_t5e_jobs.crawl_to`). The P2c gait
+at its frozen settings; at the start of each cycle the heading error (to a heading, or to the bearing of a world
+point) shortens the inner side's stride by `k_turn x error`, capped at 0.8. Only shortening: every hinge target stays
+inside the range P2c's clearances were read over. `results/PC_h1.jsonl`, 7 rows, x 14, no QACC reset, no abort:
+
+| row | result |
+|---|---|
+| no steering, heading 0, 5 cycles | 1.397 m, 0.279 m per cycle, contact 0.994, peak 4.6 W: P2c's reported row (1.395 m) |
+| step of +30 deg, k 1 / 2 / 4 | within 2 deg after 7 / 4 / 3 cycles, no overshoot over 1 deg; ends 30.7 / 31.1 / 30.6 |
+| step of -60 deg (heading 180 to 120), k 2 | within 3 deg after 6 cycles; ends 118.8 |
+| hold 150 deg, 15 deg off the fall line, k 2 | 150.3 to 148.3 (P4's rows drifted 0.08 to 0.15 m sideways with no loop) |
+| to the point (11.5, 1.5) from (14, 0), k 2 | stops 0.13 m from it after 11 cycles (stop radius 0.2 m); the bearing swings as it closes |
+
+Contact 0.996 to 1.000, peak 4.7 to 5.1 W, clearances as P2c (0.036 / 0.051 / 0.005 m) on all of them.
+
+**Heading in the air** (`go.yaw`, deg, slewed at 20 deg/s). `results/PC_l3.jsonl`: a turn from 75 to 165 deg on a 3 m
+leg over the beach ends at 163.9; a turn from 220 to -20 deg on the leg from the beach to the water ends afloat at
+-20.0. Both descent gates met (9.2 and 11.8 s), 0 limiter steps. This is what makes the turn while surfacing (13 to
+80 deg in P4) harmless: the heading is set again in the air.
+
+**Landing on the wings: the catch** (`fly.catch`). Over ground only (over water the first-wet rule of PL stands). In
+the descent, at the first stroke reversal with the CoM under `h` over its standing height: the stroke stops, the wings
+go to mid-sweep (the hull's pitch returning toward its mean), swing down into the crawl's stance pose, take the
+ground on their tips; after 0.8 s the body is set down as the crawl sets it down and the wings are raised.
+Tuning, the beach hop at x 15, heading 40 (`results/PC_l1.jsonl`, `PC_l2.jsonl`, `PC_l3.jsonl`; 22 rows):
+
+- the same hop landing on its skids (`pcd_base`): 35.2 W.
+- first set (h 0.25 to 0.35, stroke hinge at 0.1, 0.3, 1.0 of its stiffness, three timings): 9.5 to 18.1 W. The
+  softened hinge does not lower the peak (13.6 / 14.2 / 14.6 W) and snapping it back launches the machine off the
+  ground for 0.1 s; dropped (hinge as built).
+- second set (tips behind the mean sweep): a front column touches first and the peak is 12 to 24 W; with the tips
+  ahead (sweep -5 deg) 8.3 W. At h 0.15 the skids touch before the trigger (25.3 W).
+- one setting (`CATCH2`: h 0.22, pose sweep -5, stroke -30, feather +15, 0.06 s to mid-sweep, 0.07 s down) on five
+  landings (four starts and the turn row): **9.9, 12.1, 13.0, 15.4, 12.1 W**, against 32 to 45 W on P4's and PL's
+  beach landings. All end on the skids at the slope's attitude, wings raised, 0.08 to 0.16 m from where the catch
+  began. Clearances: fixed parts 0.041 m, pontoon 0.053 m, wing to wing 0.011 m, hull 0.045 m.
+
+What the catch does not do: the machine is without lift for 0.13 s or more and its first point still closes at 0.8
+to 2.5 m/s; the peak is 2.5 to 4 times lower because the tips take it, not because the arrival is slow. The feather
+hinge is at its motor band for an instant in the snap to the stance feather (70 N m, 0.001 % of the steps). The
+result varies with which reversal fires the trigger. The wing touches the ground: this drops "no wing contact" for the
+landing as P2c dropped it for the crawl, which is the user's to accept.
+
+**Take-off is not touched and is now the hardest contact.** Read per step for the first time (`ground.touches`): in
+the 0.7 s of the stroke's ramp the skids leave and meet the ground 7 times, closing at up to 3.35 m/s, 30.1 W.
+
+Not done: the fixed 0.55 m offset on the water; a pre-registration with gates and reported rows for any of the above;
+the chain with the new control.
