@@ -138,6 +138,58 @@ P3-a from the beach (x 17) to the water and under to 2.5 m, default (with
 P3's inflow reset), to check that the dive and the swim start from the new
 landing state. P3's conditions as written there.
 
+## PL result (2026-11-29; `results/PL_rep_0.jsonl` to `_4`: 17 rows, one run on the starts above, settings as frozen)
+
+All 17: 0 QACC resets, 0 limiter steps, no abort, wing contact 0; every row ends standing at 0.99 W or afloat
+upright (**L1, L2 met**). No gate timed out (the wait was 10 to 36 s).
+
+| start | row | first touch to rest | peak contact | tilt max after the trigger | rest to world target |
+|---|---|---|---|---|---|
+| beach x 18 | frozen, default | 0.04 m | 32.9 W | 9.4 deg | 0.23 m |
+| | frozen, wetting | 0.02 m | 35.1 W | 17.1 | 0.24 m |
+| | zero twin | 0.04 m | 31.0 W | 9.2 | 0.04 m |
+| | stored twin | 1.91 m | 31.0 W | 10.9 | 1.80 m |
+| | drop twin (0.5 m) | 0.06 m | 72.6 W | 17.6 | 0.22 m |
+| beach x 24 | frozen, default | 0.13 m | 30.4 W | 17.1 | 0.33 m |
+| | zero twin | 0.12 m | 32.0 W | 16.9 | 0.10 m |
+| | stored twin | 1.59 m | 30.4 W | 11.7 | 1.75 m |
+| | drop twin | 0.07 m | 74.8 W | 27.1 | 0.28 m |
+| afloat | frozen, default | 0.32 m | 0 | 9.3 | 0.53 m |
+| | frozen, wetting | 0.35 m | 0 | 8.5 | 0.59 m |
+| | zero twin | 0.33 m | 0 | 8.9 | 0.33 m |
+| | stored twin | 1.93 m | 0 | 7.4 | 2.13 m |
+| | drop twin | 0.19 m | 0 | 25.9 | 0.37 m |
+
+- **L3 met** on every frozen row and zero twin: at rest 0.04 to 0.59 m from the world target (stored twins 1.75 to
+  2.13 m on the same starts).
+- **L4 not met as written.** Displacement is below the stored twin's on all three starts (0.04-0.32 m against
+  1.59-1.93 m) but not below the drop twin's on beach x 24 (0.13 against 0.07 m) and afloat (0.32 against 0.19 m).
+  The peak contact is below the drop twin's (30-33 W against 73-75 W) but not below the stored twin's (32.9 against
+  31.0 W; 30.4 against 30.4 W). So: the drift is fixed; the touchdown is as hard as before. Against a drop from 0.5 m
+  the flown landing is better in contact (2.3x) and in tilt, not in displacement.
+- The first touch arrives at 0.14 to 0.22 m over the resting height on the beach and 0.08 to 0.10 m on the water,
+  at an instantaneous vertical speed between -0.86 and +1.00 m/s: the per-beat heave, not the commanded 0.15 m/s.
+
+P3 again with the frozen settings (P3's reader, `p3_read.py`):
+
+| row | result |
+|---|---|
+| P3-b default (rest at 2.7 m to the beach point (13.0, 2.0)) | surfaces, takes off, flies 43.29 of 43.10 m, cross-track -0.16 m, footprint never under 2.05 m; stands at (13.00, 2.11), 0.11 m from the point, 0.99 W, 32.6 W at the touch |
+| P3-b wetting | 40.65 of 40.81 m, footprint min 2.02 m; stands at (13.28, 1.94), 0.28 m from the point, 42.5 W at the touch, tilt to 24.4 deg after the trigger |
+| P3-a default (beach x 17 to the water point (-24.0, -3.0), under to 2.5 m) | afloat 0.18 m from the point; at depth in 44.3 s, hold ends at -2.487 m, pitch max 4.2 deg, contact 0; swims off at +0.382 m/s |
+
+P3-b's two clauses that failed (a world position on the beach; the zero twin's 1.0 m) are met here: 0.11 and 0.28 m
+on the chain row, 0.04 to 0.33 m on the zero twins.
+
+Flags:
+- **The touchdown is not softer** (30 to 42 W, rigid contact, per-beat heave of about +-1 m/s). Open: the heave
+  itself, a compliant contact (a structure choice not made yet), and the contact time constant x2 repeat.
+- On the rows where the gate opened early (10 to 12 s: P3-a, P3-b wetting) the last 5 s before the descent read a
+  peak-to-peak of 0.62 to 0.66 m and 0.13 to 0.14 m/s: inside the gate's 0.25 m radius on the beat mean but still
+  moving. The gate reads position only.
+- Wetting on the beach tilts more after the trigger (17.1 and 24.4 deg against 9.4 and 14.1).
+- One run per start; no dt/2 repeat.
+
 ## Comparability
 
 Landing reads (drift, contact at touchdown, sink) are not comparable with PA
