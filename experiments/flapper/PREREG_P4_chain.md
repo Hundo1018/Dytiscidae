@@ -87,3 +87,58 @@ ends as soon as the machine has been within 0.25 m of the point for 3 s, so thos
 trial's second flight reads 0.145 m/s and 0.72 m there while starting its descent 0.16 m from the point. For K2 and K4
 "arrives and stops" is therefore read as: the descent gate is met without its time-out and the descent starts within
 1.0 m of the point. The two P3-b figures are reported beside it.
+
+## Result (2026-11-29; 6 reported rows, `results/P4_rep.jsonl`, read by `p4_read.py`; figure `figures/P4_chain.png`)
+
+**K0 to K5 are met on 3 of 3 fresh starts, and again on r3 at dt/2.** One machine, one episode each: crawl on the
+beach, take off, fly, land on the water, dive, hold, swim, surface, take off, fly, land standing on the beach. No
+abort, 0 QACC resets, 0 limiter steps, no time-out, no wing contact outside the crawl.
+
+| | r1 (default) | r2 (wetting) | r3 (default) | r3 at dt/2 |
+|---|---|---|---|---|
+| episode (s) | 429.5 | 414.9 | 420.3 | 427.0 |
+| **K1** crawl: advance (m), per cycle of 0.306 | +1.641, 0.328 | +1.640, 0.328 | +1.639, 0.328 | +1.639, 0.328 |
+| sideways (m); contact; peak (W) | -0.076; 0.999; 5.3 | +0.150; 1.000; 5.4 | -0.154; 1.000; 4.9 | -0.154; 1.000; 4.9 |
+| clearances: fixed / pontoon / wing-wing (m) | 0.036 / 0.051 / 0.005 | same | same | same |
+| **K2** at height after (s); leg (m) | 4.2; 18.7 | 4.0; 21.4 | 4.2; 21.4 | 4.2; 21.4 |
+| descent starts from the point (m); gate wait (s) | 0.10; 29.4 | 0.08; 23.6 | 0.13; 27.3 | 0.13; 27.3 |
+| CoM clear min (m); tilt max (deg) | 1.92; 13.0 | 1.92; 19.6 | 1.93; 12.8 | 1.92; 12.9 |
+| afloat: tilt (deg), speed (m/s), from the point (m) | 0.4, 0.016, 0.56 | 0.6, 0.019, 0.54 | 0.4, 0.016, 0.56 | 0.4, 0.016, 0.55 |
+| **K3** D; hold z (m); end | 2.3; -2.29..-2.20; -2.288 | 2.6; -2.59..-2.50; -2.592 | 2.9; -2.89..-2.80; -2.887 | 2.9; -2.89..-2.80; -2.887 |
+| contact under water; roll / pitch max (deg) | 0; 0.0 / 4.2 | 0; 0.3 / 3.7 | 0; 0.0 / 4.2 | 0; 0.0 / 4.2 |
+| end of hold: speed (m/s), fill | 0.004, 0.949 | 0.009, 0.950 | 0.004, 0.949 | 0.004, 0.949 |
+| swim (m/s); heading change (deg); depth change (m) | +0.382; +0.8; 0.38 | +0.464; -4.2; 0.39 | +0.382; +1.1; 0.40 | +0.382; +1.5; 0.39 |
+| **K4** surfaced in (s); at height after (s); leg (m) | 60; 5.3; 31.3 | 62; 5.0; 31.5 | 73; 5.3; 24.7 | 74; 5.3; 26.5 |
+| descent starts from the point (m); gate wait (s) | 0.21; 32.8 | 0.08; 11.9 | 0.14; 10.6 | 0.13; 11.2 |
+| P3-b's last 5 s: speed (m/s), peak to peak (m) | 0.012, 0.12 | 0.118, 0.53 | 0.132, 0.69 | 0.134, 0.70 |
+| footprint min (m); tilt max (deg) | 1.82; 17.7 | 1.72; 15.6 | 2.14; 17.6 | 2.13; 17.9 |
+| touchdown peak (W) | 32.3 | 44.7 | 41.2 | 40.5 |
+| standing: load (W), tilt (deg), from the point (m) | 0.99, 6.8, 0.10 | 0.99, 6.8, 0.46 | 0.99, 6.9, 0.50 | 0.99, 6.9, 0.53 |
+| **K5** wing contact outside the crawl (W) | 0.0 | 0.0 | 0.0 | 0.0 |
+
+Nulls on r1:
+
+- **every commanded displacement at zero** (`p4_r1_zero`): the lifted crawl moves it -0.004 m; it hops and lands
+  0.12 m from where it stood; the tank fills on dry ground; the surface recipe times out at 150 s with the tanks
+  full; the second take-off does not leave the ground. It is never wet, its lowest point is 0.47 m over the water, and
+  it ends 0.51 m from where it settled. None of K1 to K4 is met.
+- **still machine** (`p4_r1_still`): ends 0.02 m from where it settled, never wet.
+
+dt/2 on r3: K0 to K5 hold again. The crawl, the first flight, the dive and the swim agree to the figures shown; the
+surfacing path differs (roll max 4.0 against 2.4 deg, the machine comes up 2 m away), so the second leg is 26.5 against
+24.7 m and it stands 0.53 against 0.50 m from the point.
+
+Flags (labels, not gates):
+
+- **the motor band is reached**: the stroke hinge is at its 96 N m limit in 0.009 to 0.011 % of the steps of every
+  flying row, and the sweep hinge in 0.023 % on the wetting row.
+- **the beach touchdown is as hard as PL left it**: 32 to 45 W at the first touch.
+- **"stops" before the last descent** is the reading fixed after the trial: by P3-b's own 5 s window two of three rows
+  (0.118 and 0.132 m/s; 0.53 and 0.69 m) would not pass; they start the descent 0.08 and 0.14 m from the point.
+- the crawl drifts 0.08 to 0.15 m sideways in 5 cycles on headings 15 to 35 deg off the fall line; the heading is not
+  controlled on the ground, and the surfacing turns the machine (r1 by about 30 deg).
+- the crawl is the vault P2c describes, with its 5 mm wing-to-wing clearance.
+- on the water every row rests 0.54 to 0.56 m from its point: the same drift after the first touch each time.
+- what this is: a rigid-body model with the project's quasi-steady fluid solver (`docs/model_validity.md`, not CFD),
+  a bounded but generous motor (X4), ballast tanks as modelled, friction 0.9 as a placeholder, one beach, still air
+  and still water, scripted phase changes, one run per start. No material, drive or construction is chosen.
