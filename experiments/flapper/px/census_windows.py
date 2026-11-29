@@ -2,6 +2,7 @@
 import sys, os, json, io, contextlib
 from multiprocessing import Pool
 sys.path.insert(0, '/home/hundo/Projects/Dytiscidae/dytiscidae/experiments/flapper/px')
+import re
 cid, steps, cores, t0s = sys.argv[1], int(sys.argv[2]), [int(c) for c in sys.argv[3].split(',')], [float(a) for a in sys.argv[4:]]
 def init(q):
     os.sched_setaffinity(0, (q.get(),))
@@ -33,3 +34,17 @@ if __name__ == '__main__':
               f"wall unsolved max {max(wal)} ({sum(x > 0 for x in wal)}), comp holes max {max(ch)}, bg_hole {min(r['bg_hole'] for r in rows)}-{max(r['bg_hole'] for r in rows)}, blanked steps {sum(bl)}")
         tot['steps'] += len(rows); tot['porous'] += sum(p > 0 for p in por); tot['rim'] += sum(x > 0 for x in rim); tot['wall'] += sum(x > 0 for x in wal); tot['blank'] += sum(bl); tot['pmax'] = max(tot['pmax'], max(por))
     print("TOTAL", tot)
+    # the per-step counts kept in the repo: px/census_<cid>.jsonl, one row per time, merged over calls
+    here = os.path.dirname(os.path.abspath(__file__))
+    keep = os.path.join(here if os.path.exists(os.path.join(here, 'pair.py')) else '/home/hundo/Projects/Dytiscidae/dytiscidae/experiments/flapper/px', f'census_{cid}.jsonl')
+    allr = {}
+    if os.path.exists(keep):
+        for l in open(keep):
+            r = json.loads(l); allr[round(r['t'], 4)] = r
+    for t0, rows in res:
+        for r in rows or []:
+            allr[round(r['t'], 4)] = r
+    with open(keep, 'w') as fh:
+        for k in sorted(allr):
+            fh.write(json.dumps(allr[k]) + '\n')
+    print("kept", len(allr), "rows in", keep)

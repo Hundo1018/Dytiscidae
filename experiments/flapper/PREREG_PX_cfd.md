@@ -329,3 +329,14 @@ Fixed now:
   and interpolated counts are compared with the census at every step of the read window, and `cellTypes` is written
   at times inside beats 3-4 and its orphans counted. A mismatch or an orphan there voids the run as above.
 - **Rate.** The first 50 steps of `pair_L0` under the load it will run with give the rate for the 12 h rule.
+
+### 2026-11-30 07:10: before the two six-beat runs start
+
+- The runs end at 1.3330 s, not 1.3333: the reference's last sample is 1.3330 s and the motion table cannot be read
+  past it. Beat 6 is read to 1.3330 s (2,566 steps from 0.050 s).
+- Motion test of the posed start, every point of each zone at 12 samples over the six beats: fore wing 8.9e-10 m,
+  hind wing 7.1e-10 m. Census (`px/census_pair_L0.jsonl`, `px/census_pair_ctl.jsonl`): no orphan at any step of
+  beats 3-4 for the control or the pair, nor for the pair from 0.111 s to 2T. Beats 5-6 not censused.
+- Rate, 50 steps each with both running: pair 9.8 s per step on the fast cores (about 6.9 h), control 10.5 on the
+  slow cores (about 7.4 h). Under 12 h: both are started. The unit caps are 16 h so that a slower late run is not
+  killed; a run that passes 12 h is reported as such.

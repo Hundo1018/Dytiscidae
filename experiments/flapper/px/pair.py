@@ -4,10 +4,11 @@
     cd /home/hundo/Projects/Dytiscidae/.cfd && pixi run python \
         /home/hundo/Projects/Dytiscidae/dytiscidae/experiments/flapper/px/pair.py <command> ...
 
-    build <id> [wings=FL,HL coarse=1 level=0 far=0.19 bg_far=2.1 bg_h= bg_g2= voxel=0.01 t_end=0.8885 t_start=0 np=6]
+    build <id> [wings=FL,HL coarse=1 level=0 far=0.19 bg_far=2.1 bg_h= bg_g2= voxel=0.01 t_end=0.8885 t_start=0 types_every= np=6]
                                    wings=FL is the method control (the same background, the hind component absent)
     movetest <id>                  moveDynamicMesh: every zone's points against p(t) + R(t) x_body of the json
     census <id> <steps> [t0 tag]   moveDynamicMesh at the case's dt; the overset cell types counted at every step
+    prune <id>                     after a run with types_every: only cellTypes is kept in the intermediate time directories
     run <id> <n_proc> <timeout_s> <mem_gb> <cpus> [big]   systemd user unit px-<id> (case.run with overPimpleDyMFoam)
 
 LAYOUTS (NOTES.md, "Pair layout search").  Accepted by census on the LEVEL-0 plates only: far=0.07 voxel=0.005 with
@@ -376,6 +377,15 @@ def build(cid, **o):
                 plate=dict(CA.HOVER), res={k: getattr(P, k) for k in CA.RES}, motion=mot,
                 shoulder_hull={w: series(w)[3].tolist() for w in wings}, app=APP)
     (case / "px_meta.json").write_text(json.dumps(meta, indent=1, default=str))
+    if "types_every" in o:
+        # cellTypes exists only inside a full field write (oversetFvMeshBase::writeObject), so the run writes all its
+        # fields every `types_every` steps and keeps them (purgeWrite 0); `prune` afterwards leaves only cellTypes in
+        # all but the last time directory.  111 steps from t_start 0.05: 8 writes inside beats 3-4, 8 in beats 5-6.
+        f = case / "system" / "controlDict"
+        s = re.sub(r"writeInterval\s+\S+;", f"writeInterval   {int(o['types_every'])};", f.read_text(), count=1)
+        f.write_text(re.sub(r"purgeWrite\s+\S+;", "purgeWrite      0;", s, count=1))
+        meta["types_every"] = int(o["types_every"])
+        (case / "px_meta.json").write_text(json.dumps(meta, indent=1, default=str))
     t_start = float(o.get("t_start", 0.0))
     if t_start > 0:
         # PROPOSED start change (not used by any run yet): the run begins at t_start with the wings posed there and
@@ -385,7 +395,7 @@ def build(cid, **o):
         _repose(case, t_start, t_end)
         shutil.copytree(case / "0", case / f"{t_start:.10g}")
         f = case / "system" / "controlDict"
-        f.write_text(f.read_text().replace("startFrom       latestTime", "startFrom       startTime").replace("startTime       0;", f"startTime       {t_start:.10g};"))
+        f.write_text(f.read_text().replace("startTime       0;", f"startTime       {t_start:.10g};"))   # startFrom latestTime stays: restartable
         meta["t_start"] = t_start
         (case / "px_meta.json").write_text(json.dumps(meta, indent=1, default=str))
     return meta
@@ -396,7 +406,15 @@ def _move_copy(cid, tag, dt, write_every, t_end, t0=0.0):
     case = ROOT / cid
     tmp = ROOT / f"_{tag}_{cid}"
     shutil.rmtree(tmp, ignore_errors=True)
-    shutil.copytree(case, tmp, ignore=shutil.ignore_patterns("processor*", "postProcessing", "log*", "rc.*", "[1-9]*", "0.[0-9]*"))
+    ts = json.loads((case / "px_meta.json").read_text()).get("t_start", 0.0)
+    keep = {"0", f"{ts:.10g}"}
+
+    def ign(d, names):
+        if Path(d) != case:
+            return []
+        return [n for n in names if n.startswith(("processor", "postProcessing", "log", "rc.", "census"))
+                or (re.fullmatch(r"[0-9.e+-]+", n) and n not in keep)]
+    shutil.copytree(case, tmp, ignore=ign)
     cd = (tmp / "system" / "controlDict").read_text()
     cd = cd[:cd.index("functions")]
     cd = re.sub(r"deltaT\s+\S+;", f"deltaT {dt:.10g};", cd)
@@ -404,10 +422,13 @@ def _move_copy(cid, tag, dt, write_every, t_end, t0=0.0):
     cd = re.sub(r"writeInterval\s+\S+;", f"writeInterval {write_every};", cd)
     cd = re.sub(r"purgeWrite\s+\S+;", "purgeWrite 0;", cd)
     cd = cd.replace("writeFormat     binary", "writeFormat     ascii").replace(f"application     {APP}", "application moveDynamicMesh")
+    cd = cd.replace("startFrom       latestTime", "startFrom       startTime")
     if t0:
-        cd = cd.replace("startFrom       latestTime", "startFrom       startTime").replace("startTime       0;", f"startTime       {t0:.10g};")
-        shutil.copytree(tmp / "0", tmp / f"{t0:.10g}")
+        cd = re.sub(r"startTime\s+\S+;", f"startTime       {t0:.10g};", cd, count=1)
+        if not (tmp / f"{t0:.10g}").exists():
+            shutil.copytree(tmp / "0", tmp / f"{t0:.10g}")
         _repose(tmp, t0, t_end)
+
     (tmp / "system" / "controlDict").write_text(cd)
     return case, tmp
 
@@ -426,6 +447,9 @@ def _repose(tmp, t0, t_end):
         assert abs(t[i0] - t0) < 1e-7, "t0 must be a sample of the json"
         c = np.array(meta["motion"][w]["cofg"])
         a, b = meta["mesh"]["ranges"][w]["points"]
+        if meta.get("t_start"):                              # the case is posed at t_start already: back to rest first
+            ir = int(np.argmin(np.abs(t - meta["t_start"])))
+            x[a:b] = c + (x[a:b] - c - T[ir]) @ Q[ir]
         x[a:b] = c + T[i0] + (x[a:b] - c) @ Q[i0].T
         Q2 = np.einsum("nij,kj->nik", Q, Q[i0])
         T2 = T - T[i0]
@@ -438,9 +462,9 @@ def _repose(tmp, t0, t_end):
         lines = [f"({ti:.6f} (({Ti[0]:.9g} {Ti[1]:.9g} {Ti[2]:.9g}) ({ai[0]:.9g} {ai[1]:.9g} {ai[2]:.9g})))" for ti, Ti, ai in zip(t[sel], T2[sel], ang2[sel])]
         (tmp / "constant" / f"motion_{w}.dat").write_text(f"{len(lines)}\n(\n" + "\n".join(lines) + "\n)\n")
         c2 = c + T[i0]
-        old = f"CofG ({c[0]:.10g} {c[1]:.10g} {c[2]:.10g}); timeDataFileName \"<constant>/motion_{w}.dat\";"
-        assert old in dm
-        dm = dm.replace(old, f"CofG ({c2[0]:.10g} {c2[1]:.10g} {c2[2]:.10g}); timeDataFileName \"<constant>/motion_{w}.dat\";")
+        pat = r"CofG \([^)]*\); timeDataFileName \"<constant>/motion_%s.dat\";" % w
+        assert len(re.findall(pat, dm)) == 1
+        dm = re.sub(pat, f"CofG ({c2[0]:.10g} {c2[1]:.10g} {c2[2]:.10g}); timeDataFileName \"<constant>/motion_{w}.dat\";", dm)
     M.write_points(pf, hd, x)
     (tmp / "constant" / "dynamicMeshDict").write_text(dm)
 
@@ -454,7 +478,14 @@ def movetest(cid, n=20):
     C (p_w(t) + R_w(t) x_body), x_body from the rest pose.  On the json's samples exactly; between them against p
     linear and the table's Euler angles linear (the solver splines)."""
     meta = json.loads((ROOT / cid / "px_meta.json").read_text())
-    case, tmp = _move_copy(cid, "move", 0.00625, 5, min(meta["t_end"], 0.00625 * 5 * n))
+    ts = meta.get("t_start", 0.0)
+    if ts:
+        # posed start: the case's points are the pose at t_start and its tables are relative to it.  12 big steps of
+        # 213 samples (0.1065 s) land on json samples in every one of six beats (0.1565 ... 1.328 s for t_start 0.05)
+        k = int((meta["t_end"] - ts) / 0.0005 / 12)
+        case, tmp = _move_copy(cid, "move", k * 0.0005, 1, ts + 12 * k * 0.0005)
+    else:
+        case, tmp = _move_copy(cid, "move", 0.00625, 5, min(meta["t_end"], 0.00625 * 5 * n))
     sh(["moveDynamicMesh"], tmp, "log.move", "w")
     _, x0 = M.read_points(tmp / "constant" / "polyMesh" / "points")
     nbg = meta["mesh"]["background"]["points"]
@@ -467,18 +498,24 @@ def movetest(cid, n=20):
         row = dict(t=t, background=float(np.abs(x[:nbg] - x0[:nbg]).max()))
         for w in meta["wings"]:
             a, b = meta["mesh"]["ranges"][w]["points"]
-            _, _, _, p0 = series(w)
-            xb = (x0[a:b] @ MO.C - p0) @ MO.R0
+            if ts:
+                ps, Rs, on_s = pose_at(w, ts)
+                assert on_s
+                xb = (x0[a:b] @ MO.C - ps) @ Rs
+            else:
+                _, _, _, p0 = series(w)
+                xb = (x0[a:b] @ MO.C - p0) @ MO.R0
             p, R, on = pose_at(w, t)
             row[w] = float(np.abs(x[a:b] - (p + xb @ R.T) @ MO.C.T).max())
             row["on_sample"] = on
         out.append(row)
     shutil.rmtree(tmp, ignore_errors=True)
     for r in out:
-        print(f"  t {r['t']:.5f} ({'json sample' if r['on_sample'] else 'between samples'}): background moved {r['background']:.1e}; "
+        r["beat"] = int(np.ceil(r["t"] * 4.5 - 1e-9))
+        print(f"  t {r['t']:.5f} beat {r['beat']} ({'json sample' if r['on_sample'] else 'between samples'}): background moved {r['background']:.1e}; "
               + "; ".join(f"{w} max |point - expected| {r[w]:.2e} m" for w in meta["wings"]))
     for w in meta["wings"]:
-        print(f"  {w}: max on samples {max(r[w] for r in out if r['on_sample']):.2e} m, between samples {max(r[w] for r in out if not r['on_sample']):.2e} m "
+        print(f"  {w}: max on samples {max(r[w] for r in out if r['on_sample']):.2e} m, between samples {max([r[w] for r in out if not r['on_sample']], default=float('nan')):.2e} m "
               f"({b - a} points, all of the zone)")
     print(f"  background: max displacement {max(r['background'] for r in out):.1e} m ({nbg} points)")
     return out
@@ -519,6 +556,7 @@ def census(cid, steps, t0=0.0, out=None, tag="", extra=""):
     step's types), not on the flow, so this is the solver's sequence of cell types, in serial."""
     meta, sets = census_setup(cid)
     dt = meta["dt"]
+    assert t0 >= meta.get("t_start", 0.0) - 1e-9 and (t0 > 0 or not meta.get("t_start")), "a case built with t_start needs t0 >= t_start"
     case, tmp = _move_copy(cid, "census" + tag, dt, 1, t0 + steps * dt, t0)
     out = Path(out) if out else case / f"census{tag}.jsonl"
     if extra:                                              # e.g. "allowInterpolatedDonors false;" (a sizing aid: rim
@@ -576,6 +614,23 @@ def census_print(rows, meta, T=1 / 4.5):
         print(line)
 
 
+def prune(cid):
+    """in every time directory but the start and the latest (processor*/<t> and <t>): keep cellTypes, delete the rest"""
+    case = ROOT / cid
+    freed = 0
+    for root in [case] + sorted(case.glob("processor*")):
+        ds = time_dirs(root)
+        ts = json.loads((case / "px_meta.json").read_text()).get("t_start", 0.0)
+        for d in ds[:-1]:
+            if abs(float(d.name) - ts) < 1e-9:
+                continue
+            for f in list(d.rglob("*")):
+                if f.is_file() and f.name != "cellTypes":
+                    freed += f.stat().st_size
+                    f.unlink()
+    print(f"prune {cid}: {freed / 1e6:.0f} MB freed")
+
+
 def run(cid, n_proc, timeout, mem_gb, cpus, big=""):
     """mem_gb above 4 only with a sixth argument `big` (the probes' cap; a level-0 pair needs about 9 kB per cell)"""
     assert float(mem_gb) <= 4.0 or big == "big", "MemoryMax above 4 GB: pass `big` as the last argument"
@@ -597,5 +652,7 @@ if __name__ == "__main__":
         movetest(sys.argv[2])
     elif cmd == "census":
         census(sys.argv[2], int(sys.argv[3]), float(sys.argv[4]) if len(sys.argv) > 4 else 0.0, tag=sys.argv[5] if len(sys.argv) > 5 else "")
+    elif cmd == "prune":
+        prune(sys.argv[2])
     elif cmd == "run":
         print(run(*sys.argv[2:8]))

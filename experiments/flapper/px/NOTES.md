@@ -533,3 +533,84 @@ coarse control on this layout, which is one more reason the control belongs on t
   with less estimated room for condition (i) than `pairL3`.
 - `pairL1` now holds the clean 100-step rerun (endTime 0.05; the 200-step log is `log.overPimpleDyMFoam.slow200`,
   its three `cellTypes` writes were overwritten by the rerun's decomposition).
+
+## Pair production cases (2026-11-30, after PREREG "05:10"): build, posed-start motion test, census cover, rate
+
+- `pair_ctl` (wings=FL, 524,576 cells) and `pair_L0` (wings=FL,HL, 571,792 cells) built with
+  `far=0.07 bg_h=0.02 voxel=0.005 t_start=0.05 t_end=1.333 types_every=111`. **t_end is 1.333, not 1.3333**: the
+  json's last sample is 1.3330 s and `tabulated6DoFMotion` is fatal past its table; 2,566 steps from 0.05 s.
+- `types_every=111` (new): `cellTypes` exists only inside a full field write, so the case writes all fields every
+  111 steps and keeps them (`purgeWrite 0`): t = 0.1055 + 0.0555 k, of which 8 lie in beats 3-4 (0.4940 ... 0.8825 s)
+  and 8 in beats 5-6; 23 writes in the run. `pair.py prune <id>` afterwards leaves only `cellTypes` in all but the
+  start and the last time directory. `startFrom latestTime` is kept, so a stopped run restarts from its last write.
+- `pair_L0` is cell for cell `pairL3`: owner, neighbour, faces, boundary and fvSchemes have the same checksums, the
+  background points differ by 0.0, each wing's points un-posed from 0.05 s differ from `pairL3`'s by 8.2e-13 m. So
+  `pairL3`'s beat-3 census stands for `pair_L0`.
+- **Posed-start motion test** (`pair.py movetest pair_L0`, extended for `t_start`; moveDynamicMesh from 0.05 s, 12
+  json samples from 0.1565 to 1.328 s, 1 / 2 / 2 / 2 / 2 / 3 in beats 1..6, every point of each zone against
+  p(t) + R(t) x_body of `PX_ref_pair.json`, x_body from the posed mesh and the json's pose at 0.05 s):
+  **FL max 8.9e-10 m, HL max 7.1e-10 m** (52,352 points each); background 5.0e-10 m (496,254 points; write precision).
+- Census chain started 05:07 as unit `px-census-chain` (MemoryMax 9 G, six windows at a time on the fast cores,
+  predicted 95 min, cap 150 min); counts are kept per step in `px/census_pair_ctl.jsonl`, `px/census_pair_L0.jsonl`.
+- Census (a), `pair_ctl` over beats 3-4 (24 posed windows of 37 + the step at 0.4445 s = all 889 steps of
+  0.4445..0.8885 s): `TOTAL {'steps': 888, 'porous': 0, 'rim': 0, 'wall': 0, 'blank': 0, 'pmax': 0}` and
+  `{'steps': 1, 'porous': 0, ...}`. Start windows 0.0505..0.075 s (50 steps, the rate test's steps): clean for both.
+- Census (b), `pair_L0` over beat 4 (0.667..0.8885 s, 12 windows): `TOTAL {'steps': 444, 'porous': 0, 'rim': 0,
+  'wall': 0, 'blank': 0, 'pmax': 0}`; the step at 0.4445 s: clean. Census (c), `pair_L0` from 0.111 s to 2T
+  (0.1115..0.444 s, 18 windows): `TOTAL {'steps': 666, 'porous': 0, 'rim': 0, 'wall': 0, 'blank': 0, 'pmax': 0}`.
+  Chain finished 06:09 (62 min), inside its 9 G unit.
+- Kept counts: `px/census_pair_L0.jsonl` 1,677 rows, every step of 0.0505..0.8885 s without a gap (1,161 censused on
+  `pair_L0`; 516 taken from `pairL3`'s windows, the same mesh, marked `from`: beat 3 and 0.0755..0.111 s), none with
+  porous, rim hole or unsolved wall cell. `px/census_pair_ctl.jsonl` 939 rows: 0.0505..0.075 s and 0.4445..0.8885 s
+  (not censused for the control: 0.075..0.444 s), none with an orphan. Beats 5-6 are not censused for either.
+
+### Rate test (06:11-06:20): 50 steps each from t_start on copies, together, as the real runs will be loaded
+`pair_L0_rate` on the fast cores 0,2,4,6,8,10 and `pair_ctl_rate` on the slow cores 12-17, 6 ranks each, 5 G caps;
+both rc 0; the first level-0 solver steps of the pair work. The production directories were not touched.
+
+| | cells | wall for 50 steps | s per step | RSS summed | 2,566 steps |
+|---|---|---|---|---|---|
+| `pair_L0` (fast cores) | 571,792 | 489 s | **9.8** (steps 27-50: 9.6) | 2.1-2.2 GB | **about 6.9 h** |
+| `pair_ctl` (slow cores) | 524,576 | 523 s | **10.5** (steps 27-50: 9.7) | 2.0 GB | **about 7.4 h** |
+
+- Nearly twice the estimate made from the coarse rates (5.2 s per step, unloaded, linear in cells): the pressure
+  solves take 18-87 PBiCGStab iterations each (four per step) and both core groups are busy. Under the 12 h rule.
+  Two field writes are inside each 50 (a few seconds each).
+- A full write is 138 MB for the pair and 122 MB for the control (U, U_0, Uf, p, phi, phiHbyA, meshPhi, V0, Co,
+  zoneID, cellTypes and the moved points, 6 ranks): 23 writes = 3.2 GB and 2.8 GB per run before `prune`, about 3 MB
+  per write after it (`prune` tested on `pair_ctl_rate`: 124 MB freed, the comparison below unchanged).
+- First step impulsive as on the coarse smoke run (hind wing force 98 N in the first step, 40 in the second, 4 by
+  the fourth); continuity sum local 2e-9 / 2e-11 at step 40.
+- `post_pair.py <id> --census <t_lo> <t_hi>` (new; task 5), on the 50 steps: **solver log against the serial census,
+  hole and interpolated counts equal at 50 of 50 steps for the pair and 50 of 50 for the control**; the written
+  `cellTypes` at 0.0625 and 0.075 s have porous 0, special 0 and the census' hole counts (2,287 / 2,134 pair,
+  1,140 / 1,059 control); `verdict_window_clean: true` for both. This is the first serial-against-6-rank check on
+  the level-0 mesh. For a finished run: `post_pair.py pair_L0 --census 0.444 0.8885` (and `pair_ctl`): the window is t_lo < t <= t_hi, so 0.444 takes in the
+  first read sample 0.4445 s (889 steps).
+
+### Production commands (not started here)
+    cd /home/hundo/Projects/Dytiscidae/.cfd
+    pixi run python /home/hundo/Projects/Dytiscidae/dytiscidae/experiments/flapper/px/pair.py run pair_L0 6 43200 5 0,2,4,6,8,10 big   # unit px-pair-L0
+    pixi run python /home/hundo/Projects/Dytiscidae/dytiscidae/experiments/flapper/px/pair.py run pair_ctl 6 43200 5 12-17 big   # unit px-pair-ctl
+(the form run on the rate copies, with 1800 s caps)
+Caps: RuntimeMaxSec 43200 (12 h, the PREREG's bound; predicted 6.9 h and 7.4 h), MemoryMax 5 G each (RSS 2.2 GB).
+`run` decomposes first (1-2 min, on cores 18-19), then starts the unit; logs `log.overPimpleDyMFoam`, done when
+`rc.overPimpleDyMFoam` appears (it does not appear if a cap kills the unit). **Do not use `pair.py run` to restart a
+stopped run**: it re-decomposes with `-force` and wipes the processor directories; a restart from the last write
+needs the solver started by hand in the existing processor directories. Afterwards: `post_pair.py pair_ctl --ref
+hover_L0` (the gate), `post_pair.py pair_L0`, `post_pair.py <id> --census 0.444 0.8885` for both, then
+`pair.py prune <id>`.
+- Not checked: the very last step. The run ends on the table's last row (1.3330 s) after 2,566 additions of 0.5 ms;
+  `tabulated6DoFMotion` is fatal for t beyond the table. `hover_L0` ended on its table's last row the same way
+  (1,777 additions) without trouble, and the motion test here went to 1.328 s. If the last step did fail, the run
+  would stop one sample short and the reader would not count beat 6 as complete.
+- Kept for inspection, can be deleted: `pair_L0_rate`, `pair_ctl_rate` (the latter pruned), `census_chain.log`,
+  `pair_L0_movetest.log` in `.cfd/cases/PX`; `px/census_pair_*_rate.jsonl`.
+- Last step, checked in double precision: 0.05 + 2,566 additions of 0.0005 = 1.3329999999999087, below the table's
+  last row 1.333 by 9e-14, so the motion function's "t > last" test does not fire if the solver accumulates the same
+  way (not run to the end here).
+- The censuses of these two cases go through `_repose` from the posed state (back to rest, then to t0), which the
+  motion test does not exercise: a census copy posed at t0 = 0.5185 s has its points within 5.0e-13 m of the json's
+  pose for FL and HL of `pair_L0` and FL of `pair_ctl`. `motion_FL.dat` is byte-identical in the two cases.
+- Could not check: a restart from a write; the six-beat reader on real data; beats 5-6 and the control's
+  0.075-0.444 s (no census); serial against 6 ranks on level 0 beyond the first 50 steps.

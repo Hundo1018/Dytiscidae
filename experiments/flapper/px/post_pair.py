@@ -2,6 +2,11 @@
 """PX pair: a finished (or running) overset case -> per-wing, per-beat vertical force and power, hull frame.
 
     .venv/bin/python experiments/flapper/px/post_pair.py <case id> [--ref hover_C] [--row]
+    .venv/bin/python experiments/flapper/px/post_pair.py <case id> --census <t_lo> <t_hi>
+        step by step over t_lo < t <= t_hi (beats 3-4 with their first sample: --census 0.444 0.8885): the solver log's hole / interpolated counts against px/census_<id>.jsonl
+        (pair.py's serial census), and the orphans in the cellTypes the run wrote; "verdict_window_clean" is true only
+        if every step is in both, all counts are equal, the census has no porous / rim / wall step and no written
+        cellTypes has an orphan.
 
 Conventions are post.py's (the single-wing reader): the solver's forces are in the CFD frame and are turned to the
 hull frame with motion.C; each wing's moment is about its own fixed shoulder (the json's `anchor`); fluid power =
@@ -151,6 +156,81 @@ def census(case, wings):
     return out
 
 
+def log_overset(case, app=PR.APP):
+    """{time: (hole, interpolated)} from the solver log: the last "Overset analysis" block printed under each "Time ="."""
+    out, t = {}, None
+    f = case / f"log.{app}"
+    lines = f.read_text(errors="replace").splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("Time = "):
+            t = round(float(line.split()[2]), 6)
+        elif line.startswith("Overset analysis") and t is not None:
+            blk = " ".join(lines[i + 1:i + 6])
+            mi, mh = re.search(r"interpolated : (\d+)", blk), re.search(r"hole\s+: (\d+)", blk)
+            if mi and mh:
+                out[t] = (int(mh.group(1)), int(mi.group(1)))
+    return out
+
+
+def written_types(case):
+    """{time: {type: count}} from every written cellTypes (processor*/<t>/cellTypes, else <t>/cellTypes);
+    3 = special, 4 = porous (orphan).  A rank whose field is uniform contributes its value once."""
+    out = {}
+    roots = sorted(case.glob("processor*")) or [case]
+    for r in roots:
+        for d in PR.time_dirs(r):
+            f = d / "cellTypes"
+            if f.exists():
+                ct = np.atleast_1d(PR.scalar_field(f))
+                o = out.setdefault(round(float(d.name), 6), {})
+                for k in np.unique(ct):
+                    o[int(k)] = o.get(int(k), 0) + int((ct == k).sum())
+    return dict(sorted(out.items()))
+
+
+def compare_census(cid, t_lo, t_hi, census_file=None):
+    """step by step over t_lo < t <= t_hi: the 6-rank solver log's hole and interpolated counts against the serial
+    census kept in px/census_<id>.jsonl; and the orphans (porous, special) in the cellTypes the run wrote."""
+    case = ROOT / cid
+    meta = json.loads((case / "px_meta.json").read_text())
+    cf = Path(census_file) if census_file else HERE / f"census_{cid}.jsonl"
+    cen = {}
+    for line in cf.read_text().splitlines():
+        r = json.loads(line)
+        cen[round(r["t"], 6)] = r
+    log = log_overset(case)
+    n_steps = int(round((t_hi - t_lo) / meta["dt"]))
+    ts = [round(t_lo + (k + 1) * meta["dt"], 6) for k in range(n_steps)]
+    res = dict(window=[t_lo, t_hi], steps=len(ts), in_log=0, in_census=0, both=0, hole_equal=0, interpolated_equal=0, both_equal=0,
+               census_porous_steps=0, census_rim_or_wall_steps=0, mismatches=[])
+    for t in ts:
+        a, c = log.get(t), cen.get(t)
+        res["in_log"] += a is not None
+        res["in_census"] += c is not None
+        if c is not None:
+            res["census_porous_steps"] += (c["porous"] + c["special"]) > 0
+            res["census_rim_or_wall_steps"] += sum(c[w]["rim_hole"] + c[w]["wall_not_calculated"] for w in meta["wings"]) > 0
+        if a is None or c is None:
+            continue
+        res["both"] += 1
+        ch = c["bg_hole"] + sum(c[w]["hole"] for w in meta["wings"])
+        ci = c["bg_interp"] + sum(c[w]["interp"] for w in meta["wings"])
+        eh, ei = a[0] == ch, a[1] == ci
+        res["hole_equal"] += eh
+        res["interpolated_equal"] += ei
+        res["both_equal"] += eh and ei
+        if not (eh and ei) and len(res["mismatches"]) < 12:
+            res["mismatches"].append(dict(t=t, log_hole=a[0], census_hole=ch, log_interpolated=a[1], census_interpolated=ci, census_porous=c["porous"]))
+    wt = written_types(case)
+    res["cellTypes_written"] = [dict(t=t, porous=v.get(4, 0), special=v.get(3, 0), hole=v.get(2, 0), interpolated=v.get(1, 0),
+                                     census_porous=(cen[t]["porous"] if t in cen else None),
+                                     census_hole=(cen[t]["bg_hole"] + sum(cen[t][w]["hole"] for w in meta["wings"]) if t in cen else None))
+                                for t, v in wt.items() if t_lo < t <= t_hi + 1e-9]
+    res["verdict_window_clean"] = bool(res["both"] == res["steps"] and res["both_equal"] == res["steps"] and res["census_porous_steps"] == 0
+                                       and res["census_rim_or_wall_steps"] == 0 and all(w["porous"] + w["special"] == 0 for w in res["cellTypes_written"]))
+    return res
+
+
 def main(cid, ref=None, write_row=False):
     case = ROOT / cid
     meta = json.loads((case / "px_meta.json").read_text())
@@ -217,6 +297,17 @@ def show(row):
 
 if __name__ == "__main__":
     a = sys.argv[1:]
+    if "--census" in a:                                   # post_pair.py <id> --census <t_lo> <t_hi>
+        i = a.index("--census")
+        r = compare_census(a[0], float(a[i + 1]), float(a[i + 2]))
+        w = r.pop("cellTypes_written")
+        mm = r.pop("mismatches")
+        print(json.dumps(r))
+        for m in mm:
+            print("  mismatch", json.dumps(m))
+        for x in w:
+            print("  cellTypes", json.dumps(x))
+        sys.exit(0)
     ref = a[a.index("--ref") + 1] if "--ref" in a else None
     r = main(a[0], ref, "--row" in a)
     show(r)
