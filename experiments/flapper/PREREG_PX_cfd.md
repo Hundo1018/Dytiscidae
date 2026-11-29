@@ -279,3 +279,15 @@ A hind wing alone is not run: in still air it is the fore wing alone moved 0.27 
 - Cost: if the measured rate puts `pair_L0` beyond 12 h on this machine, it is not started and that is reported.
 - No sign is predicted for the interference. Left out and said so: the hull, the floats, the two right wings (no
   mirror plane), the ground. This run measures one thing, the hind wing in the fore wing's company.
+
+### 2026-11-30 00:40: `hover_C` (the coarse-mesh hover; `hover_L0_far` still running)
+
+| | coarse (47,576 cells) | level 0 (234,368) | change, coarse to level 0 |
+|---|---|---|---|
+| vertical force, beats 3-4 | 4.603 N | 4.647 N | +0.9 % |
+| power | 50.60 W | 50.15 W | -0.9 % |
+| by beat | 0.59, 4.82, 4.62, 4.58 N | 0.80, 4.83, 4.65, 4.64 N | |
+
+Both under 5 %: recorded as support for the level-0 resolution, per the rule; it is not the mesh half of Q3 (a
+refinement), which stays not run. A fivefold change in cell count, with the plate's cells and the wall cell doubled
+in size, moves the reading by 1 %; r on the coarse mesh is 0.622 / 0.662.
