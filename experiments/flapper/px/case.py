@@ -221,7 +221,9 @@ def build_hover(cid, **o):
     shutil.rmtree(case, ignore_errors=True)
     level, sub = int(o.get("level", 0)), float(o.get("sub", 1))
     closure = o.get("closure", "laminar")
-    res = COARSE if int(o.get("coarse", 0)) else RES
+    res = dict(COARSE if int(o.get("coarse", 0)) else RES)
+    if "far" in o:                                      # 2026-11-30: the outer boundary moved out (hover_L0 saw 0.745 m/s on it)
+        res["far"] = float(o["far"])
     P = M.Plate(**HOVER, **res)
     for _ in range(level):
         P = P.refined()

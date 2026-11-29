@@ -219,3 +219,18 @@ at 125 deg of the first sweep. On 60 to 125 deg, the part both runs have:
 mesh. The hover reading is unchanged: r = 0.628 / 0.668, with the bias 0.723 / 0.770, all in 0.59 to 0.88: **the hover
 is not established**, on one wing alone. Still open before that reading is final: the mesh half of Q3 on the hover
 itself, the wake reaching the outer boundary (0.745 m/s), and the fore-hind pair.
+
+### 2026-11-30 00:45: two hover checks, rules written before either is run
+
+The hover stroke's chord Reynolds number is of order 1e5 (chord 0.258 m, mean tip speed about 8 m/s; a hand estimate),
+so Q2 (54,000, passed, Cv 2 % over the measurement) is the qualification case near the hover and Q1 (136, failed) is
+far from it. The bias rule is not changed; b = 13.2 % is carried as the upper bracket of the correction.
+
+- `hover_L0_far`: `hover_L0` with the outer boundary at 4.2 m in place of 2.1 m, nothing else changed. Rule: if the
+  vertical force and the power of beats 3 and 4 each move by less than 5 % from `hover_L0`, the boundary does not
+  carry the reading; otherwise the larger domain's numbers replace `hover_L0`'s in the reading and a domain twice as
+  large again is run.
+- `hover_C`: the coarse plate mesh (16 x 10 cells on the plate, 3 mm wall cell, against 36 x 24 and 1.5 mm), same time
+  step. This is not the mesh half of Q3, which is a refinement and stays not run. Rule: if coarse to level 0 moves the
+  vertical force or the power by 5 % or more, level 0 is not shown to be resolved and the level-1 hover is run
+  overnight before the reading is used; if both move by less than 5 %, that is recorded as support, not as Q3.
