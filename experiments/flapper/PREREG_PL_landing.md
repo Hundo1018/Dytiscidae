@@ -201,3 +201,4 @@ time of the descent's start on gated rows.
 The per-beat pitch oscillation (the root of the early touch; changing it
 reopens PA), the default/wetting difference in air, the contact time constant
 x2 repeat, dt/2.
+- Check after the read: `par_float_zero_default` (PA, stored) re-run with the changed harness and the new options off reproduces at 0.0 (trace and end state).
