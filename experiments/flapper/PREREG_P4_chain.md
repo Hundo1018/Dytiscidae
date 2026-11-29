@@ -90,7 +90,8 @@ trial's second flight reads 0.145 m/s and 0.72 m there while starting its descen
 
 ## Result (2026-11-29; 6 reported rows, `results/P4_rep.jsonl`, read by `p4_read.py`; figure `figures/P4_chain.png`)
 
-**K0 to K5 are met on 3 of 3 fresh starts, and again on r3 at dt/2.** One machine, one episode each: crawl on the
+**K0 to K5 are met on 3 of 3 fresh starts, and again on r3 at dt/2, under the reading of "arrives and stops" fixed
+after the trial.** By P3-b's condition 2 as P3 wrote it, the last flight passes on 1 of the 3 (r1). One machine, one episode each: crawl on the
 beach, take off, fly, land on the water, dive, hold, swim, surface, take off, fly, land standing on the beach. No
 abort, 0 QACC resets, 0 limiter steps, no time-out, no wing contact outside the crawl.
 
@@ -120,8 +121,8 @@ Nulls on r1:
 
 - **every commanded displacement at zero** (`p4_r1_zero`): the lifted crawl moves it -0.004 m; it hops and lands
   0.12 m from where it stood; the tank fills on dry ground; the surface recipe times out at 150 s with the tanks
-  full; the second take-off does not leave the ground. It is never wet, its lowest point is 0.47 m over the water, and
-  it ends 0.51 m from where it settled. None of K1 to K4 is met.
+  full; the second take-off, with the tanks full, raises the CoM 0.01 m in 12 s (contact up to 14 W) and ends in its
+  climb sub-phase. It is never wet (no wing strip wet in any phase) and it ends 0.51 m from where it settled. None of K1 to K4 is met.
 - **still machine** (`p4_r1_still`): ends 0.02 m from where it settled, never wet.
 
 dt/2 on r3: K0 to K5 hold again. The crawl, the first flight, the dive and the swim agree to the figures shown; the
@@ -130,13 +131,23 @@ surfacing path differs (roll max 4.0 against 2.4 deg, the machine comes up 2 m a
 
 Flags (labels, not gates):
 
+- **what the three starts are**: three geometries (start, heading, two world points, depth) and one change of mode in
+  a deterministic episode with no wind, no current and no perturbed state. r1 and r3 read the same to three figures in
+  the flight to the water and under it. They are not three draws of a disturbed machine.
+- **P0's kept labels.** X2 share 0.997 to 0.998 on every flight of the three rows. Limiter steps 0. QACC resets 0.
+  Torque over witness: the stroke hinge peaks at 96 N m, 4.0 times the witness stall of 24 N m; the sweep hinge at 81
+  to 96 N m (3.4 to 4.0 times its 24); the feather hinge at 16 to 20 N m (1.0 to 1.3 times its 16). The flights need
+  the X4 motor. Contact over 10 weights: the placement on the slope in the first 0.3 s of the row (38 to 51 W, the
+  start, not something the machine does), the take-off from the beach (27 to 31 W during the first flight phase), and
+  the beach touchdown (32 to 45 W).
 - **the motor band is reached**: the stroke hinge is at its 96 N m limit in 0.009 to 0.011 % of the steps of every
   flying row, and the sweep hinge in 0.023 % on the wetting row.
 - **the beach touchdown is as hard as PL left it**: 32 to 45 W at the first touch.
 - **"stops" before the last descent** is the reading fixed after the trial: by P3-b's own 5 s window two of three rows
   (0.118 and 0.132 m/s; 0.53 and 0.69 m) would not pass; they start the descent 0.08 and 0.14 m from the point.
 - the crawl drifts 0.08 to 0.15 m sideways in 5 cycles on headings 15 to 35 deg off the fall line; the heading is not
-  controlled on the ground, and the surfacing turns the machine (r1 by about 30 deg).
+  controlled on the ground, and the surfacing turns the machine: 80 deg on r1, 13 deg on r2, 75 deg on r3 (heading at
+  the start and the end of the surface phase).
 - the crawl is the vault P2c describes, with its 5 mm wing-to-wing clearance.
 - on the water every row rests 0.54 to 0.56 m from its point: the same drift after the first touch each time.
 - what this is: a rigid-body model with the project's quasi-steady fluid solver (`docs/model_validity.md`, not CFD),
