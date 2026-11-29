@@ -173,3 +173,49 @@ saw 0.04 of their reference speed), so the wake reaches the boundary within four
   before it is read. A level-1 hover (1,665,216 cells, 1777 steps) is beyond this machine at that rate (15 h or more):
   the mesh half of Q3 is **not run**, and is open.
 - `q2_lam` rebuilt for 6 revolutions and started (the amendment's convergence rule).
+
+### 2026-11-30 00:30: Q2 at six revolutions, and Q1 on the refined mesh
+
+**Q2 passes.** `q2_lam` (R/c 3.3, Re 54,000, 40 deg, laminar, 302,848 cells, 1200 steps a revolution, 4.0 h):
+
+| revolution | Cv (min, max) | Ch (min, max) | Cv against the one before |
+|---|---|---|---|
+| 1 | 1.972 | 1.625 | |
+| 2 | 1.606 | 1.332 | -18.6 % |
+| 3 | 1.502 (1.458, 1.537) | 1.253 (1.216, 1.283) | -6.5 % |
+| 4 | 1.522 (1.484, 1.562) | 1.270 (1.238, 1.302) | +1.3 % |
+| 5 | 1.531 (1.493, 1.565) | 1.277 (1.246, 1.306) | +0.6 % |
+| 6 | 1.520 (1.489, 1.544) | 1.268 (1.242, 1.289) | -0.7 % |
+
+- Convergence rule (last revolution within 3 % of the one before): -0.7 %. Met.
+- Gate: Cv 1.520 in [1.258, 1.714] (pigeon wing 1.48 to 1.49); Ch 1.268 in [0.602, 1.326] (pigeon wing 0.86 to 1.02;
+  flat card by eye 1.1 to 1.2). Met, with Ch in the upper sixth of its gate.
+- The run is laminar on the level-0 mesh at Re 54,000, so the small scales are not resolved; `q2_sst` (the closure
+  sensitivity) is built and not run. Near-wing Courant number 2.9; outer boundary sees up to 0.24 m/s and -0.029 Pa.
+- `px/post.py` counted this run incomplete (last stored turn 5.99995 against a tolerance of 1e-6); the tolerance is
+  now half a step. No number above depends on it.
+
+**Q1 stays failed, cause open.** `q1_a45_L1` (1,965,888 cells against 275,456, corrector on) was ended by its time cap
+at 125 deg of the first sweep. On 60 to 125 deg, the part both runs have:
+
+| run | CL | CD | resultant | force direction |
+|---|---|---|---|---|
+| level 0 | 1.585 (-12.2 %) | 1.668 (-2.1 %) | 2.301 (-7.3 %) | 43.5 deg |
+| level 0, half the time step | 1.584 | 1.668 | 2.300 | 43.5 deg |
+| level 1 | 1.577 (-12.6 %) | 1.644 (-3.5 %) | 2.278 (-8.2 %) | 43.8 deg |
+| robofly fit | 1.805 | 1.704 | 2.482 | 46.6 deg |
+
+- The rule asked for a rise in CL of at least 5 % of the fit. Refining the mesh once moved CL by -0.5 % of the fit and
+  CD by -1.4 %. The gap is not the mesh, the time step or the corrector. Per the rule Q1 stays failed with its cause
+  open and the bias b = 13.2 % stays on every reading.
+- What this does give: on the revolving plate the outside solver's forces are independent of mesh and time step to
+  1.5 % between level 0 and level 1. It is evidence for the level-0 resolution, on a different case from the hover; it
+  is not the mesh half of Q3, which stays not run.
+- Not examined: the reference. The fit's force direction (46.6 deg at 45 deg incidence) lies ahead of the plate normal,
+  which pressure on a flat plate cannot give; the robofly wing is not a root-on-axis rectangle. The paper has not been
+  re-read and the case has not been rebuilt on its planform.
+
+**Where PX stands.** Q2 passed; Q1 failed with numerics excluded on three axes; Q3 met in time step and not run in
+mesh. The hover reading is unchanged: r = 0.628 / 0.668, with the bias 0.723 / 0.770, all in 0.59 to 0.88: **the hover
+is not established**, on one wing alone. Still open before that reading is final: the mesh half of Q3 on the hover
+itself, the wake reaching the outer boundary (0.745 m/s), and the fore-hind pair.

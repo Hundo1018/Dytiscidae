@@ -147,14 +147,15 @@ def rev(case, meta):
                         C_vertical=L.astype(np.float32), C_horizontal=D.astype(np.float32), C_torque=Cq.astype(np.float32))
     row = dict(QS=QS, revs=[])
     turns = th / (2 * math.pi)
-    for k in range(int(math.floor(turns[-1] + 1e-6))):
+    tol = 0.5 / meta["steps_per_rev"]                   # float32 time and a ramped start leave the last step short of the turn by a fraction of a step (q2_lam: 5.99995)
+    for k in range(int(math.floor(turns[-1] + tol))):
         mk = (turns > k + 1e-9) & (turns <= k + 1 + 1e-9)
         row["revs"].append(dict(rev=k + 1, CL=float(L[mk].mean()), CD=float(D[mk].mean()), CL_min=float(L[mk].min()), CL_max=float(L[mk].max()),
                                 CD_min=float(D[mk].min()), CD_max=float(D[mk].max()), samples=int(mk.sum())))
     me = (turns >= 0.25) & (turns <= 0.75)
     if turns[-1] >= 0.75:
         row["early"] = dict(window_turns=[0.25, 0.75], CL=float(L[me].mean()), CD=float(D[me].mean()))
-    row["complete"] = bool(turns[-1] >= meta["revs"] - 1e-6)
+    row["complete"] = bool(turns[-1] >= meta["revs"] - tol)
     if row["complete"] and meta["revs"] >= 3:
         r3 = row["revs"][2]
         m3 = (turns > 2 + 1e-9) & (turns <= 3 + 1e-9)
