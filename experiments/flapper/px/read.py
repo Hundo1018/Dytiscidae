@@ -61,11 +61,14 @@ def q2(R):
         if not r.get("complete"):
             print(f"  {cid}: not complete")
             continue
-        okv, okh = 1.258 <= r["CL"] <= 1.714, 0.602 <= r["CD"] <= 1.326
+        last, prev = r["revs"][-1], r["revs"][-2]         # amendment of 2026-11-29: the last revolution is read, and counts only within 3 % of the one before
+        conv = abs(last["CL"] / prev["CL"] - 1) <= 0.03
+        r = dict(r, CL=last["CL"], CD=last["CD"])
+        okv, okh = conv and 1.258 <= r["CL"] <= 1.714, conv and 0.602 <= r["CD"] <= 1.326
         revs = " / ".join(f"{x['CL']:.3f},{x['CD']:.3f}" for x in r["revs"])
         print(f"  {cid} [{r['closure']}, level {r['level']}]: Cv {r['CL']:.3f} ({pct(r['CL'], 1.485):+.1f}% of 1.485: {'holds' if okv else 'FAILS'}), "
-              f"Ch {r['CD']:.3f} ({pct(r['CD'], 0.94):+.1f}% of 0.94: {'holds' if okh else 'FAILS'}); third-rev swing Cv {r['revs'][2]['CL_min']:.2f}..{r['revs'][2]['CL_max']:.2f}; "
-              f"rev 1/2/3 (Cv,Ch) {revs}; early {r.get('early', {}).get('CL', float('nan')):.3f},{r.get('early', {}).get('CD', float('nan')):.3f}; "
+              f"Ch {r['CD']:.3f} ({pct(r['CD'], 0.94):+.1f}% of 0.94: {'holds' if okh else 'FAILS'}); last rev of {len(r['revs'])}, {pct(last['CL'], prev['CL']):+.1f}% from the one before ({'converged' if conv else 'NOT converged'}), swing Cv {last['CL_min']:.2f}..{last['CL_max']:.2f}; "
+              f"by rev (Cv,Ch) {revs}; early {r.get('early', {}).get('CL', float('nan')):.3f},{r.get('early', {}).get('CD', float('nan')):.3f}; "
               f"{r['cells']} cells, {r['steps_per_rev']} steps/rev, {r.get('wall_s', 0) / 60:.0f} min")
 
 
