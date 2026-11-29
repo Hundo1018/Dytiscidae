@@ -291,3 +291,13 @@ A hind wing alone is not run: in still air it is the fore wing alone moved 0.27 
 Both under 5 %: recorded as support for the level-0 resolution, per the rule; it is not the mesh half of Q3 (a
 refinement), which stays not run. A fivefold change in cell count, with the plate's cells and the wall cell doubled
 in size, moves the reading by 1 %; r on the coarse mesh is 0.622 / 0.662.
+
+### 2026-11-30 01:10: `hover_L0_far` (outer boundary at 4.2 m)
+
+Vertical force 4.649 N (4.647 at 2.1 m, +0.04 %), power 50.16 W (50.15, +0.02 %), by beat 0.80, 4.83, 4.66, 4.64 N.
+The outer boundary now sees 0.033 m/s and -0.0005 Pa (0.745 m/s and -0.28 Pa at 2.1 m). Both under 5 %: the boundary
+does not carry the reading, and `hover_L0`'s numbers stand. Courant number in far cells up to 12.6 (5.4 near the
+wing, unchanged).
+
+The single-wing reading, r = 0.628 / 0.668, has now been repeated at half the time step, on a fifth of the cells and
+with the boundary twice as far, each within 1 %. Not done on the hover: a refinement (Q3's mesh half).
