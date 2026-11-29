@@ -466,6 +466,47 @@ def _p2c_rep():
     return out + [crawl_job("p2c_y0_fwd_mu03", friction=0.3, **P2C), crawl_job("p2c_y0_fwd_dt2", dt=5e-5, **P2C)]
 
 
+def chain(id_, ent, x0, yaw, water, D, beach, null=None, **kw):
+    """P4 (PREREG_P4_chain.md): on the beach, crawl (P2c), take off, fly to the world point ``water``, land on it (PL),
+    dive to D, hold, swim (P3-a), surface, take off, fly to the world point ``beach``, land (P3-b, PL).  Every link at its
+    frozen settings.  ``null="zero"``: every commanded displacement at zero (crawl lifted, both flights to where the
+    machine stands, swim speed 0, the dive to depth 0.3)."""
+    tr = dict(touch_ref="surface", off_water=0.088, off_ground=0.133)
+    new = dict(FIRST, out_s=0.4)
+    z = null == "zero"
+    go = lambda pt: dict(v=0.35, stay_s=25.0, gate=GATE, **(dict(dx=0.0, dy=0.0) if z else dict(to=list(pt))))
+    ph = [dict(kind="settle", T=3.0)] + crawl(lift=30.0 if z else 0.0, **P2C)
+    ph += [fly(hold=5.0, go=go(water), p_int=PINT, **tr, **new)]
+    i_dive = len(ph)
+    ph += dive(0.3 if z else D)
+    if z:
+        ph[-1]["v"] = 0.0
+    ph += [surface(), dict(kind="pose", to="raised", T=2.0), dict(kind="settle", T=4.0),
+           fly(hold=5.0, H=3.0, go=go(beach), p_int=PINT, **tr, **new)]
+    return mission(id_, ent, ph, start="ground", x0=x0, yaw0_deg=yaw, ground_read=True, T=1000.0,
+                   reset_parts={str(i_dive): ["inflow"]}, chain=dict(water=list(water), D=D, beach=list(beach), i_dive=i_dive, null=null), **kw)
+
+
+P4_TRIAL = dict(x0=12.5, yaw=170.0, water=(-8.0, 1.5), D=2.2, beach=(14.5, -1.5))
+P4_STARTS = dict(r1=(True, dict(x0=11.5, yaw=195.0, water=(-9.0, -2.0), D=2.3, beach=(15.0, 1.0))),
+                 r2=("wetting", dict(x0=13.0, yaw=150.0, water=(-10.0, 2.5), D=2.6, beach=(16.0, -2.0))),
+                 r3=(True, dict(x0=15.5, yaw=215.0, water=(-7.5, 0.5), D=2.9, beach=(12.5, 3.0))))
+
+
+@reg("p4_trial")
+def _p4_trial():
+    return [chain("p4_trial", True, **P4_TRIAL)]
+
+
+@reg("p4_rep")
+def _p4_rep():
+    out = [chain(f"p4_{k}", ent, **st) for k, (ent, st) in P4_STARTS.items()]
+    out.append(chain("p4_r1_still", True, still=True, **P4_STARTS["r1"][1]))
+    out.append(chain("p4_r1_zero", True, null="zero", **P4_STARTS["r1"][1]))
+    out.append(chain("p4_r3_dt2", True, dt=5e-5, **P4_STARTS["r3"][1]))
+    return out
+
+
 if __name__ == "__main__":
     name = sys.argv[1]
     jobs = JOBS[name]()
