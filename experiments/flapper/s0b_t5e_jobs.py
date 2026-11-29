@@ -507,6 +507,42 @@ def _p4_rep():
     return out
 
 
+@reg("pc_d1")
+def _pc_d1():
+    """PC diagnostic (PREREG_PC_control.md): a hop on the beach (x 15, heading 40) with the hover stroke as frozen, with the
+    right wings half a beat after the left, and a quarter beat after."""
+    tr = dict(touch_ref="surface", off_water=0.088, off_ground=0.133)
+    seq = [dict(kind="settle", T=3.0), fly(hold=8.0, **tr, **dict(FIRST, out_s=0.4))]
+    g = dict(start="ground", x0=15.0, yaw0_deg=40.0, ground_read=True)
+    return [mission("pcd_base", True, seq, **g), mission("pcd_lr180", True, seq, law_P=dict(lr_phase=math.pi), **g),
+            mission("pcd_lr90", True, seq, law_P=dict(lr_phase=0.5 * math.pi), **g)]
+
+
+@reg("pc_d2")
+def _pc_d2():
+    """PC diagnostic: the left-right antiphase hop with the amplitude ceiling raised (0.9 -> 1.15, 1.3)."""
+    tr = dict(touch_ref="surface", off_water=0.088, off_ground=0.133)
+    seq = [dict(kind="settle", T=3.0), fly(hold=8.0, **tr, **dict(FIRST, out_s=0.4))]
+    g = dict(start="ground", x0=15.0, yaw0_deg=40.0, ground_read=True, law_P=dict(lr_phase=math.pi))
+    return [mission(f"pcd_lr180_a{int(a * 100)}", True, seq, law_gains=dict(amp_lim=[0.2, a]), lim_hover=dict(amp=(0.2, a)), **g) for a in (1.1, 1.3)]
+
+
+@reg("pc_drop")
+def _pc_drop():
+    """PC probe (no flight): the machine released over the beach (x 15, heading 40) at a vertical speed, wings raised
+    against wings in the crawl's stance pose with the stroke hinge softened; both contact time constants."""
+    g = dict(start="ground", x0=15.0, yaw0_deg=40.0, ground_read=True)
+    out = []
+    for vz in (0.5, 1.0, 1.5):
+        for tc in (1.0, 2.0):
+            k = f"v{int(vz * 10)}_tc{int(tc)}"
+            out.append(mission(f"pcdrop_raised_{k}", True, [dict(kind="settle", T=2.5)], drop=dict(dz=0.02, vz=-vz), contact_tc=tc, **g))
+            for ks in (0.03, 0.1, 1.0):
+                out.append(mission(f"pcdrop_wings_k{int(ks * 100)}_{k}", True, [dict(kind="settle", T=2.5)], drop=dict(dz=0.13, vz=-vz), contact_tc=tc,
+                                   pose0=wp(-5.0, -30.0, 15.0), kp_scale=dict(stroke=ks), kv_zeta=1.0, **g))
+    return out
+
+
 if __name__ == "__main__":
     name = sys.argv[1]
     jobs = JOBS[name]()

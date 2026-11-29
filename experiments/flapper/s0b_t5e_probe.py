@@ -93,7 +93,7 @@ def mission4(job) -> dict:
     dt = job.get("dt", 1e-4)
     still = bool(job.get("still"))
     start = job.get("start", "float")
-    cfg = job.get("law") or law_cfg_e(gains=job.get("law_gains"))
+    cfg = job.get("law") or law_cfg_e(gains=job.get("law_gains"), P=job.get("law_P"))     # law_P: stroke parameters over the base (PC)
     Pl = dict(LW.LEVEL, **cfg.get("P", {}))
     if start == "ground":                                  # on the beach at ``x0`` (PREREG_P2_land.md): built over it, then
         mc = _make("land", 0.0, job.get("motor", "x4"), dt, z=5.0, x=job.get("x0", 20.0), g=job.get("geom"),   # lowered onto it below
@@ -103,6 +103,8 @@ def mission4(job) -> dict:
                    z=job.get("z_float", Z_FLOAT) if start == "float" else -job.get("depth", 3.0), g=job.get("geom"),
                    mod=job.get("mod", "s0b_t5e_machine"))
     d, s, m = mc.d, mc.env.solver, mc.m
+    if job.get("contact_tc"):                              # PC: every geom's contact time constant times this
+        m.geom_solref[:, 0] *= job["contact_tc"]
     if job.get("friction") is not None:                    # P2c: a sensitivity row on the placeholder friction (every geom)
         m.geom_friction[:, 0] = job["friction"]
     s.entrainment = job.get("entrainment", True)
@@ -126,7 +128,14 @@ def mission4(job) -> dict:
     for tag in ("FR", "HR"):
         q_flipR[mc.ix[(tag, "feather")]] = -math.pi
     POSE = dict(raised=q_raised, flat=q_flat, sink=q_sink, swim=q_swim, flipped=q_flip, flipL=q_flipL, flipR=q_flipR)
-    q_now = POSE[job.get("pose0", "raised" if start in ("float", "ground") else "sink")].copy()
+    p0_ = job.get("pose0", "raised" if start in ("float", "ground") else "sink")
+    if isinstance(p0_, dict):                              # PC: a start pose in degrees, dict(fore=(sweep, stroke, feather), hind=...)
+        q_now = np.zeros(n)
+        for tag in ("FL", "FR", "HL", "HR"):
+            for r_, a_ in zip(("sweep", "stroke", "feather"), p0_["fore" if tag[0] == "F" else "hind"]):
+                q_now[mc.ix[(tag, r_)]] = math.radians(a_) * (-1.0 if (r_ == "sweep" and tag[1] == "R") else 1.0)
+    else:
+        q_now = POSE[p0_].copy()
     d.qpos[mc.qad] = q_now
     d.qpos[3:7] = (math.cos(math.radians(job.get("yaw0_deg", 0.0)) / 2), 0.0, 0.0, math.sin(math.radians(job.get("yaw0_deg", 0.0)) / 2))
     if job.get("roll0_deg") or job.get("pitch0_deg"):            # an initial attitude (B25's starts): yaw, then pitch, then roll
@@ -143,7 +152,18 @@ def mission4(job) -> dict:
         mc.mj.mj_forward(m, d)
     if start == "ground":
         mc.drop_to_ground()
+    if job.get("drop"):                                    # PC: released ``dz`` over where it was placed, at vertical speed ``vz``
+        d.qpos[2] += job["drop"].get("dz", 0.0)
+        d.qvel[2] = job["drop"].get("vz", 0.0)
+        mc.mj.mj_forward(m, d)
     T.regain(mc)
+    for r_, k_ in (job.get("kp_scale") or {}).items():     # PC: a softer (or stiffer) hinge by role: stiffness times k, damping
+        for n_ in np.where(mc.role == r_)[0]:              # ratio times ``kv_zeta`` (the hinge as a spring and damper)
+            mc.kp[n_] *= k_
+            mc.kv[n_] *= math.sqrt(k_) * job.get("kv_zeta", 1.0)
+            a_ = mc.aid[n_]
+            m.actuator_gainprm[a_, 0] = mc.kp[n_]
+            m.actuator_biasprm[a_, 1], m.actuator_biasprm[a_, 2] = -mc.kp[n_], -mc.kv[n_]
     s.reset()
     fill_rate = job.get("fill_rate", 0.1)
     tank_eps = job.get("tank_eps", 0.0)
@@ -279,7 +299,7 @@ def mission4(job) -> dict:
                 pose_to = pose_path[-1]
             else:
                 pose_to = _pose(ph["to"])
-        gr = dict(n=0, ncon=0, wing=0.0, skid=0.0, air=0, air_max=0, peak=0.0, ww_min=9.0) if job.get("ground_read") else None
+        gr = dict(n=0, ncon=0, wing=0.0, skid=0.0, air=0, air_max=0, peak=0.0, ww_min=9.0, pk_wing=0.0, pk_skid=0.0, touches=[]) if job.get("ground_read") else None
         done = False
         k = 0
         while not done:
@@ -644,6 +664,24 @@ def mission4(job) -> dict:
                         fw_ += fz_
                     else:
                         fs_ += fz_
+                if (fw_ + fs_ > 0) and gr["air"] > 0 or (fw_ + fs_ > 0 and gr["n"] == 0):     # a touch after time off the ground: how fast
+                    if len(gr["touches"]) < 12:                                                # the touching point closes on it
+                        for i in range(d.ncon):
+                            con = d.contact[i]
+                            b1, b2 = int(m.geom_bodyid[con.geom1]), int(m.geom_bodyid[con.geom2])
+                            if (b1 == 0) == (b2 == 0):
+                                continue
+                            gb_ = int(con.geom2) if b1 == 0 else int(con.geom1)
+                            jp_ = np.zeros((3, m.nv))
+                            mc.mj.mj_jac(m, d, jp_, None, con.pos, int(m.geom_bodyid[gb_]))
+                            v_ = jp_ @ d.qvel
+                            nn_ = np.array(con.frame[:3])
+                            vn_ = float(v_ @ nn_)
+                            gr["touches"].append(dict(t=round(mc.t, 4), geom=mc.mj.mj_id2name(m, mc.mj.mjtObj.mjOBJ_GEOM, gb_), v_n=round(abs(vn_), 3),
+                                                      v_t=round(float(np.linalg.norm(v_ - vn_ * nn_)), 3), after_air_s=round(gr["air"] * dt, 4)))
+                            break
+                gr["pk_wing"] = max(gr["pk_wing"], fw_)
+                gr["pk_skid"] = max(gr["pk_skid"], fs_)
                 gr["n"] += 1
                 gr["wing"] += fw_
                 gr["skid"] += fs_
@@ -689,7 +727,8 @@ def mission4(job) -> dict:
         if gr is not None and gr["n"]:
             W_ = mc.mass * G
             st["ground"] = dict(contact_frac=gr["ncon"] / gr["n"], wing_mean_W=gr["wing"] / gr["n"] / W_, skid_mean_W=gr["skid"] / gr["n"] / W_,
-                                peak_W=gr["peak"] / W_, air_max_s=gr["air_max"] * dt, wing_wing_min=gr["ww_min"])
+                                peak_W=gr["peak"] / W_, air_max_s=gr["air_max"] * dt, wing_wing_min=gr["ww_min"],
+                                peak_wing_W=gr["pk_wing"] / W_, peak_skid_W=gr["pk_skid"] / W_, touches=gr["touches"])
         if kind == "fly" and not still:
             hz, hxy = np.array(hold["z"]), np.array(hold["xy"])
             st.update(sub_end=sub, hold_s_done=(mc.t - t_hold if sub == "hold" else hold_s) if t_hold is not None else 0.0,
