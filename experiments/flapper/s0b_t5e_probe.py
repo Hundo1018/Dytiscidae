@@ -218,6 +218,14 @@ def mission4(job) -> dict:
             fc_t = fw_t = t_ok = None
             W_now = mc.mass * G
             off0 = z_start - float(mc.env.ground_height(float(mc.com()[0])))   # the CoM's resting height over what it stands on
+        if kind == "taxi" and not still:                   # P2b: on the ground, the stroke at a commanded amplitude (no height
+            I = np.array(T.report(mc)["inertia_hull_diag"])    # loop), thrust by the feather offset psi0, the resting attitude held
+            law = HoverE(mc, cfg["f"], cfg["mix"], cfg["chan"], I, cfg["a0"], P=Pl, H_t=float(mc.com()[2]), **cfg.get("gains", {}))
+            law.R_ref = d.xmat[mc.hull].reshape(3, 3).copy()
+            law.amp_fix = 0.2
+            tx = dict(n=0, ncon=0, load=0.0, air=0, air_max=0, z_max=-9.0, com_a=None, com_b=None,
+                      off=float(mc.com()[2]) - float(mc.env.ground_height(float(mc.com()[0]))))
+            tx_T, tx_ramp, tx_out, tx_after = ph["T"], ph.get("ramp_s", 2.0), ph.get("out_s", 0.4), ph.get("after", 3.0)
         if kind == "swim" and not still:
             R0 = d.xmat[mc.hull].reshape(3, 3).copy()
             yaw0 = math.atan2(R0[1, 0], R0[0, 0])
@@ -416,6 +424,32 @@ def mission4(job) -> dict:
                                and np.abs(d.qpos[mc.qad][mc.role == "feather"]).max() > math.radians(30.0))
                 if d.xmat[mc.hull].reshape(3, 3)[2, 2] < 0.0:
                     abort = dict(t=t, why="inverted", phase=pi)
+            elif kind == "taxi":
+                rmp = P2._smooth(tp / tx_ramp)
+                osc = P2._smooth(tp * cfg["f"] / 3.0) * (1.0 - P2._smooth((tp - tx_T) / tx_out) if tp > tx_T else 1.0)
+                law.amp_fix = ph["amp"]
+                law.P["psi0"] = rmp * ph.get("psi0", 0.0)
+                law.step()
+                q, qd = law.targets(osc=osc)
+                qd = qd * osc
+                q = q_from + (q - q_from) * P2._smooth(tp / 0.3)
+                if tx_ramp + 1.0 <= tp <= tx_T:                # read from 1 s after the ramp to the stroke-out
+                    if tx["com_a"] is None:
+                        tx["com_a"], tx["t_a"] = com.tolist(), t
+                    tx["com_b"], tx["t_b"] = com.tolist(), t
+                    cl_ = float(mc.contact_load()) if d.ncon else 0.0
+                    tx["n"] += 1
+                    tx["load"] += cl_
+                    if cl_ > 0:
+                        tx["ncon"] += 1
+                        tx["air"] = 0
+                    else:
+                        tx["air"] += 1
+                        tx["air_max"] = max(tx["air_max"], tx["air"])
+                    tx["z_max"] = max(tx["z_max"], float(com[2]) - float(mc.env.ground_height(float(com[0]))) - tx["off"])
+                done = tp >= tx_T + tx_out + tx_after
+                if d.xmat[mc.hull].reshape(3, 3)[2, 2] < 0.0:
+                    abort = dict(t=t, why="inverted", phase=pi)
             elif kind == "swim":
                 sw["ph"] += 2 * math.pi * fw * dt
                 if k % 10 == 0:
@@ -610,6 +644,14 @@ def mission4(job) -> dict:
                       hold_tilt_max_deg=float(np.degrees(np.arccos(np.clip(min(hold["up"]), -1, 1)))) if len(hz) else None,
                       x2_share=(x2k / x2n) if x2n else 0.0, law_sat=law.sat / max(law.n_upd, 1),
                       law_clip=getattr(law, "n_clip", 0) / max(getattr(law, "n_t", 1), 1), inertia=I.tolist(), law_rng=getattr(law, "rng", None))
+        if kind == "taxi" and not still and tx["n"]:
+            R0_ = law.R_ref
+            fwd = np.array([R0_[0, 0], R0_[1, 0]]) / max(float(np.hypot(R0_[0, 0], R0_[1, 0])), 1e-9)     # the nose's ground direction at the start
+            dxy = np.array(tx["com_b"][:2]) - np.array(tx["com_a"][:2])
+            Tw_ = max(tx["t_b"] - tx["t_a"], 1e-9)
+            st.update(taxi=dict(window_s=Tw_, v_fwd=float(dxy @ fwd) / Tw_, v_left=float(dxy @ np.array([-fwd[1], fwd[0]])) / Tw_,
+                                contact_frac=tx["ncon"] / tx["n"], air_max_s=tx["air_max"] * dt, load_mean_W=tx["load"] / tx["n"],
+                                rise_max_m=tx["z_max"], fwd=fwd.tolist(), law_sat=law.sat / max(law.n_upd, 1)))
         if kind == "swim" and not still:
             a = np.array(sw_v)
             nbw = 1.0 / fw

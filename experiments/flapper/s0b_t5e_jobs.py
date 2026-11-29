@@ -369,6 +369,25 @@ def _pl_rep():
     return out
 
 
+RG = ["swim", "fly", "surface", "taxi"]
+
+
+def taxi(amp, psi0, T=12.0, **kw):
+    return dict(kind="taxi", amp=amp, psi0=psi0, T=T, **kw)
+
+
+@reg("p2b_t1")
+def _p2b_t1():
+    """P2b tuning rows (PREREG_P2b_land_moving.md): standing at x 14, nose up the slope (heading 0); 12 s of taxi."""
+    g = dict(start="ground", x0=14.0, yaw0_deg=0.0)
+    seq = lambda a, p: [dict(kind="settle", T=4.0), taxi(a, p)]
+    out = [mission(f"p2bt_a{int(a * 100)}_p{int(p * 100)}", True, seq(a, p), **g)
+           for a, p in ((0.65, -0.30), (0.70, -0.30), (0.74, -0.30), (0.70, -0.40), (0.74, 0.0), (0.70, 0.0), (0.74, 0.30), (0.60, -0.40))]
+    for j in out:
+        j["regain_at"] = RG
+    return out
+
+
 if __name__ == "__main__":
     name = sys.argv[1]
     jobs = JOBS[name]()
