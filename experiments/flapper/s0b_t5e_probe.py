@@ -103,6 +103,8 @@ def mission4(job) -> dict:
                    z=job.get("z_float", Z_FLOAT) if start == "float" else -job.get("depth", 3.0), g=job.get("geom"),
                    mod=job.get("mod", "s0b_t5e_machine"))
     d, s, m = mc.d, mc.env.solver, mc.m
+    if job.get("friction") is not None:                    # P2c: a sensitivity row on the placeholder friction (every geom)
+        m.geom_friction[:, 0] = job["friction"]
     s.entrainment = job.get("entrainment", True)
     n = len(mc.aid)
     w_h = 2 * math.pi * cfg["f"]
@@ -260,7 +262,24 @@ def mission4(job) -> dict:
             q_sw0 = q_prev.copy()
             t_dw = None
             ev["surface_start"] = dict(t=mc.t, com=mc.com().tolist(), att=list(att()), fill=mc.fill)
-        pose_to = POSE[ph["to"]] if kind == "pose" else None
+        pose_to = pose_path = None
+        if kind == "pose":                                 # P2c: ``to`` may also be a pose in degrees, dict(fore=(sweep, stroke,
+            def _pose(spec):                               # feather), hind=(...)) or per wing tag (sweep + is back on both sides, stroke
+                if isinstance(spec, str):                  # + is up), or a list of them: a path
+                    return POSE[spec]                      # run through at a uniform rate between its smooth ends
+                q_ = q_from.copy()
+                for tag in ("FL", "FR", "HL", "HR"):
+                    v_ = spec.get(tag, spec.get("fore" if tag[0] == "F" else "hind"))
+                    if v_ is not None:
+                        for r_, a_ in zip(("sweep", "stroke", "feather"), v_):
+                            q_[mc.ix[(tag, r_)]] = math.radians(a_) * (-1.0 if (r_ == "sweep" and tag[1] == "R") else 1.0)
+                return q_
+            if isinstance(ph["to"], list):
+                pose_path = np.array([q_from] + [_pose(sp_) for sp_ in ph["to"]])
+                pose_to = pose_path[-1]
+            else:
+                pose_to = _pose(ph["to"])
+        gr = dict(n=0, ncon=0, wing=0.0, skid=0.0, air=0, air_max=0, peak=0.0, ww_min=9.0) if job.get("ground_read") else None
         done = False
         k = 0
         while not done:
@@ -278,7 +297,11 @@ def mission4(job) -> dict:
                 done = tp >= ph["T"]
             elif kind == "pose":
                 r = P2._smooth(tp / ph["T"])
-                q = q_from + (pose_to - q_from) * r
+                if pose_path is not None:
+                    u_ = min(r * (len(pose_path) - 1), len(pose_path) - 1 - 1e-9)
+                    q = pose_path[int(u_)] + (pose_path[int(u_) + 1] - pose_path[int(u_)]) * (u_ - int(u_))
+                else:
+                    q = q_from + (pose_to - q_from) * r
                 done = tp >= ph["T"] + ph.get("wait", 0.0)
             elif kind == "surface":
                 th_up_ = math.radians(att()[1])
@@ -608,6 +631,33 @@ def mission4(job) -> dict:
                         st["contact_float"] = max(st["contact_float"], cl)
                     if any(int(m.geom_bodyid[g]) != 0 and g not in wing_geoms and g not in float_geoms for g in gs):
                         st["contact_other"] = max(st["contact_other"], cl)
+            if gr is not None:                                 # P2c: what stands on the ground, each step
+                fw_ = fs_ = 0.0
+                for i in range(d.ncon):
+                    con = d.contact[i]
+                    b1, b2 = int(m.geom_bodyid[con.geom1]), int(m.geom_bodyid[con.geom2])
+                    if (b1 == 0) == (b2 == 0):
+                        continue
+                    mc.mj.mj_contactForce(m, d, i, _ft)
+                    fz_ = abs(_ft[0] * con.frame[2])
+                    if int(con.geom1) in wing_geoms or int(con.geom2) in wing_geoms:
+                        fw_ += fz_
+                    else:
+                        fs_ += fz_
+                gr["n"] += 1
+                gr["wing"] += fw_
+                gr["skid"] += fs_
+                gr["peak"] = max(gr["peak"], fw_ + fs_)
+                if fw_ + fs_ > 0:
+                    gr["ncon"] += 1
+                    gr["air"] = 0
+                else:
+                    gr["air"] += 1
+                    gr["air_max"] = max(gr["air_max"], gr["air"])
+                if k % 200 == 0:
+                    wl_ = sorted(wing_geoms)
+                    gr["ww_min"] = min(gr["ww_min"], min(mc.mj.mj_geomDistance(m, d, wl_[i], wl_[j], 1.0, _ft)
+                                                         for i in range(len(wl_)) for j in range(i + 1, len(wl_))))
             if k % 200 == 0:
                 st["clear_hull_min"] = min(st.get("clear_hull_min", 9.0), min(mc.mj.mj_geomDistance(m, d, ga, gb, 1.0, _ft) for ga in surf_geoms_w for gb in hull_geoms))
                 st["clear_min"] = min(st.get("clear_min", 9.0), min(mc.mj.mj_geomDistance(m, d, ga, gb, 1.0, _ft) for ga in surf_geoms for gb in fixed_geoms))
@@ -636,6 +686,10 @@ def mission4(job) -> dict:
             st["rest"] = ev.get("rest")
         st.update(t1=mc.t, com1=mc.com().tolist(), att1=list(att()), fill1=mc.fill, vel1=d.qvel[:3].tolist(),
                   wet1=P2._wet(mc)[1])
+        if gr is not None and gr["n"]:
+            W_ = mc.mass * G
+            st["ground"] = dict(contact_frac=gr["ncon"] / gr["n"], wing_mean_W=gr["wing"] / gr["n"] / W_, skid_mean_W=gr["skid"] / gr["n"] / W_,
+                                peak_W=gr["peak"] / W_, air_max_s=gr["air_max"] * dt, wing_wing_min=gr["ww_min"])
         if kind == "fly" and not still:
             hz, hxy = np.array(hold["z"]), np.array(hold["xy"])
             st.update(sub_end=sub, hold_s_done=(mc.t - t_hold if sub == "hold" else hold_s) if t_hold is not None else 0.0,

@@ -388,6 +388,84 @@ def _p2b_t1():
     return out
 
 
+def wp(sw, st, fe=0.0, hind=None):
+    """A wing pose in degrees for the pose phase (sweep + back, stroke + up); the hind pair as the fore pair unless given."""
+    return dict(fore=(sw, st, fe), hind=hind or (sw, st, fe))
+
+
+@reg("p2c_stand")
+def _p2c_stand():
+    """P2c held read (PREREG_P2c_wing_crawl.md): on the beach at x 14, nose up the slope; the wings lowered onto the ground
+    and held.  No gait."""
+    g = dict(start="ground", x0=14.0, yaw0_deg=0.0, ground_read=True)
+    seq = lambda sw, st: [dict(kind="settle", T=3.0), dict(kind="pose", to=wp(sw, -10.0), T=1.5),
+                          dict(kind="pose", to=wp(sw, st), T=2.0), dict(kind="settle", T=3.0)]
+    return [mission(f"p2cs_sw{sw:+d}_st{st:+d}", True, seq(sw, st), **g) for sw, st in ((0, -30), (0, -35), (-15, -35), (10, -35), (0, -38))]
+
+
+L_TIP = 0.66       # stroke hinge to the tip edge (m), from the built model (p2c_static.py)
+
+
+def crawl(s0, s1, st, n=3, st_up=-8.0, fe=0.0, T=(0.6, 0.6, 1.2, 0.5), lift=0.0, rest=3.0, st_touch=None):
+    """The P2c cycle as pose phases: reach, plant, stance (sweep s0 -> s1, the stroke following cos(stroke) cos(sweep)
+    = const, ``st`` being the stroke at the wider end), set down; ``n`` cycles, then wings raised and ``rest`` s.
+    ``lift`` (deg) raises every stroke target: the twin whose tips never touch."""
+    c0 = math.cos(math.radians(st)) * math.cos(math.radians(max(abs(s0), abs(s1))))
+    sts = lambda s: -math.degrees(math.acos(min(1.0, c0 / math.cos(math.radians(s)))))
+    stride = L_TIP * c0 * (math.tan(math.radians(s1)) - math.tan(math.radians(s0)))
+    ph = []
+    for i in range(n):
+        ph += [dict(kind="pose", to=wp(s0, st_up + lift, fe), T=T[0], gait="reach"),
+               dict(kind="pose", to=wp(s0, sts(s0) + lift, fe), T=T[1], gait="plant"),
+               dict(kind="pose", to=[wp(s0 + (s1 - s0) * k / 6.0, sts(s0 + (s1 - s0) * k / 6.0) + lift, fe) for k in range(1, 7)],
+                    T=T[2], gait="stance", stride=stride),
+               dict(kind="pose", to=wp(s1, (st_up if st_touch is None else st_touch) + lift, fe), T=T[3], gait="down")]
+        if st_touch is not None:                           # the set-down in two moves: to the stroke at which the skids meet the
+            ph += [dict(kind="pose", to=wp(s1, st_up + lift, fe), T=T[4], gait="down")]      # ground (the move ends slow there), then up
+    return ph + [dict(kind="pose", to="raised", T=1.5, gait="raise"), dict(kind="settle", T=rest, gait="rest")]
+
+
+def crawl_job(id_, yaw=0.0, x0=14.0, still=False, **kw):
+    extra = {k: kw.pop(k) for k in ("friction", "dt") if k in kw}
+    return mission(id_, True, [dict(kind="settle", T=3.0)] + crawl(**kw), start="ground", x0=x0, yaw0_deg=yaw, ground_read=True,
+                   still=still, **extra)
+
+
+@reg("p2c_t1")
+def _p2c_t1():
+    """P2c tuning rows: x 14, nose up the slope, 3 cycles."""
+    A = dict(s0=-20.0, s1=10.0, st=-27.0)
+    return [crawl_job("p2ct_a", **A), crawl_job("p2ct_b", s0=-20.0, s1=10.0, st=-30.0), crawl_job("p2ct_c", s0=-15.0, s1=15.0, st=-28.0),
+            crawl_job("p2ct_a_rev", s0=10.0, s1=-20.0, st=-27.0), crawl_job("p2ct_a_lift", lift=30.0, **A),
+            crawl_job("p2ct_a_fast", T=(0.4, 0.4, 0.8, 0.4), **A), crawl_job("p2ct_g", s0=-20.0, s1=5.0, st=-27.0),
+            crawl_job("p2ct_h", s0=-20.0, s1=10.0, st=-24.0)]
+
+
+@reg("p2c_t2")
+def _p2c_t2():
+    """P2c tuning rows, second set: feather +15 deg (clears the hind boom and the other wing), the set-down in two moves."""
+    A = dict(s0=-20.0, s1=10.0, st=-24.0, fe=15.0, st_touch=-19.0, T=(0.6, 0.6, 1.2, 0.6, 0.3))
+    return [crawl_job("p2ct2_a", **A), crawl_job("p2ct2_touch20", **dict(A, st_touch=-20.0)), crawl_job("p2ct2_st26", **dict(A, st=-26.0)),
+            crawl_job("p2ct2_slow", **dict(A, T=(0.6, 0.6, 1.2, 1.0, 0.3))), crawl_job("p2ct2_rev", **dict(A, s0=10.0, s1=-20.0)),
+            crawl_job("p2ct2_lift", lift=30.0, **A), crawl_job("p2ct2_fe0", s0=-20.0, s1=0.0, st=-27.0, st_touch=-22.0, T=(0.6, 0.6, 1.2, 0.6, 0.3)),
+            crawl_job("p2ct2_fast", **dict(A, T=(0.4, 0.4, 0.8, 0.5, 0.2)))]
+
+
+P2C = dict(s0=-20.0, s1=10.0, st=-24.0, fe=15.0, st_touch=-20.0, T=(0.6, 0.6, 1.2, 0.6, 0.3), n=5)      # frozen (PREREG_P2c_wing_crawl.md)
+
+
+@reg("p2c_rep")
+def _p2c_rep():
+    """P2c reported rows: three headings on the slope at x 14, each forward, reversed, the lifted twin and the still machine;
+    one forward row at friction 0.3 and one at dt/2."""
+    out = []
+    for yaw in (0.0, 180.0, 90.0):
+        y = f"y{int(yaw)}"
+        out += [crawl_job(f"p2c_{y}_fwd", yaw=yaw, **P2C), crawl_job(f"p2c_{y}_rev", yaw=yaw, **dict(P2C, s0=10.0, s1=-20.0)),
+                crawl_job(f"p2c_{y}_lift", yaw=yaw, lift=30.0, **P2C), crawl_job(f"p2c_{y}_still", yaw=yaw, still=True, **P2C)]
+    return out + [crawl_job("p2c_y0_fwd_mu03", friction=0.3, **P2C), crawl_job("p2c_y0_fwd_dt2", dt=5e-5, **P2C)]
+
+
 if __name__ == "__main__":
     name = sys.argv[1]
     jobs = JOBS[name]()
