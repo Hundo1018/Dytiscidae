@@ -74,3 +74,33 @@ Conditions:
 
 Not in this file: turning; a different friction, wheels or a wing crawl (each
 a structure or material choice not made).
+
+## Tuning (2026-11-29; `results/P2b_tune_a.jsonl`, `_b`: 8 rows, one batch; x 14, nose up the slope, 9 s read window)
+
+All 8: 0 QACC, 0 limiter steps, no abort, wing contact 0, attitude loop never saturated.
+
+| amp, psi0 | speed up the slope | across | steps in contact | longest without contact | mean ground load | largest rise | contact peak |
+|---|---|---|---|---|---|---|---|
+| 0.60, -0.40 | +0.012 m/s | +0.115 | 0.163 | 0.11 s | 0.52 W | 0.055 m | 161 W |
+| 0.65, -0.30 | -0.044 | +0.111 | 0.108 | 0.13 s | 0.48 W | 0.111 m | 112 W |
+| 0.70, -0.30 | +0.135 | +0.005 | 0.093 | 0.37 s | 0.40 W | 0.177 m | 34 W |
+| 0.70, -0.40 | +0.218 | +0.080 | 0.108 | 0.23 s | 0.44 W | 0.156 m | 36 W |
+| 0.74, -0.30 | +0.298 | +0.005 | 0.068 | 0.40 s | 0.33 W | 0.242 m | 102 W |
+| 0.70, 0 (zero thrust) | -0.350 | +0.027 | 0.091 | 0.41 s | 0.33 W | 0.212 m | 53 W |
+| 0.74, 0 (zero thrust) | -0.344 | +0.015 | 0.066 | 0.75 s | 0.22 W | 0.312 m | 39 W |
+| 0.74, +0.30 (reversed) | -0.908 | -0.010 | 0.031 | 4.40 s | 0.13 W | 0.231 m | 46 W |
+
+**The skid-taxi does not exist at this friction: the machine bounces.** In every row it is in contact for 3 to 16 %
+of the steps, off the ground for up to 0.4 s at a time (more than a beat), rising 0.06 to 0.31 m, and coming back at
+34 to 161 W. T2 (contact in 0.9 of the steps) cannot be met by any row; the tuning rule has no admissible choice and
+no setting is frozen. The thrust channel does act (at amp 0.70 the command moves it +0.135 m/s up the slope where
+the zero-thrust twin goes down it at 0.350 m/s, and the reversed command goes down faster), so what these rows show
+is a commanded train of hops, with the zero-thrust twin sliding and bouncing down the slope on its own. The root is
+the per-beat heave PL found (about +-1 m/s): at a ground share small enough for the thrust to break the friction,
+the heave lifts the skids every beat.
+
+Geometry read for the alternative (built model, no rollout): with the stroke hinge at -40 deg or lower the wings
+reach 0.18 to 0.40 m below the skids (hinge range +-80 deg, sweep +-75 deg), so a crawl on the wings is possible in
+reach; whether the hinges carry it is not known. It drops the "no wing touches the ground" gate.
+
+No reported row is run. The choice between a hop, a different skid, and a wing crawl is the user's.
