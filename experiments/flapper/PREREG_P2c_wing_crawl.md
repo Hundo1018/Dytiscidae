@@ -134,3 +134,69 @@ Kinematic stride 0.306 m, cycle 3.3 s.
 
 Reported rows (`p2c_rep`, 14): yaw 0, 180 and 90 at x 14, each forward, reversed, lifted twin and still machine; yaw 0
 forward at friction 0.3; yaw 0 forward at dt/2.
+
+## Result (2026-11-29; 14 reported rows, `results/P2c_rep.jsonl`, read by `p2c_read.py`; figure `figures/P2c_crawl.png`)
+
+5 cycles (16.5 s) at the frozen settings, x 14 on the 6.8 deg beach. No row had a qacc reset, a clamped step, an abort
+or a hinge at its motor limit.
+
+| heading | command | advance along the nose (m) | per cycle (stride 0.306) | speed (m/s) | sideways (m) | contact | longest off the ground (s) | peak contact (W) | clear_min / wing-pontoon / wing-wing (m) | torque peak stroke / sweep / feather (N m) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| up the slope | forward | +1.395 | +0.279 | +0.085 | 0.000 | 0.994 | 0.001 | 4.6 | +0.036 / +0.051 / +0.005 | 12.3 / 5.7 / 1.8 |
+| up | reversed | -1.576 | -0.315 | -0.095 | 0.000 | 0.993 | 0.003 | 11.7 | +0.037 / +0.051 / +0.011 | 22.6 / 3.1 / 3.2 |
+| up | lifted twin | -0.006 | | | 0.000 | 1.000 | 0 | 1.0 | +0.116 / +0.164 / +0.002 | 0.5 / 0.2 / 0.0 |
+| up | still | -0.002 | | | 0.000 | 1.000 | 0 | 1.0 | +0.149 / +0.258 / +0.011 | 0.1 / 0.0 / 0.0 |
+| down the slope | forward | +1.633 | +0.327 | +0.099 | 0.000 | 0.997 | 0.001 | 6.4 | +0.036 / +0.051 / +0.005 | 12.4 / 7.0 / 1.8 |
+| down | reversed | -1.436 | -0.287 | -0.087 | 0.000 | 0.994 | 0.001 | 9.3 | +0.036 / +0.051 / +0.011 | 22.7 / 2.7 / 3.2 |
+| down | lifted twin | -0.004 | | | 0.000 | 1.000 | 0 | 1.0 | +0.116 / +0.164 / +0.002 | 0.4 / 0.2 / 0.0 |
+| down | still | +0.002 | | | 0.000 | 1.000 | 0 | 1.0 | +0.149 / +0.258 / +0.011 | 0.1 / 0.0 / 0.0 |
+| across | forward | +1.556 | +0.311 | +0.094 | 0.245 downhill | 1.000 | 0.001 | 5.2 | +0.036 / +0.051 / +0.005 | 13.8 / 6.9 / 2.1 |
+| across | reversed | -1.508 | -0.302 | -0.091 | 0.167 downhill | 0.995 | 0.001 | 10.3 | +0.037 / +0.051 / +0.011 | 22.8 / 2.8 / 3.2 |
+| across | lifted twin | -0.005 | | | 0.001 | 1.000 | 0 | 1.0 | +0.116 / +0.164 / +0.002 | 0.4 / 0.2 / 0.0 |
+| across | still | 0.000 | | | 0.002 | 1.000 | 0 | 1.0 | +0.149 / +0.258 / +0.011 | 0.1 / 0.0 / 0.0 |
+| up, friction 0.3 | forward | +1.083 | +0.217 | +0.066 | 0.000 | 0.999 | 0 | 4.5 | +0.036 / +0.051 / +0.005 | 17.7 / 3.4 / 2.4 |
+| up, dt/2 | forward | +1.395 | +0.279 | +0.085 | 0.000 | 0.995 | 0 | 4.6 | +0.036 / +0.051 / +0.005 | 12.3 / 5.7 / 1.8 |
+
+Gates:
+
+- **C1 clean**: met, 14 of 14.
+- **C2 clearance**: met; smallest wing to fixed part 0.036 m, wing to pontoon 0.051 m, wing to wing 0.005 m in the
+  rows that touch the ground (0.002 m in the lifted twin).
+- **C3 on the ground**: met; contact in 99.3 to 100 % of the steps, never off the ground for more than 0.003 s.
+- **C4 moves as commanded**: met on the three headings; forward 0.279 to 0.327 m per cycle and reversed -0.287 to
+  -0.315, against a stride of 0.306 (the machine slips 9 % back going up and 7 % ahead going down).
+- **C5 nulls**: met; the lifted twin ends within 0.006 m and the still machine within 0.002 m on every heading.
+- **C6 ends ready for take-off**: met; on its skids (wings 0.00 W, skids 0.99 W), wings raised, attitude within 0.3 deg
+  of the resting attitude up and down the slope, at rest. Across the slope the heading has turned 1.0 deg (forward) and
+  2.2 deg (reversed).
+
+Reported, not gated:
+
+- speed 0.085 m/s up the slope, 0.099 down, 0.094 across (a cycle is 3.3 s; the faster tuning row gave 0.127 m/s with
+  contact 0.964 and is not the frozen setting).
+- across the slope the machine drifts downhill 0.03 to 0.05 m per cycle; nothing corrects heading or drift, the gait is
+  open loop.
+- peak contact 4.5 to 6.4 W forward and 9.3 to 11.7 W reversed (the flight touchdown is 30 to 42 W, P2b's bounce 34 to
+  161 W). Reversed is harder because the body is set down from the forward end of the sweep.
+- friction 0.3: still crawls, +0.217 m per cycle (29 % slip against 9 % at 0.9). The result does not rest on the 0.9
+  placeholder; the slip does.
+- dt/2: the same to three figures.
+- what the wing has to carry: the stroke hinge holds 12.3 N m forward and 22.7 N m reversed at its peak (4 N m standing
+  still), the sweep hinge 7.0 N m, the feather hinge 3.2 N m, of bands of 96, 96 and 64 N m. That peak is also the
+  bending moment at the wing root, and the load enters at the tip's leading corner. The model's wing is a rigid box:
+  these are requirements on a wing, not a statement that one carries them.
+
+Flags:
+
+- **the body rocks** (`figures/P2c_crawl.png`). At the plant the tips are ahead of the CoM, so the tail stays on its
+  rear columns and the nose rises (pitch +11.8 deg against 6.8 at rest); in the middle of the stance the machine stands
+  on the hind tips and the rear columns (up to +19 deg in the figure's re-run); at the end it is on all four tips,
+  level with the slope. The skids carry 0.06 W on the stance's average. It is not a walk on four tips.
+- **clearances are small**: 5 mm between the fore and the hind wing, by the built tandem spacing (11 mm at rest).
+  Feather 0 overlaps them by 4 mm at 20 deg of sweep; the gait depends on the +15 deg feather.
+- the usable stroke is cut at about -32 deg by the pontoons, the cross struts and the hind boom, which is why the
+  body rises only 0.02 to 0.10 m.
+- one beach (slope 0.12, flat, rigid), one x, one run per row; no rough or soft ground; no turn in place and no
+  heading control; the hinges are position-held with no feedback from the ground.
+- the wing's aerodynamics run through the whole gait and are negligible at these speeds; the lifted twin, which moves
+  the wings the same way in the air, moves the machine 0.006 m.
