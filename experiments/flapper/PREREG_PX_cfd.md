@@ -362,3 +362,7 @@ Fixed now:
 - Not in this run and said before it: the hull, the floats, the two right wings, the ground; Q1 is still failed with
   its cause open; no refinement of the hover or pair mesh. Force jumps: see `post_pair.py` (control 0.804 N step to
   step against 0.214 in `hover_L0`); only beat means are read.
+- Not checked on the pair: the solver log's Courant maximum is 44 in its second half (23.5 in the control; the
+  sampled function object reads 7.2, near the tip), the cell was not located and no half-time-step pair was run.
+  The hind ratio is against the fore-alone control. The force-through-the-beat figure and the shoulder moment peak
+  listed for the single wing were not produced for the pair.

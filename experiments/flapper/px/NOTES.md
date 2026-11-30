@@ -614,3 +614,7 @@ hover_L0` (the gate), `post_pair.py pair_L0`, `post_pair.py <id> --census 0.444 
   pose for FL and HL of `pair_L0` and FL of `pair_ctl`. `motion_FL.dat` is byte-identical in the two cases.
 - Could not check: a restart from a write; the six-beat reader on real data; beats 5-6 and the control's
   0.075-0.444 s (no census); serial against 6 ranks on level 0 beyond the first 50 steps.
+
+### 2026-11-30 14:40: production runs read
+`pair_ctl` and `pair_L0` both ended rc 0 (2,566 steps; 26,930 s and 25,234 s). The reading is the last section of
+`PREREG_PX_cfd.md` (r_pair 0.501 / 0.533); state and next steps in `HANDOFF_2026-11-30.md`. Fields not pruned.
