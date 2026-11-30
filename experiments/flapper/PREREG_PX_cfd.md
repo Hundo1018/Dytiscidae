@@ -340,3 +340,25 @@ Fixed now:
 - Rate, 50 steps each with both running: pair 9.8 s per step on the fast cores (about 6.9 h), control 10.5 on the
   slow cores (about 7.4 h). Under 12 h: both are started. The unit caps are 16 h so that a slower late run is not
   killed; a run that passes 12 h is reported as such.
+
+### 2026-11-30 14:40: the pair, read (`pair_ctl`, `pair_L0`; both rc 0, 2,566 steps, 7.5 h and 7.0 h)
+
+- **Control gate met.** Fore wing alone on the overset layout, beats 3-4: 4.668 N and 50.56 W against `hover_L0`'s
+  4.647 and 50.15 (+0.45 %, +0.82 %). By beat 3.703 (partial), 4.759, 4.681, 4.654, 4.656, 4.615 N.
+- **No orphan in the read window, on the runs themselves.** Solver log against the census at 889 of 889 steps of
+  beats 3-4, hole and interpolated counts equal, for both runs; the 8 written `cellTypes` in the window have porous 0.
+- **Periodicity met on beats 3-4.** Summed force by beat 5.660 (partial), 7.491, 7.411, 7.425, 7.408, 7.364 N: beat 4
+  against beat 3 +0.2 %. Beats 5-6 (7.386 N, not censused) are not the reading.
+- **Pair, beats 3-4:** fore 3.762 N / 40.81 W, hind 3.655 N / 41.18 W, sum **7.417 N** and 81.99 W.
+- **Interference** (pair / control, per wing): fore 0.806, hind 0.783 in force; 0.807 and 0.814 in power. Each wing
+  loses about a fifth of its lift in the other's company; the strip solver has no such term.
+- **r_pair = 0.501** against 14.806 N (inflow off) and **0.533** against 13.912 N (inflow on); with the bias,
+  r / (1 - b) = 0.577 and 0.614. Power: 0.652 of 125.8 W, 0.715 of 114.6 W.
+- **Reading by the rules.** Both comparators fall under 0.59. The bias rule names a band only if r and r / (1 - b)
+  share one: against the inflow-off figure they do (0.501, 0.577: does not fly); against the inflow-on figure they
+  do not (0.533 under 0.59, 0.614 over it). So no band is named: **not decided by this solver between "does not
+  fly as designed" and "not established"; in neither reading does the hover stand.** This replaces the single-wing
+  r of 0.628 / 0.668.
+- Not in this run and said before it: the hull, the floats, the two right wings, the ground; Q1 is still failed with
+  its cause open; no refinement of the hover or pair mesh. Force jumps: see `post_pair.py` (control 0.804 N step to
+  step against 0.214 in `hover_L0`); only beat means are read.
