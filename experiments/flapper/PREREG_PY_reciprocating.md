@@ -476,3 +476,97 @@ predictions P1-P3, the rival, the bands and the outcome rules are unchanged.
   0.2-0.45, and the strip reads below the measurement on average from the start of the end-of-stroke rotation to t_c.
 - The bracket of each case is the union over every accepted variant (closures, windows, floor shifts) and both inflow
   settings are reported separately as frozen.
+
+## Result under amendment 3 (2026-12-03)
+
+**Run to the end.** 33 variants (3 cases x 11) were built and all passed acceptance and check 3. That gave 66 strip
+runs: 8 cycles each, the last 4 read, dt 0.5 ms, inflow on and off, in 928 s on 3 workers. Rows have stages
+`py_a3_variant`, `py_a3_run`, `py_a3_bracket`, `py_a3_verdict`, `py_a3_P2_final`, `py_a3_diag_smooth`; traces are
+in `results/PY_a3_traces.jsonl`. Code: `py_rig.py` (`curve3`, `check3_a3`, `run_g3`, `amend3`, `amend3_report`,
+`amend3_p2`). The four cycles agree to 2e-4 in CL, so the runs are periodic.
+
+**Variants per case (11):**
+- closures: PCHIP (base), clamped spline, PCHIP with the snapshot at +2 and at -2 deg;
+- slope windows: 0.004 T and 0.02 T;
+- alpha shifted by +2 and -2 deg;
+- stroke amplitude at +3 % and -3 % (the frozen floor);
+- reading B.
+
+The visible curve is a smoothing spline at 0.008 deg rms, sampled every 0.0006 T, with C1 Hermite joins.
+
+**Check 3** passed on every variant:
+
+| check | result |
+|---|---|
+| digitised samples | 0.049 deg at most (G-hi A), 0.08 deg at most over all variants |
+| rate integral against the angle change, in each window | 0 to 1e-5 deg |
+| pitch angle and rate at reversal | continuous; except the +-2 deg shift variants, which carry a 4 deg angle step by construction (amendment 3: the whole alpha(t), nodes included) |
+
+To hold 0.1 deg, the commanded curve follows the reading's blips where dashed lines cross the bold line
+(t/T 0.076, 0.18, 0.28, 0.34, 0.42). Those blips show as spikes in the strip traces. Smoothed through them (check 3
+then fails at 0.34-0.42 deg), the stroke means move by at most 0.002 in CL (`py_a3_diag_smooth`).
+
+### Stroke-mean CL and ratio (strip / stated measured), bracket = union of the 11 variants
+
+| case (measured) | inflow on: CL, ratio [bracket] | inflow off: CL, ratio [bracket] |
+|---|---|---|
+| G-hi (2.09) | 2.103, **1.006** [0.950, 1.064] | 2.302, **1.101** [1.040, 1.164] |
+| G-mid (1.71) | 1.845, **1.079** [1.019, 1.141] | 2.139, **1.251** [1.181, 1.322] |
+| G-eff (1.20) | 1.457, **1.214** [1.137, 1.287] | 1.765, **1.471** [1.390, 1.554] |
+
+What sets the bracket:
+- The amplitude +-3 % sets it in every case except G-eff inflow on, where the alpha +-2 deg shift sets it.
+- Without the amplitude and shift variants, closure, window and reading together move the ratio by at most 0.004.
+
+### Classification against the frozen text
+
+| | bands checked | verdict |
+|---|---|---|
+| **P1** (ratio in [1.25, 1.90], G-hi and G-mid, both inflow settings) | G-hi is below 1.25 under both settings (whole bracket at most 1.164); G-mid inflow on is below (at most 1.141); G-mid inflow off straddles 1.25 | **failed** |
+| **Rival** (ratio in [0.85, 1.15], G-hi and G-mid, both settings) | G-hi inflow on and G-mid inflow on are inside; G-hi inflow off straddles 1.15; G-mid inflow off is above (at least 1.181) | **failed** |
+| **P2** (amendment 3's metric, before t_c) | rotation start taken as alpha's minimum on [0.25 T, t_c] | **failed** in all 8 readings |
+| **P3** | K not reconstructable | **not decided** |
+| G-eff (no prediction) | the strip reads 1.21-1.47 times the measurement | reported |
+
+P2 in detail, rotation start at t/T 0.409 (G-hi) and 0.279 (G-mid):
+- The first clause holds. The share of the strip's excess over the measurement on [0, t_c) that falls in t/T
+  0.2-0.45 is 0.98 / 0.97 (G-hi, inflow on / off) and 0.52 / 0.67 (G-mid).
+- The second clause fails. From the rotation start to t_c the strip reads above the measurement:
+  - mean excess +0.29 / +0.50 (G-hi), +0.08 / +0.47 (G-mid);
+  - from the paper's 0.33: G-hi inflow on -0.05, everything else positive.
+- Both closures give the same verdict. A first pass of the report took the rotation start as the minimum on
+  [0.05, t_c], which put G-hi's start at 0.05, before its mid-stroke peak. Those rows (`py_a3_P2`) are superseded by
+  `py_a3_P2_final`.
+
+**Outcome rule that applies: "Otherwise: not decided by these data."**
+- "Over-prediction shown" needs P1 to hold, and P1 failed.
+- "No over-prediction" needs both G ratios inside [0.85, 1.15] under both settings; G-mid inflow off is outside and
+  G-hi inflow off straddles.
+
+Plainly: with inflow on, the strip solver matches the measured high-lift and intermediate wings to 1-8 % (brackets
+inside the rival band). With inflow off it over-predicts by 10 % and 25 %. Neither is the 1.25-1.90 over-prediction
+the PX hover gap (1.59) needs.
+
+### The figure
+
+`figures/PY_traces.png` was redrawn and opened. Top row: the commanded alpha (base PCHIP), the digitised samples and
+the other accepted variants. Bottom row: measured CL(t) against strip CL(t), inflow on and off, with the PCHIP line
+and the band to the spline (the band is thin). Checked against the rows: the legend means equal `cl_mean`.
+
+Visible in the traces:
+- G-hi and G-mid inflow on track the measured curve through mid-stroke.
+- Near t/T 0-0.05 the strip is below the measurement (G-hi measures 0.6-1.4 there; the strip reads about 0).
+- Around t_c and through the rotation the strip peaks at 2.6-3.4 while the measurement falls.
+- Added mass is not in the strip force (stated in the frozen text), so the traces near reversal are not comparable.
+
+### Measured, inferred, not checked
+
+- **Measured:** every ratio, bracket and P2 number above; check 3; the blip sensitivity.
+- **Inferred:** that the bracket covers the reconstruction error. It is set by the frozen +-3 % / +-2 deg floor; the
+  closures themselves move the ratio by at most 0.4 %.
+- **Not checked:**
+  - Re dependence (the strip law's tables hold at 6e4; G runs at 4.9e3);
+  - why the strip peaks inside the rotation: the rotational-circulation term with c_rot = pi(0.75 - 0.25) is the
+    likely source, but this was not isolated;
+  - G-hi's measured lift at stroke start, which the strip misses;
+  - K (not reconstructable).

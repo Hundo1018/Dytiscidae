@@ -858,6 +858,311 @@ def amend2_diag(fig_dir) -> int:
     return 0
 
 
+# ---------------------------------------------------------------- amendment 3
+# Exit node on the centreline's 55-deg crossing; alpha(0) and both end slopes
+# from least-squares lines over the first / last W of the unclipped curve
+# (W = 0.01 T; variants 0.004, 0.02); monotone to 0.04 deg; +-2 deg as whole-
+# curve shifts; the rig commands the interpolant's own derivative.
+
+A3_SMOOTH = 0.008  # deg rms target of the smoothing spline (check 3 passes at 0.1 deg)
+A3_NODE = 0.0006   # T, node spacing on the visible curve
+A3_SRC = {"A": ("img", 140, 40.0, 3), "B": ("hi", 200, 28.0, 1)}   # raster, gray lim, colour thr, clip px
+A3_PAGE = {"G-mid": "p-13", "G-hi": "p-16", "G-eff": "p-18"}
+
+
+def _unclipped_end(case, rd, scratch):
+    """t/T of the first column after t/T 0.40 whose bold line touches the top
+    frame (within the clip margin) on the raster of reading ``rd``."""
+    sub_dir, lim, thr, margin = A3_SRC[rd]
+    if rd == "A":
+        im = _load(Path(scratch) / "img" / f"{FIGIMG[case]}.png")
+    else:
+        im = _figure_block(_load(Path(scratch) / "hi" / f"{A3_PAGE[case]}.png"))
+    cal = _calibrate(im, lim)
+    col = _colour_on(im, cal, CASES[case][2])
+    x0, x1 = cal["xa"]; y0, y1 = cal["y"]
+    sub = im[int(y0) + 3:int(y1) - 2, int(x0) + 3:int(x1) - 2]
+    d = np.sqrt(((sub - np.array(col)) ** 2).sum(-1))
+    m = (d < thr) & (sub.max(-1) - sub.min(-1) > 15)
+    for j in range(m.shape[1]):
+        t = cal["tx"](j + int(x0) + 3, x0, x1)
+        rr = np.nonzero(m[:, j])[0]
+        if t > 0.40 and len(rr) >= 3 and rr.min() <= margin:
+            return float(t)
+    raise ValueError("no clipped column")
+
+
+def curve3(case, rd="A", kind="pchip", win=0.01, snap_dev=0.0, shift=0.0, scratch=None):
+    """The commanded alpha(t) on [0, 0.5] T as one C1 piecewise-cubic Hermite:
+    start line node (0, alpha0, s0); visible samples every ~0.005 T with the
+    slopes of a smoothing spline; exit node (t55, 55, s_c); closure nodes
+    (0.462, snapshot) and (0.5, 180 - alpha0, -s0) by PCHIP slope or a clamped
+    spline.  Returns (spline, info, samples used)."""
+    from scipy.interpolate import CubicHermiteSpline, CubicSpline, UnivariateSpline
+    a, c, tc = read_csv(case, rd)
+    t_end = _unclipped_end(case, rd, scratch)
+    vis = a[a[:, 0] < t_end].copy()
+    b = vis[:, 0] < win
+    s0, a0 = np.polyfit(vis[b, 0], vis[b, 1], 1)
+    e = vis[:, 0] > vis[-1, 0] - win
+    s_c, ic = np.polyfit(vis[e, 0], vis[e, 1], 1)
+    t55 = (55.0 - ic) / s_c
+    # smoothing spline at the reading's pixel noise (0.03 deg rms)
+    sm = UnivariateSpline(vis[:, 0], vis[:, 1], k=3, s=len(vis) * A3_SMOOTH ** 2)
+    dsm = sm.derivative()
+    # alpha(0) on the centreline (the smoothed digitised curve at t = 0); slopes from the least-squares lines
+    a0 = float(sm(0.0))
+    nodes = np.arange(A3_NODE, vis[-1, 0], A3_NODE)
+    nodes = np.concatenate([nodes[nodes < vis[-1, 0] - 0.5 * A3_NODE], [vis[-1, 0]]])
+    tx = np.concatenate([[0.0], nodes, [t55]])
+    ty = np.concatenate([[a0], sm(nodes), [55.0]])
+    td = np.concatenate([[s0], dsm(nodes), [s_c]])
+    xw = np.array([t55, 0.462, 0.5]); yw = np.array([55.0, SNAP_J[case] + snap_dev, 180.0 - a0])
+    if kind == "pchip":
+        dw = np.array([s_c, _pchip_mid(xw, yw), -s0])
+    else:
+        dw = CubicSpline(xw, yw, bc_type=((1, s_c), (1, -s0))).derivative()(xw)
+    X = np.concatenate([tx, xw[1:]]); Y = np.concatenate([ty, yw[1:]]); D = np.concatenate([td, dw[1:]])
+    f = CubicHermiteSpline(X, Y + shift, D)
+    tt = np.linspace(t55, 0.5, 20001); v = f(tt)
+    drawdown = float(np.max(np.maximum.accumulate(v) - v))
+    info = dict(win=win, t_unclipped_end=round(t_end, 4), t_c=round(float(t55), 4), exit_slope=round(float(s_c), 1),
+                alpha0=round(float(a0), 2), start_slope=round(float(s0), 1), end=round(float(180 - a0), 2),
+                drawdown_deg=round(drawdown, 4), monotone=bool(drawdown <= 0.04),
+                snap_err=round(float(f(0.462) - shift - (SNAP_J[case] + snap_dev)), 3))
+    return f, info, vis
+
+
+def check3_a3(case, **kw):
+    f, info, vis = curve3(case, **kw)
+    sh = kw.get("shift", 0.0)
+    df = f.derivative()
+    err = float(np.abs(f(vis[:, 0]) - (vis[:, 1] + sh)).max())
+    t55 = info["t_c"]
+    out = dict(max_err_samples_deg=round(err, 4))
+    for lo, hi in ((0.0, t55), (t55, 0.5)):
+        g = np.linspace(lo, hi, 200001)
+        out[f"rate_integral_err_{lo:.3f}_{hi:.3f}"] = round(float(np.trapezoid(df(g), g) - (f(hi) - f(lo))), 5)
+    out["reversal_angle_jump"] = round(float((180.0 - f(0.5)) - f(0.0)), 5)
+    out["reversal_rate_jump"] = round(float(-df(0.5) - df(0.0)), 4)
+    # amendment 3's check 3: samples to 0.1 deg, rate integral to 0.05 deg; the reversal jumps are reported
+    # (the +-2 deg shift variants carry a 4 deg angle step at reversal by construction)
+    out["passed"] = bool(err <= 0.1 and all(abs(v) <= 0.05 for k, v in out.items() if k.startswith("rate_integral")))
+    return out
+
+
+def run_g3(case, *, rd="A", kind="pchip", win=0.01, snap_dev=0.0, shift=0.0, amp=1.0, inflow=True,
+           cycles=8, keep=4, dt=0.0005, trace=False, scratch=None):
+    f, info, vis = curve3(case, rd, kind, win, snap_dev, shift, scratch)
+    g = np.linspace(0.0, 0.5, 40001)
+    al = f(g); dal = f.derivative()(g)
+    m, d, bid, sol, r, dr, fl = _rig(R0_A2, G["R"], G["c"])
+    sol.inflow = inflow
+    m.opt.timestep = dt
+    fr = G["f"]; Phi = G["stroke_pp"] * amp
+    R2 = math.sqrt(((R0_A2 + G["R"]) ** 3 - R0_A2 ** 3) / (3 * G["R"]))
+    U = 2 * G["stroke_pp"] * fr * R2
+    q = 0.5 * fl.rho * G["R"] * G["c"] * U ** 2
+    nstep = int(round(cycles / fr / dt)); k0 = int(round((cycles - keep) / fr / dt))
+    L = np.zeros(nstep - k0); ph = np.zeros(nstep - k0)
+    for k in range(nstep):
+        t = k * dt
+        tau = (t * fr) % 1.0
+        half2 = tau >= 0.5
+        tl = tau - 0.5 if half2 else tau
+        A = math.radians(float(np.interp(tl, g, al)))
+        dA = math.radians(float(np.interp(tl, g, dal))) * fr
+        gam, dgam = (math.pi / 2 - A, -dA) if half2 else (A - math.pi / 2, dA)
+        phi = -(Phi / 2) * math.cos(2 * math.pi * fr * t)
+        dphi = (Phi / 2) * 2 * math.pi * fr * math.sin(2 * math.pi * fr * t)
+        fw = _step(m, d, sol, bid, k, dt, phi, dphi, gam, dgam)
+        if k >= k0:
+            L[k - k0] = fw[2]; ph[k - k0] = tl
+    cl = L / q
+    out = dict(case=case, reading=rd, closure=kind, win=win, snap_dev=snap_dev, shift=shift, amp=amp, inflow=inflow,
+               cl_mean=float(cl.mean()), cl_mean_by_cycle=[round(float(x), 4) for x in cl.reshape(keep, -1).mean(1)],
+               ratio=float(cl.mean()) / CASES[case][3], t_c=info["t_c"])
+    if trace:
+        bins = np.linspace(0, 0.5, 201)
+        idx = np.clip(np.digitize(ph, bins) - 1, 0, 199)
+        out["trace_t"] = [float(x) for x in 0.5 * (bins[1:] + bins[:-1])]
+        out["trace_cl"] = [float(np.mean(cl[idx == i])) for i in range(200)]
+    return out
+
+
+def _job3(kw):
+    import time
+    t0 = time.time()
+    o = run_g3(**kw)
+    o["seconds"] = round(time.time() - t0, 1)
+    return o
+
+
+A3_VARIANTS = [dict(kind="pchip"), dict(kind="spline"), dict(kind="pchip", snap_dev=2.0),
+               dict(kind="pchip", snap_dev=-2.0), dict(kind="pchip", win=0.004), dict(kind="pchip", win=0.02),
+               dict(kind="pchip", shift=2.0), dict(kind="pchip", shift=-2.0), dict(kind="pchip", amp=1.03),
+               dict(kind="pchip", amp=0.97), dict(kind="pchip", rd="B")]
+
+
+def amend3(scratch, only_checks=False) -> int:
+    import time
+    from multiprocessing import Pool
+    t0 = time.time()
+    jobs = []
+    for case in ("G-hi", "G-mid", "G-eff"):
+        for v in A3_VARIANTS:
+            kw = {k: v[k] for k in v if k != "amp"}
+            f, info, vis = curve3(case, scratch=scratch, **kw)
+            c3 = check3_a3(case, scratch=scratch, **kw)
+            ok = info["monotone"] and abs(info["snap_err"]) <= 2.0 + 1e-9 and c3["passed"]
+            put(dict(stage="py_a3_variant", case=case, variant=v, accepted=ok, check3=c3, **info))
+            if ok:
+                for inflow in (True, False):
+                    jobs.append(dict(case=case, inflow=inflow, scratch=scratch, trace=(v in A3_VARIANTS[:2]), **v))
+    print("variants and check 3:", round(time.time() - t0, 1), "s;", len(jobs), "runs", flush=True)
+    if only_checks:
+        return 0
+    with Pool(3) as pool:
+        for o in pool.imap_unordered(_job3, jobs):
+            row = {k: v for k, v in o.items() if not k.startswith("trace")}
+            put(dict(stage="py_a3_run", **row))
+            if "trace_cl" in o:
+                with (HERE / "results" / "PY_a3_traces.jsonl").open("a") as fh:
+                    fh.write(json.dumps({k: v for k, v in o.items() if k != "scratch"}) + "\n")
+    print("wall", round(time.time() - t0, 1), "s")
+    return 0
+
+
+def amend3_report(scratch) -> int:
+    """Brackets, P1/P2/rival and the figure from the py_a3_run rows."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    rows = [json.loads(l) for l in ROWS.open() if '"py_a3_run"' in l]
+    tr = [json.loads(l) for l in (HERE / "results" / "PY_a3_traces.jsonl").open()]
+    summ = {}
+    for case in ("G-hi", "G-mid", "G-eff"):
+        for inflow in (True, False):
+            rs = [r for r in rows if r["case"] == case and r["inflow"] == inflow]
+            base = [r for r in rs if r["closure"] == "pchip" and r["win"] == 0.01 and r["snap_dev"] == 0
+                    and r["shift"] == 0 and r["amp"] == 1.0 and r["reading"] == "A"][0]
+            lo, hi = min(r["ratio"] for r in rs), max(r["ratio"] for r in rs)
+            summ[(case, inflow)] = (base, lo, hi, len(rs))
+            put(dict(stage="py_a3_bracket", case=case, inflow=inflow, n_runs=len(rs), cl_base=round(base["cl_mean"], 4),
+                     ratio_base=round(base["ratio"], 4), ratio_lo=round(lo, 4), ratio_hi=round(hi, 4),
+                     cl_lo=round(lo * CASES[case][3], 4), cl_hi=round(hi * CASES[case][3], 4),
+                     cycle_spread=[round(min(base["cl_mean_by_cycle"]), 4), round(max(base["cl_mean_by_cycle"]), 4)],
+                     by_variant={json.dumps({k: r[k] for k in ("closure", "win", "snap_dev", "shift", "amp", "reading")}):
+                                 round(r["ratio"], 4) for r in rs}))
+
+    def klass(lo, hi, band):
+        if band[0] <= lo and hi <= band[1]:
+            return "in"
+        if hi < band[0] or lo > band[1]:
+            return "out"
+        return "straddles"
+    verdict = {}
+    for name, band in (("P1", (1.25, 1.90)), ("rival", (0.85, 1.15))):
+        cls = {(c, i): klass(summ[(c, i)][1], summ[(c, i)][2], band) for c in ("G-hi", "G-mid") for i in (True, False)}
+        if all(v == "in" for v in cls.values()):
+            v = "held"
+        elif any(v == "out" for v in cls.values()) and not any(v == "straddles" for v in cls.values()):
+            v = "failed"
+        elif any(v == "out" for v in cls.values()):
+            v = "failed for the cases outside; not decided for those straddling"
+        else:
+            v = "not decided"
+        verdict[name] = v
+        put(dict(stage="py_a3_verdict", prediction=name, band=band,
+                 per_case={f"{c} inflow {'on' if i else 'off'}": cls[(c, i)] for (c, i) in cls}, verdict=v))
+    # P2, before t_c only, on the base closure's traces
+    for case in ("G-hi", "G-mid"):
+        f, info, vis = curve3(case, scratch=scratch)
+        tc = info["t_c"]
+        gg = np.linspace(0.05, tc, 4000)
+        t_rot = float(gg[np.argmin(f(gg))])          # alpha's last minimum before t_c: the rotation starts there
+        a_, c_, _ = read_csv(case, "A")
+        for inflow in (True, False):
+            t = [x for x in tr if x["case"] == case and x["inflow"] == inflow and x["closure"] == "pchip"][0]
+            tt = np.array(t["trace_t"]); cs = np.array(t["trace_cl"])
+            g = np.linspace(0, tc, 4001)
+            ex = np.interp(g, tt, cs) - np.interp(g, c_[:, 0], c_[:, 1])
+            pos = np.clip(ex, 0, None)
+            share = float(np.trapezoid(pos * ((g >= 0.2) & (g <= 0.45)), g) / max(np.trapezoid(pos, g), 1e-12))
+            res = {}
+            for tag, tr0 in (("alpha_min", t_rot), ("stated_0.33", 0.33)):
+                w = g >= tr0
+                res[tag] = dict(t_rot=round(tr0, 3), mean_excess=round(float(ex[w].mean()), 4))
+            held = share > 0.5 and res["alpha_min"]["mean_excess"] < 0
+            put(dict(stage="py_a3_P2", case=case, inflow=inflow, t_c=tc, excess_share_0p2_0p45=round(share, 3),
+                     rotation_to_t_c=res, holds=bool(held)))
+    # figure
+    fig, ax = plt.subplots(2, 3, figsize=(14, 7.5))
+    for j, case in enumerate(("G-hi", "G-mid", "G-eff")):
+        A = ax[0, j]
+        gg = np.linspace(0, 0.5, 2001)
+        for v in A3_VARIANTS:
+            kw = {k: v[k] for k in v if k != "amp"}
+            f, info, vis = curve3(case, scratch=scratch, **kw)
+            if kw == {"kind": "pchip"}:
+                fb, ib = f, info
+            else:
+                A.plot(gg, f(gg), color="0.75", lw=0.7)
+        A.plot([], [], color="0.75", lw=0.7, label="other accepted variants")
+        A.plot(gg, fb(gg), color="C0", lw=1.6, label="commanded alpha (base PCHIP)")
+        a_, c_, _ = read_csv(case, "A")
+        A.plot(a_[:, 0], a_[:, 1], ".", ms=1, color="k", label="digitised (A)")
+        A.axvline(ib["t_c"], color="C3", ls=":", lw=1)
+        A.set_ylim(15, 150); A.set_title(f"{case} ({CASES[case][0]}): alpha", fontsize=10)
+        B = ax[1, j]
+        B.plot(c_[:, 0], c_[:, 1], "k", lw=1.6, label=f"measured CL (mean {CASES[case][3]})")
+        for inflow, col in ((True, "C1"), (False, "C2")):
+            tp = [x for x in tr if x["case"] == case and x["inflow"] == inflow and x["closure"] == "pchip"][0]
+            ts = [x for x in tr if x["case"] == case and x["inflow"] == inflow and x["closure"] == "spline"][0]
+            B.plot(tp["trace_t"], tp["trace_cl"], color=col, lw=1.3,
+                   label=f"strip, inflow {'on' if inflow else 'off'} (mean {tp['cl_mean']:.2f})")
+            B.fill_between(ts["trace_t"], tp["trace_cl"], ts["trace_cl"], color=col, alpha=0.3, lw=0)
+        B.axvline(ib["t_c"], color="C3", ls=":", lw=1)
+        B.axvspan(0.2, 0.45, color="0.93", zorder=0)
+        B.set_xlabel("t/T (half-stroke)"); B.legend(fontsize=7, loc="upper left")
+        B.set_title("CL: strip (PCHIP line, spline band) vs measured", fontsize=9)
+    ax[0, 0].set_ylabel("alpha (deg)"); ax[1, 0].set_ylabel("CL"); ax[0, 0].legend(fontsize=7, loc="upper left")
+    fig.suptitle("PY under amendment 3: dotted red = t_c (exit node); grey band in CL = P2 window t/T 0.2-0.45; "
+                 "added mass is not in the strip force (reversal traces)", fontsize=9)
+    fig.tight_layout()
+    out = HERE / "figures" / "PY_traces.png"
+    fig.savefig(out, dpi=110)
+    print(out)
+    return 0
+
+
+def amend3_p2(scratch) -> int:
+    """P2 as amendment 3 states it, with the rotation start taken as alpha's
+    minimum on [0.25 T, t_c] (the first report's rule, the minimum on
+    [0.05, t_c], put G-hi's start at 0.05, before its mid-stroke peak)."""
+    tr = [json.loads(l) for l in (HERE / "results" / "PY_a3_traces.jsonl").open()]
+    for case in ("G-hi", "G-mid"):
+        f, info, vis = curve3(case, scratch=scratch)
+        tc = info["t_c"]
+        gg = np.linspace(0.25, tc, 4000)
+        t_rot = float(gg[np.argmin(f(gg))])
+        a_, c_, _ = read_csv(case, "A")
+        for inflow in (True, False):
+            for kind in ("pchip", "spline"):
+                t = [x for x in tr if x["case"] == case and x["inflow"] == inflow and x["closure"] == kind][0]
+                tt = np.array(t["trace_t"]); cs = np.array(t["trace_cl"])
+                g = np.linspace(0, tc, 4001)
+                ex = np.interp(g, tt, cs) - np.interp(g, c_[:, 0], c_[:, 1])
+                pos = np.clip(ex, 0, None)
+                share = float(np.trapezoid(pos * ((g >= 0.2) & (g <= 0.45)), g) / max(np.trapezoid(pos, g), 1e-12))
+                me = float(ex[g >= t_rot].mean())
+                me33 = float(ex[g >= 0.33].mean())
+                put(dict(stage="py_a3_P2_final", case=case, inflow=inflow, closure=kind, t_c=tc, t_rot=round(t_rot, 3),
+                         excess_share_0p2_0p45=round(share, 3), mean_excess_rot_to_t_c=round(me, 4),
+                         mean_excess_0p33_to_t_c=round(me33, 4), holds=bool(share > 0.5 and me < 0)))
+    return 0
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1]
     sys.exit({"digitise": lambda: digitise(sys.argv[2:]), "checks": checks, "gap": gap,
@@ -865,4 +1170,7 @@ if __name__ == "__main__":
               "amend_g": lambda: amend_g(sys.argv[2]), "figure_amend": lambda: figure_amend(sys.argv[2]),
               "amend_k": lambda: amend_k(sys.argv[2]),
               "amend2": amend2,
-              "amend2_diag": lambda: amend2_diag(sys.argv[2])}[cmd]())
+              "amend2_diag": lambda: amend2_diag(sys.argv[2]),
+              "amend3": lambda: amend3(sys.argv[2], only_checks=len(sys.argv) > 3),
+              "amend3_report": lambda: amend3_report(sys.argv[2]),
+              "amend3_p2": lambda: amend3_p2(sys.argv[2])}[cmd]())
