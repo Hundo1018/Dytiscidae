@@ -438,7 +438,212 @@ def figure() -> int:
     return 0
 
 
+# ---------------------------------------------------------------- amendment
+# PREREG_PY "Amendment (2026-12-03)": R0 = 0.033 m; closures C-lin / C-c1 over
+# [t_c, 0.5]; check 1 passed as a code-path check.  New rows carry stage tags
+# starting "py_amend_"; earlier rows and csvs are left as committed.
+
+PANELS = {"e": (135, 690, 420, 945), "f": (435, 690, 720, 945), "g": (735, 690, 1020, 945),
+          "h": (135, 965, 420, 1220), "i": (435, 965, 720, 1220), "j": (735, 965, 1020, 1220)}
+FIGIMG = {"G-mid": "fig4", "G-hi": "fig6", "G-eff": "fig8"}
+
+
+def _bar(sub):
+    """The plate in a PIV snapshot: the thick black bar (arrows are thin and
+    vanish under erosion).  Returns its two end points (x right, y down)."""
+    from scipy import ndimage as nd
+    dark = sub.max(-1) < 60
+    core = nd.binary_erosion(dark, iterations=6)
+    lab, n = nd.label(core)
+    sz = nd.sum(core, lab, range(1, n + 1))
+    big = nd.binary_dilation(lab == (1 + int(np.argmax(sz))), iterations=6) & dark
+    yy, xx = np.nonzero(big)
+    P = np.stack([xx, yy], 1).astype(float)
+    c = P.mean(0)
+    w, v = np.linalg.eigh(np.cov((P - c).T))
+    u = v[:, 1]
+    s = (P - c) @ u
+    return c + s.min() * u, c + s.max() * u
+
+
+def _alpha_from(le, te):
+    """Incidence of a plate moving towards -x (right to left in the panels),
+    leading edge ``le``: the angle between TE->LE and the motion, 0-180 deg."""
+    vx, vy = le[0] - te[0], -(le[1] - te[1])
+    return math.degrees(math.atan2(vy, -vx))
+
+
+def snapshots(fig_dir) -> dict:
+    """Plate incidence in PIV panels e-j of Figs. 4, 6, 8.  The pitch axis
+    (origin) is located from panels e-h, where the leading edge is the
+    upper-left end; in i and j the leading edge is the end nearer that axis."""
+    out = {}
+    for case, (fig, page, colour, cl) in CASES.items():
+        im = _load(Path(fig_dir) / f"{FIGIMG[case]}.png")
+        ends, orig = {}, []
+        for k, (x0, y0, x1, y1) in PANELS.items():
+            a, b = _bar(im[y0 * 3:y1 * 3, x0 * 3:x1 * 3])
+            ends[k] = (a, b)
+            if k in "efgh":
+                le, te = (a, b) if a[0] < b[0] else (b, a)
+                orig.append(le + 0.25 * (te - le))
+        o = np.mean(orig, 0)
+        snaps = SNAP[case]
+        rows = []
+        for (k, (a, b)), t in zip(ends.items(), snaps):
+            if k in "efgh":
+                le, te = (a, b) if a[0] < b[0] else (b, a)
+            else:
+                le, te = (a, b) if np.linalg.norm(a - o) < np.linalg.norm(b - o) else (b, a)
+            chord = float(np.linalg.norm(te - le))
+            rows.append(dict(panel=k, t=t, alpha=round(_alpha_from(le, te), 1),
+                             le_to_axis_over_chord=round(float(np.linalg.norm(le - o)) / chord, 3),
+                             te_to_axis_over_chord=round(float(np.linalg.norm(te - o)) / chord, 3),
+                             chord_px=round(chord, 1)))
+        for rd in "AB":
+            a_, c_, clip = read_csv(case, rd)
+            for r in rows:
+                if r["t"] < clip:
+                    r[f"resid_{rd}"] = round(r["alpha"] - float(np.interp(r["t"], a_[:, 0], a_[:, 1])), 2)
+        out[case] = rows
+    return out
+
+
+def closures(case, rd="A"):
+    """C-lin and C-c1 over [t_c, 0.5] as amended (alpha 55 -> 90 deg)."""
+    a, c, tc = read_csv(case, rd)
+    sel = a[:, 0] > tc - 0.006
+    s_c = float(np.polyfit(a[sel, 0], a[sel, 1], 1)[0])       # entry slope, deg per t/T
+    s_lin = 35.0 / (0.5 - tc)
+    def lin(t):
+        return 55.0 + s_lin * (t - tc)
+    def c1(t):
+        h = 0.5 - tc; x = (t - tc) / h
+        h00, h10, h01, h11 = 2*x**3 - 3*x**2 + 1, x**3 - 2*x**2 + x, -2*x**3 + 3*x**2, x**3 - x**2
+        return h00 * 55.0 + h10 * h * s_c + h01 * 90.0 + h11 * h * s_lin
+    return tc, s_c, s_lin, lin, c1
+
+
+def amend_g(fig_dir) -> int:
+    # check 4 as amended: Re within 2 %, k = c / (2 R2) (U = 2 Phi_pp f R2) inside 0.185-0.195
+    row = normalisation(0.033)
+    k = math.pi * G["c"] / (2 * math.pi * row["R2"])
+    put(dict(stage="py_amend_check4", R0=0.033, R2=row["R2"], re=row["re_rig_nu_paper"], re_err=row["re_err"],
+             k=k, k_band=[0.185, 0.195], passed=bool(abs(row["re_err"]) <= 0.02 and 0.185 <= k <= 0.195)))
+    snaps = snapshots(fig_dir)
+    for case, rows in snaps.items():
+        tc, s_c, s_lin, lin, c1 = closures(case)
+        a, _, _ = read_csv(case, "A")
+        a0 = float(a[0, 1])
+        for r in rows:
+            if r["t"] >= tc:
+                r["C_lin"] = round(lin(r["t"]), 1); r["C_c1"] = round(c1(r["t"]), 1)
+        put(dict(stage="py_amend_snapshot", case=case, figure=CASES[case][0], t_c=round(tc, 4),
+                 entry_slope_deg_per_tT=round(s_c, 1), clin_slope=round(s_lin, 1), panels=rows))
+        put(dict(stage="py_amend_continuity", case=case, alpha0=round(a0, 1),
+                 closure_alpha_at_0p5=90.0, continuous_alpha_at_0p5=round(180.0 - a0, 1),
+                 pitch_step_at_reversal_deg=round(abs(90.0 - a0), 1),
+                 note="closures end at alpha 90 deg at t/T 0.5; the mirrored half-stroke starts at the digitised alpha(0); "
+                      "a continuous pitch needs alpha(0.5-) = 180 - alpha(0)"))
+    return 0
+
+
+def figure_amend(fig_dir) -> int:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    snaps = snapshots(fig_dir)
+    fig, ax = plt.subplots(2, 3, figsize=(13, 7))
+    for j, case in enumerate(("G-hi", "G-mid", "G-eff")):
+        tc, s_c, s_lin, lin, c1 = closures(case)
+        a, c, _ = read_csv(case, "A")
+        b, _, _ = read_csv(case, "B")
+        tt = np.linspace(tc, 0.5, 100)
+        A = ax[0, j]
+        A.plot(a[:, 0], a[:, 1], color="C0", label="digitised alpha (A)")
+        A.plot(b[:, 0], b[:, 1], "--", color="C0", lw=0.8, label="digitised alpha (B)")
+        A.plot(tt, lin(tt), color="C1", label="C-lin (amendment)")
+        A.plot(tt, c1(tt), color="C2", label="C-c1 (amendment)")
+        A.plot([0.5], [180 - a[0, 1]], "kx", ms=9, label="180 - alpha(0): continuous pitch")
+        A.plot([0.5], [a[0, 1]], "k+", ms=9, label="alpha(0) of the next half-stroke")
+        for r in snaps[case]:
+            A.plot(r["t"], r["alpha"], "o", mfc="none", color="C3", ms=7)
+        A.plot([], [], "o", mfc="none", color="C3", label="PIV panels e-j (plate angle)")
+        A.axvspan(tc, 0.5, color="0.9", zorder=0)
+        A.set_title(f"{case} ({CASES[case][0]})", fontsize=10); A.set_ylim(15, 150)
+        B = ax[1, j]
+        B.plot(c[:, 0], c[:, 1], "k", label="measured CL (A)")
+        B.axvspan(tc, 0.5, color="0.9", zorder=0)
+        B.text(0.01, 0.92, "strip solver: not run\n(closures contradict panels i-j)", transform=B.transAxes,
+               fontsize=8, color="C3", va="top")
+        B.set_xlabel("t/T (half-stroke)")
+    ax[0, 0].set_ylabel("alpha (deg)"); ax[1, 0].set_ylabel("CL")
+    ax[0, 0].legend(fontsize=6.5, loc="upper left")
+    fig.suptitle("PY under the amendment: the closures against the paper's own PIV snapshots (grey: hidden window)",
+                 fontsize=10)
+    fig.tight_layout()
+    out = HERE / "figures" / "PY_traces.png"
+    fig.savefig(out, dpi=110)
+    print(out)
+    return 0
+
+
+def amend_k(img) -> int:
+    """K's planform from Kwon & Chang 2025 Supplementary Fig. S2 (the
+    hummingbird outline, a thin blue line).  Scale from the stated 75 mm
+    stroke-axis-to-root gap; checked on the stated span, area and r2.
+    A: column scan (LE above a midline, TE below), gaps interpolated.
+    B: the same outline mask closed by 20 px and filled (shares A's mask)."""
+    from scipy import ndimage as nd
+    im = _load(img)
+    r, g, b = im[..., 0], im[..., 1], im[..., 2]
+    line = (b - r > 30) & (b - g > 8) & (im.sum(-1) < 620)
+    line[:150] = False; line[560:] = False
+    line[412:, 1266:1285] = False                 # the "hummingbird" label arrow
+    for x0 in (1240, 1305):
+        line[:300, x0:x0 + 12] = False            # dimension dashes above the outline
+    line[:, :450] = False; line[:, 1366:] = False
+    ax_x, root_x, tip_x = 113.5, 455.0, 1363.0    # stroke axis, root, hummingbird tip (dashed lines)
+    s = (root_x - ax_x) / 75.0                    # px per mm
+    R = (tip_x - ax_x) / s
+    xs = np.arange(458, 1362)
+    mid = np.interp(xs, [455, 1100, 1363], [330, 330, 380])
+    LE, TE = [], []
+    for x, m_ in zip(xs, mid):
+        ys = np.nonzero(line[170:560, x])[0] + 170
+        u, l = ys[ys < m_], ys[ys >= m_]
+        LE.append(u.min() if len(u) else np.nan); TE.append(l.max() if len(l) else np.nan)
+    LE, TE = np.array(LE, float), np.array(TE, float)
+    gaps = (int(np.isnan(LE).sum()), int(np.isnan(TE).sum()))
+    ok = ~np.isnan(LE); LE = np.interp(xs, xs[ok], LE[ok])
+    ok = ~np.isnan(TE); TE = np.interp(xs, xs[ok], TE[ok])
+    c = (TE - LE) / s; rr = (xs - ax_x) / s
+    S_A = float(np.sum(c / s)); r2_A = float(np.sqrt(np.sum(c * rr ** 2 / s) / S_A) / R)
+    cl = nd.binary_dilation(line, iterations=20); cl[150:520, 452:472] = True
+    inner = nd.binary_erosion(nd.binary_fill_holes(cl), iterations=20); inner[:, :455] = False
+    yy, xx = np.nonzero(inner)
+    S_B = len(xx) / s ** 2; r2_B = float(np.sqrt(np.mean(((xx - ax_x) / s) ** 2)) / R)
+    y_rod = 242.5                                  # centre of the drawn rod (rows 230-255, x 470-540)
+    frac = (y_rod - LE) / (TE - LE)
+    out = SRC / "kwon2025_planform_A.csv"
+    with out.open("w") as fh:
+        fh.write("# Kwon & Chang 2025 Supplementary Fig. S2 (kwon2025_supp.docx, word/media/image2.jpeg), hummingbird outline; reading A\n")
+        fh.write("# r_mm from the stroke axis, chord_mm, le_mm and te_mm (image rows, down positive, scale from the stated 75 mm gap)\n")
+        for a_, b_, c_, d_ in zip(rr, c, LE / s, TE / s):
+            fh.write(f"{a_:.2f},{b_:.3f},{c_:.3f},{d_:.3f}\n")
+    put(dict(stage="py_amend_K_planform", span_mm=round((tip_x - root_x) / s, 1), span_stated=200.0,
+             gap_mm=75.0, area_A_m2=round(S_A * 1e-6, 6), area_B_m2=round(S_B * 1e-6, 6), area_stated=0.009788,
+             r2_A=round(r2_A, 4), r2_B=round(r2_B, 4), r2_stated=0.61, outline_gap_columns=gaps,
+             rod_line_chord_fraction_at_r_over_R={f"{rr[i] / R:.2f}": round(float(frac[i]), 3)
+                                                 for i in range(0, len(xs), 150)},
+             csv=str(out.relative_to(HERE)),
+             note="B shares A's outline mask; the rod is drawn only to x 540 px (r/R 0.34)"))
+    return 0
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1]
     sys.exit({"digitise": lambda: digitise(sys.argv[2:]), "checks": checks, "gap": gap,
-              "reading_checks": reading_checks, "figure": figure}[cmd]())
+              "reading_checks": reading_checks, "figure": figure,
+              "amend_g": lambda: amend_g(sys.argv[2]), "figure_amend": lambda: figure_amend(sys.argv[2]),
+              "amend_k": lambda: amend_k(sys.argv[2])}[cmd]())

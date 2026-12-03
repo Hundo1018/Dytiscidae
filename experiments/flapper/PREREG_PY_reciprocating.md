@@ -260,3 +260,125 @@ The next half-stroke mirrors it. P2's end-of-stroke clause is read only before t
 off (1.6736 / 1.5050 both) and to 0.04 % with the root mass placed as w5 places it (1.5290 / 1.2955). The production
 rig keeps a still root body (a fuselage in hover); w5's moving root feeds the wing's own speed to the inflow model,
 which is a property of that rig, not of a hovering machine. The inflow on/off bracket stays as frozen.
+
+## Result under the amendment (2026-12-03): stopped again at closure (b), no case run
+
+**No strip-solver number exists on G or K.** Amendment (b) cannot be commanded as written. New rows carry `py_amend_*`
+stage tags (`results/PY_rows.jsonl`, rows 26-33); the earlier rows and csvs are unchanged. Code: `py_rig.py`
+(`amend_g`, `figure_amend`, `amend_k`). Wall time: under 1 min, no solver run.
+
+### Why (b) cannot be run
+
+1. **The closures break pitch continuity at reversal.** C-lin and C-c1 end at alpha = 90 deg at t/T = 0.5. The
+   mirrored half-stroke then starts at the digitised alpha(0), 37.2 / 50.0 / 52.1 deg (G-hi / G-mid / G-eff). That
+   is a pitch step of 52.8 / 40.0 / 37.9 deg in one timestep, and the rig would have to invent how to cross it.
+   - A continuous pitch needs alpha(0.5-) = 180 - alpha(0): 142.8 / 130.0 / 127.9 deg.
+   - The paper says the same: "advanced rotation", alpha 51 deg "at the start of the stroke", and Fig. 2 puts the
+     pitch at t/T 0.5 at minus its value at 0.
+   - The amendment's premise that the wing is vertical at reversal does not hold in the paper.
+2. **The paper's own snapshots contradict the closures inside the hidden window.** The plate angle was read from
+   PIV panels e-j of Figs. 4, 6, 8 (published figure data; the thick bar is isolated by erosion and fitted by its
+   principal axis).
+   - The method checks out. In panels e-i it agrees with the digitised curves to -0.16 to +0.77 deg, readings A and
+     B, inside the +-2 deg floor.
+   - The leading edge is unambiguous. The end taken as the leading edge sits 0.24-0.28 c from the pitch axis
+     (located from panels e-h), and the other end 0.72-0.76 c.
+   - At t/T 0.462 (panel j) the plate stands at 105.7 / 91.9 / 90.3 deg. C-lin gives 72.1 / 71.8 / 70.4 there, and
+     C-c1 73.1 / 72.2 / 75.1. Both are 15-34 deg off.
+
+`figures/PY_traces.png` was redrawn. It shows the digitised alpha and CL, both closures, the PIV snapshot angles, and
+the endpoints 180 - alpha(0) and alpha(0); it has no strip traces. It was opened and checked against these rows.
+
+### Checks
+
+| check | result |
+|---|---|
+| 4, as amended (R0 = 0.033 m) | **passed** narrowly: Re 4,904.9 (+0.2 %), k = c/(2 R2) = 0.185105, inside 0.185-0.195 by 0.0001 |
+| 3, on the closed curves | not run: the closed curves are discontinuous at reversal, and they miss the panel-j angles |
+| 1 | passed under (c) |
+| 2 | still wing 0 N (earlier row) |
+
+### Constraints a re-amendment can use (none chosen or run here)
+
+| case | t_c | slope at t_c (C-lin's) | alpha at t/T 0.424 | alpha at t/T 0.462 | alpha(0.5-) |
+|---|---|---|---|---|---|
+| G-hi | 0.4255 | 570 deg per T (470) | 53.3 | 105.7 | 142.8 |
+| G-mid | 0.427 | 525 (480) | 51.4 | 91.9 | 130.0 |
+| G-eff | 0.432 | 1,018 (515) | 43.3 | 90.3 | 127.9 |
+
+At t/T 0.424 the panels agree with the digitised curve; at 0.462 they are data inside the window. Slopes are from
+reading A.
+
+### K (reconstruction only, no solver run, capped)
+
+**Planform: readable.** Reading A (column scan of the thin blue outline in Fig. S2, scaled from the stated 75 mm
+gap) and reading B (the same mask closed and filled, so not an independent reading):
+
+| | reading A | reading B | stated | difference |
+|---|---|---|---|---|
+| span | 199.4 mm | | 200 mm | |
+| area | 0.009675 m^2 | 0.009677 m^2 | 0.009788 m^2 | -1.1 % |
+| r2 | 0.602 | 0.600 | 0.61 | -1.3 / -1.6 % |
+
+Csv: `sections/reciprocating/kwon2025_planform_A.csv`.
+
+**Pitch axis: not established.**
+- Fig. S2 draws a rod only up to r/R 0.34. Extended straight, its line sits at 0.16-0.20 c over the inner half,
+  0.09 c at r/R 0.76, and in front of the leading edge beyond about r/R 0.85.
+- The text states no rotation axis.
+
+**Kinematics: not digitised (capped).**
+- Fig. S1c is one 1,332 px jpeg, so there is no second raster.
+- The zero and sign of the "rotational angle" are defined in article Fig. 2a, which was not downloaded.
+- By eye the stroke runs about +60 to -82 deg (142 deg peak to peak). With r2 R c_bar and nu 1.0e-6 that reprints
+  Re of about 10,160 (stated about 10,150); inferred.
+
+K therefore stays **not reconstructable** under the frozen K clause until the pitch axis and the alpha convention
+are given.
+
+### Predictions and outcome
+
+| | verdict | why |
+|---|---|---|
+| P1 | not decided | no case was run |
+| P2 | not decided | as P1 |
+| P3 | not decided | as P1 |
+| Rival | not decided | as P1 |
+
+**Outcome rule that applies: "Otherwise: not decided by these data."**
+
+### Measured, inferred, not checked
+
+- **Measured:**
+  - amended check 4;
+  - the snapshot angles and their residuals against the digitised curves;
+  - the continuity steps;
+  - K's span, area and r2;
+  - the rod line's chord fraction.
+- **Inferred:**
+  - that the rotation passes 90 deg before t/T 0.5 and ends at 180 - alpha(0), from the paper's text, Fig. 2 and
+    panel j;
+  - K's Re reprint, from a stroke amplitude read by eye.
+- **Not checked:**
+  - K's pitch axis and alpha convention (article Fig. 2a not downloaded);
+  - K's kinematics as two readings;
+  - whether the authors' data give the full beta(t).
+
+## Amendment 2 (2026-12-03), after the stop above and before any strip-solver number on G or K
+
+Amendment (b) was wrong: the incidence is measured from the stroke direction, so a continuous pitch needs
+alpha(0.5) = 180 deg - alpha(0), not 90 deg; and the paper's own snapshot panels put the plate at 105.7 / 91.9 / 90.3
+deg (G-hi / G-mid / G-eff) at t/T 0.462. (b) is replaced; (a) and (c) stand. No prediction, band or outcome rule changes.
+
+(b') **The hidden window is closed through the measured points**, with nothing else assumed: the digitised exit at
+(t_c, 55 deg) with its digitised slope (570 / 525 / 1,018 deg per T), the snapshot angle at t/T 0.462, and
+(0.5, 180 deg - alpha(0)) with the slope the mirrored next half-stroke starts with (the digitised slope at t/T 0,
+mirrored). Two interpolants as the bracket: a monotone piecewise-cubic Hermite (PCHIP) through the three points with
+those end slopes, and a clamped cubic spline through the same points and slopes. The snapshot angle carries +-2 deg,
+run as two more variants of the PCHIP closure (four closures per case). A closure that is not monotone in the window,
+or that differs from a snapshot angle by more than 2 deg at the snapshot times it passes through, is not used. Check 3
+applies to the closed curves.
+
+**K: reported not reconstructable in this stage.** Its pitch axis is not stated and the drawn rod does not fix it,
+and the rotation angle's zero and sign are defined in a figure not downloaded. K is not run; P3 is not decided. The
+authors' kinematic data or a stated pitch axis would be needed.
