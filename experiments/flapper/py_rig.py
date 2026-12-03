@@ -1,0 +1,444 @@
+"""PY: the strip solver on measured reciprocating wings (PREREG_PY_reciprocating.md).
+
+Three parts, run in this order:
+
+* ``digitise``: reads the bold curve of Gehrke & Mulleners 2021 Figs. 4, 6, 8
+  (alpha(t), panel a; CL(t), panel b) twice, by two methods on two rasters:
+  A, the figure's own 600-dpi embedded image, a colour-distance mask and the
+  column mean of the mask; B, the 300-dpi page render, its own axis
+  calibration, a tighter mask and the column median.  Both calibrations are
+  found from the panel frames and tick marks and checked against the figure's
+  snapshot times (dashed lines at t/T 0.076, 0.177/0.156, 0.277/0.223, 0.344,
+  0.424, 0.462).  Writes one csv per case and reading beside the source note.
+  Needs only numpy and PIL (run it with ``python -I``; the images are data).
+* ``checks``: rig checks 1, 2 and 4 of the pre-registration.
+* ``gap``: what the clipped alpha axis hides, from the digitised curves only.
+
+The case runs themselves (``run_case``) refuse to start when the commanded
+alpha(t) does not cover the whole half-stroke: the published alpha axes stop at
+55 deg, and the end-of-stroke rotation is above it in all three cases
+(Gehrke p. 12: "the axes limits ... cut off the fast rotation at the end of the
+stroke").  The pre-registration reads curves from the figures and does not say
+how to fill a part no figure shows, so none is filled here.
+
+Inputs of ``digitise`` (rendered from the untrusted PDF, never executed; S = a scratch dir):
+
+    pdfimages -png -f 9 -l 18 sections/reciprocating/raw/gehrke2021_arxiv.pdf $S/g
+    # g-004/005, g-008/009, g-012/013 = Figs. 4, 6, 8 (image, soft mask): composite each image
+    # on white through its mask (PIL Image.paste(im, mask=m)) -> $S/fig4.png, fig6.png, fig8.png
+    pdftoppm -r 300 -f 9 -l 18 -png sections/reciprocating/raw/gehrke2021_arxiv.pdf $S/p   # p-13, p-16, p-18
+
+    .venv/bin/python -I experiments/flapper/py_rig.py digitise <fig4.png> <fig6.png> <fig8.png> <p-13.png> <p-16.png> <p-18.png>
+    PYTHONPATH=. MUJOCO_GL=disable .venv/bin/python experiments/flapper/py_rig.py checks
+    PYTHONPATH=. .venv/bin/python experiments/flapper/py_rig.py gap
+"""
+from __future__ import annotations
+
+import csv
+import json
+import math
+import os
+import sys
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+SRC = HERE / "sections" / "reciprocating"
+ROWS = HERE / "results" / "PY_rows.jsonl"
+
+# --------------------------------------------------------------- the G cases
+# Gehrke & Mulleners 2021, Table 1 and figure captions.
+G = dict(f=0.25, c=0.034, R=0.107, stroke_pp=math.pi, nu_paper=1.00e-6, re=4895.0, k=0.19)
+G_R0_PREREG = 0.128           # PREREG_PY, derived from "tip-to-tip 0.47 m"
+CASES = {  # case: (figure, page, bold colour on the 600-dpi image, stated stroke-mean CL)
+    "G-mid": ("Fig. 4", 13, (107, 12, 52), 1.71),
+    "G-hi": ("Fig. 6", 16, (188, 188, 220), 2.09),
+    "G-eff": ("Fig. 8", 18, (228, 148, 68), 1.20),
+}
+SNAP = {"G-mid": (0.076, 0.177, 0.277, 0.344, 0.424, 0.462),
+        "G-hi": (0.076, 0.156, 0.223, 0.344, 0.424, 0.462),
+        "G-eff": (0.076, 0.177, 0.277, 0.344, 0.424, 0.462)}
+
+
+def put(row: dict) -> None:
+    ROWS.parent.mkdir(exist_ok=True)
+    with ROWS.open("a") as fh:
+        fh.write(json.dumps(row) + "\n")
+    print(json.dumps(row), flush=True)
+
+
+# ------------------------------------------------------------- digitisation
+def _load(path):
+    from PIL import Image
+    return np.asarray(Image.open(path).convert("RGB")).astype(int)
+
+
+def _gray_dark(im, lim):
+    return ((abs(im[..., 0] - im[..., 1]) < 15) & (abs(im[..., 1] - im[..., 2]) < 15)
+            & (im[..., 0] < lim))
+
+
+def _runs(idx):
+    """Centres of runs of consecutive integers."""
+    out, cur = [], []
+    for i in idx:
+        if cur and i != cur[-1] + 1:
+            out.append(0.5 * (cur[0] + cur[-1])); cur = []
+        cur.append(i)
+    if cur:
+        out.append(0.5 * (cur[0] + cur[-1]))
+    return out
+
+
+def _figure_block(im):
+    """The tallest block of non-white rows on a page render (the figure),
+    blocks being separated by 45 or more white rows."""
+    ink = (im.min(-1) < 235).sum(1) > 3
+    blocks, start, white = [], None, 0
+    for i, v in enumerate(ink):
+        if v:
+            if start is None:
+                start = i
+            white = 0
+        elif start is not None:
+            white += 1
+            if white >= 45:
+                blocks.append((start, i - white + 1)); start, white = None, 0
+    if start is not None:
+        blocks.append((start, len(ink)))
+    a, b = max(blocks, key=lambda ab: ab[1] - ab[0])
+    return im[a:b]
+
+
+def _calibrate(im, lim):
+    """Frames of panels a (alpha) and b (CL) in the top row of the figure, and
+    their tick marks.  Returns pixel->data maps and what they were fitted on."""
+    h = im.shape[0]
+    g = _gray_dark(im, lim)
+    top = g[: int(h * 0.55)]
+    W = im.shape[1]
+    cols = top.sum(0)
+    long_c = [i for i, c in enumerate(cols) if c > 0.8 * cols.max()]
+    # the four vertical frame lines of the top row: a-left, a-right, b-left, b-right
+    frames = _runs(long_c)
+    xa0, xa1, xb0, xb1 = frames[0], frames[1], frames[2], frames[3]
+    band = g[:, int(xa0) + 3:int(xa1) - 3]
+    rows = band.sum(1)
+    long_r = _runs([i for i, r in enumerate(rows) if r > 0.9 * (xa1 - xa0 - 6)])
+    ya0, ya1 = long_r[0], long_r[1]          # top and bottom of the first panel row
+    tw = max(5, int(0.011 * (xa1 - xa0)))
+    a_ticks = _runs([r for r in range(int(ya0) + 2, int(ya1) - 1)
+                     if g[r, int(xa0) + 3:int(xa0) + 3 + tw].sum() >= tw - 2])
+    b_ticks = _runs([r for r in range(int(ya0) + 2, int(ya1) - 1)
+                     if g[r, int(xb1) - 2 - tw:int(xb1) - 2].sum() >= tw - 2])
+    x_ticks = _runs([c for c in range(int(xa0) + 2, int(xa1) - 1)
+                     if g[int(ya1) - 2 - tw:int(ya1) - 2, c].sum() >= tw - 2])
+    # alpha ticks 55, 45, 35, 25 from the top; CL ticks 3, 2, 1, 0 from the top
+    assert len(a_ticks) == 4 and len(b_ticks) == 4, (a_ticks, b_ticks)
+    pa = np.polyfit(a_ticks, [55, 45, 35, 25], 1)
+    pb = np.polyfit(b_ticks, [3, 2, 1, 0], 1)
+    tx = lambda x, x0, x1: 0.5 * (x - x0) / (x1 - x0)
+    return dict(xa=(xa0, xa1), xb=(xb0, xb1), y=(ya0, ya1), pa=pa, pb=pb,
+                a_ticks=a_ticks, b_ticks=b_ticks, x_ticks=x_ticks,
+                x_ticks_tT=[round(tx(x, xa0, xa1), 4) for x in x_ticks], tx=tx)
+
+
+def _trace(im, cal, panel, colour, thr, how):
+    x0, x1 = cal["xa"] if panel == "a" else cal["xb"]
+    y0, y1 = cal["y"]
+    p = cal["pa"] if panel == "a" else cal["pb"]
+    sub = im[int(y0) + 3:int(y1) - 2, int(x0) + 3:int(x1) - 2]
+    d = np.sqrt(((sub - np.array(colour)) ** 2).sum(-1))
+    m = (d < thr) & (sub.max(-1) - sub.min(-1) > 15)   # the grey reference lines have no chroma
+    t, v, clip = [], [], None
+    for j in range(m.shape[1]):
+        rr = np.nonzero(m[:, j])[0]
+        if len(rr) < 3:
+            continue
+        if rr.min() <= 1 and panel == "a" and t and t[-1] > 0.3:
+            clip = cal["tx"](j + int(x0) + 3, x0, x1)    # the bold line leaves the axis
+            break
+        r = rr.mean() if how == "mean" else float(np.median(rr))
+        t.append(cal["tx"](j + int(x0) + 3, x0, x1))
+        v.append(float(np.polyval(p, r + int(y0) + 3)))
+    return np.array(t), np.array(v), clip
+
+
+def _colour_on(im, cal, colour):
+    """The bold colour as it appears on this raster (nearest frequent colour)."""
+    x0, x1 = cal["xa"]; y0, y1 = cal["y"]
+    sub = im[int(y0) + 3:int(y1) - 2, int(x0) + 3:int(x1) - 2].reshape(-1, 3)
+    d = np.sqrt(((sub - np.array(colour)) ** 2).sum(-1))
+    sel = (d < 45) & (sub.max(-1) - sub.min(-1) > 20)
+    return tuple(np.median(sub[sel], axis=0).round().astype(int))
+
+
+def digitise(args) -> int:
+    figs, pages = args[:3], args[3:6]
+    for (case, (fig, page, colour, cl_stated)), fimg, pimg in zip(CASES.items(), figs, pages):
+        for reading, path, lim, thr, how in (("A", fimg, 140, 40.0, "mean"),
+                                             ("B", pimg, 200, 28.0, "median")):
+            im = _load(path)
+            if reading == "B":
+                im = _figure_block(im)
+            cal = _calibrate(im, lim)
+            col = _colour_on(im, cal, colour)
+            ta, va, clip = _trace(im, cal, "a", col, thr, how)
+            tb, vb, _ = _trace(im, cal, "b", col, thr, how)
+            out = SRC / f"gehrke2021_{case}_{reading}.csv"
+            with out.open("w", newline="") as fh:
+                fh.write(f"# Gehrke & Mulleners 2021 (arXiv 2007.15729), {fig} on PDF page {page}, "
+                         f"bold line; reading {reading} ({'600-dpi embedded image, colour mask, column mean' if reading == 'A' else '300-dpi page render, own calibration, tighter mask, column median'})\n")
+                fh.write(f"# alpha leaves the axis (55 deg) at t/T = {clip}; no alpha beyond it is published\n")
+                fh.write("# panel,t_over_T,value  (panel a: alpha deg; panel b: CL on 1/2 rho R c U^2)\n")
+                w = csv.writer(fh)
+                for t, v in zip(ta, va):
+                    w.writerow(["alpha", f"{t:.5f}", f"{v:.3f}"])
+                for t, v in zip(tb, vb):
+                    w.writerow(["CL", f"{t:.5f}", f"{v:.4f}"])
+            # calibration check: dashed snapshot lines found as x ticks? report the frame-based times
+            put(dict(stage="digitise", case=case, reading=reading, figure=fig, page=page,
+                     colour=[int(c) for c in col], a_ticks_px=cal["a_ticks"], cl_ticks_px=cal["b_ticks"],
+                     x_ticks_tT=cal["x_ticks_tT"], alpha_clip_tT=clip, n_alpha=len(ta), n_cl=len(tb),
+                     csv=str(out.relative_to(HERE))))
+    return 0
+
+
+def read_csv(case, reading):
+    a, c = [], []
+    clip = None
+    with (SRC / f"gehrke2021_{case}_{reading}.csv").open() as fh:
+        for line in fh:
+            if line.startswith("# alpha leaves"):
+                s = line.split("t/T = ")[1].split(";")[0]
+                clip = None if s == "None" else float(s)
+            if line.startswith("#"):
+                continue
+            k, t, v = line.strip().split(",")
+            (a if k == "alpha" else c).append((float(t), float(v)))
+    return np.array(a), np.array(c), clip
+
+
+def reading_checks() -> int:
+    """The pre-registration's stated-number checks on each reading, and the
+    half-stroke mean of each digitised CL(t) against the stated stroke mean."""
+    for case in CASES:
+        for rd in "AB":
+            a, c, clip = read_csv(case, rd)
+            at = lambda t: float(np.interp(t, a[:, 0], a[:, 1]))
+            grid = np.linspace(0, 0.5, 2001)
+            cl = np.interp(grid, c[:, 0], c[:, 1])
+            row = dict(stage="reading_check", case=case, reading=rd, alpha0=round(at(0.0), 2),
+                       alpha_min=round(float(a[:, 1].min()), 2),
+                       t_alpha_min=round(float(a[a[:, 1].argmin(), 0]), 3),
+                       alpha_clip_tT=clip, cl_t_range=[round(float(c[0, 0]), 4), round(float(c[-1, 0]), 4)],
+                       cl_halfstroke_mean=round(float(np.trapezoid(cl, grid) / 0.5), 3),
+                       cl_stated=CASES[case][3])
+            if case == "G-mid":
+                row.update(alpha_0p06=round(at(0.06), 2), stated="51 at 0, 35 at ~0.06, rotation starts ~0.33")
+            elif case == "G-hi":
+                row.update(alpha_max_main=round(float(a[a[:, 0] < 0.40, 1].max()), 2),
+                           stated="slightly above 35 at start, rising to ~50")
+            else:
+                row.update(stated="down to ~21 at mid-stroke")
+            put(row)
+    return 0
+
+
+def gap() -> int:
+    """What the clipped alpha axis hides: the window, the share of the measured
+    CL in it, and the share of the stroke's dynamic pressure in it."""
+    for case in CASES:
+        for rd in "AB":
+            a, c, clip = read_csv(case, rd)
+            grid = np.linspace(0, 0.5, 5001)
+            cl = np.interp(grid, c[:, 0], c[:, 1])
+            win = grid >= clip
+            q = np.sin(2 * np.pi * grid) ** 2
+            put(dict(stage="gap", case=case, reading=rd, hidden_tT=[round(clip, 4), 0.5],
+                     hidden_fraction_of_halfstroke=round((0.5 - clip) / 0.5, 4),
+                     cl_share_in_hidden=round(float(np.trapezoid(cl * win, grid) / np.trapezoid(cl, grid)), 4),
+                     q_share_in_hidden=round(float(np.trapezoid(q * win, grid) / np.trapezoid(q, grid)), 4),
+                     alpha_at_clip_deg=55.0, alpha_at_halfstroke_end_deg=round(180.0 - float(a[0, 1]), 1),
+                     note="alpha must rise from 55 deg to 180 - alpha(0) through 90 deg inside this window; no figure shows how"))
+    return 0
+
+
+# ------------------------------------------------------------------ the rig
+def _rig(R0, R, chord, n=24, depth=-1.0, air=False, arm_com=0.0):
+    os.environ.setdefault("MUJOCO_GL", "disable")
+    import mujoco
+    sys.path.insert(0, str(HERE.parents[1]))
+    from dytiscidae.physics.fluid import WING, FluidSolver, PanelSet
+    from dytiscidae.physics.medium import AIR, FRESHWATER, MediumField
+
+    z = 5.0 if air else depth
+    xml = f"""<mujoco><option timestep="0.0005" gravity="0 0 0"/>
+      <worldbody><body name="arm" pos="0 0 {z}">
+        <joint name="stroke" type="hinge" axis="0 0 1"/>
+        <geom type="sphere" size="0.01" pos="{arm_com} 0 0" density="100"/>
+        <body name="wing">
+          <joint name="pitch" type="hinge" axis="1 0 0"/>
+          <geom type="box" size="{R / 2} 0.001 {chord / 2}" pos="{R0 + R / 2} 0 {-chord / 4}" density="100"/>
+        </body></body></worldbody></mujoco>"""
+    m = mujoco.MjModel.from_xml_string(xml)
+    d = mujoco.MjData(m)
+    bid = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, "wing")
+    dr = R / n
+    x = R0 + dr * (np.arange(n) + 0.5)
+    # strips on the pitch axis (their quarter chord); at zero pitch the chord
+    # runs straight down (beta = 0, alpha = 90 deg), leading edge up
+    p = PanelSet(body_id=np.full(n, bid), pos_local=np.stack([x, np.zeros(n), np.zeros(n)], 1),
+                 span_local=np.tile([-1.0, 0.0, 0.0], (n, 1)), chord_local=np.tile([0.0, 0.0, -1.0], (n, 1)),
+                 chord=np.full(n, chord), dr=np.full(n, dr), volume=np.zeros(n),
+                 half_height=np.full(n, 0.01), kind=np.full(n, WING),
+                 aspect_ratio=np.full(n, R / chord), cd_bluff=np.zeros(n), camber=np.zeros(n))
+    med = MediumField(air=AIR) if air else MediumField(water=FRESHWATER)
+    sol = FluidSolver(m, p, med, disc_span=2 * (R0 + R))
+    fluid = AIR if air else FRESHWATER
+    return m, d, bid, sol, x, dr, fluid
+
+
+def _step(m, d, sol, bid, k, dt, phi, dphi, gam, dgam):
+    import mujoco
+    d.qpos[0], d.qvel[0], d.qpos[1], d.qvel[1] = phi, dphi, gam, dgam
+    d.xfrc_applied[:] = 0.0
+    mujoco.mj_forward(m, d)
+    sol.apply(d, k * dt)
+    fw = d.xfrc_applied[bid, :3].copy()
+    fw[2] -= (m.body_mass[bid] - sol._dry_mass[bid]) * 9.80665
+    return fw
+
+
+def revolve_mode(alpha_deg=40.0, R=0.33, chord=0.10, re=54000.0, revs=3, arm_com=0.0, flags=None):
+    """Rig check 1: the PY rig with the pitch held and the stroke turning at a
+    constant rate, in air; (Cv, Ch) as w5_separated.revolve reads them."""
+    m, d, bid, sol, r, dr, fl = _rig(0.0, R, chord, air=True, arm_com=arm_com)
+    for k_, v_ in (flags or {}).items():
+        setattr(sol, k_, v_)
+    r2 = math.sqrt(np.mean(r ** 2))
+    omega = re * fl.nu / chord / r2
+    dt = m.opt.timestep
+    per = int(round(2 * math.pi / omega / dt))
+    qs = float(np.sum(0.5 * fl.rho * (omega * r) ** 2 * chord * dr))
+    gam = -math.radians(90.0 - alpha_deg)
+    V = H = 0.0
+    for k in range(revs * per):
+        fw = _step(m, d, sol, bid, k, dt, omega * k * dt, omega, gam, 0.0)
+        if k >= (revs - 1) * per:
+            arm = d.xmat[1].reshape(3, 3)   # horizontal against the motion is the arm's -y
+            V += fw[2]; H += -(arm.T @ fw)[1]
+    return V / per / qs, H / per / qs
+
+
+def still_wing(R0, cycles=2):
+    """Rig check 2: every angle held, eight half-strokes' worth of steps."""
+    m, d, bid, sol, r, dr, fl = _rig(R0, G["R"], G["c"])
+    dt = m.opt.timestep
+    n = int(round(cycles / G["f"] / dt))
+    F = np.zeros(3); peak = 0.0
+    for k in range(n):
+        fw = _step(m, d, sol, bid, k, dt, 0.0, 0.0, -math.radians(45.0), 0.0)
+        F += fw; peak = max(peak, float(np.abs(fw).max()))
+    return F / n, peak
+
+
+def normalisation(R0):
+    """Rig check 4: Re and k from the rig's geometry and its commanded speed."""
+    m, d, bid, sol, r, dr, fl = _rig(R0, G["R"], G["c"])
+    R2 = math.sqrt(np.mean(r ** 2))
+    t = np.linspace(0, 1 / G["f"], 200001)
+    dphi = (G["stroke_pp"] / 2) * 2 * math.pi * G["f"] * np.sin(2 * math.pi * G["f"] * t)
+    U_rig = float(np.mean(np.abs(dphi))) * R2            # mean stroke speed at R2
+    re_rig = U_rig * G["c"] / fl.nu
+    re_nu_paper = U_rig * G["c"] / G["nu_paper"]
+    k_rig = math.pi * G["c"] / (G["stroke_pp"] * R2)    # k = pi c / (2 phi R2), 2 phi = peak-to-peak
+    return dict(R0=R0, R2=round(R2, 5), R2_from_root_over_R=round((R2 - R0) / G["R"], 3),
+                U_rig=round(U_rig, 5), U_formula_2phi_pi=round(G["stroke_pp"] * G["f"] * R2, 5),
+                re_rig=round(re_rig, 1), re_rig_nu_paper=round(re_nu_paper, 1), re_stated=G["re"],
+                re_err=round(re_nu_paper / G["re"] - 1, 4), k_rig=round(k_rig, 4), k_stated=G["k"],
+                k_err=round(k_rig / G["k"] - 1, 4),
+                k_if_2phi_is_2pi=round(math.pi * G["c"] / (2 * math.pi * R2), 4), tip_to_tip=round(2 * (R0 + G["R"]), 4),
+                tank_clearance_over_c=round((0.75 / 2 - (R0 + G["R"])) / G["c"], 2))
+
+
+def checks() -> int:
+    import time
+    sys.path.insert(0, str(HERE))
+    t0 = time.time()
+    import w5_separated
+    ref = w5_separated.revolve(40, R=0.33, chord=0.10, re=54000.0)
+    cv, ch = revolve_mode(40.0)
+    put(dict(stage="rig_check", check=1, w5_cv=round(ref[0], 4), w5_ch=round(ref[1], 4),
+             rig_cv=round(cv, 4), rig_ch=round(ch, 4), cv_err=round(cv / ref[0] - 1, 5),
+             ch_err=round(ch / ref[1] - 1, 5), passed=bool(abs(cv / ref[0] - 1) <= 0.01 and abs(ch / ref[1] - 1) <= 0.01),
+             seconds=round(time.time() - t0, 1)))
+    # what the 6 % is: the inflow model takes the root body's CoM velocity as
+    # the machine's flight velocity (fluid.machine_flow).  w5's root body is
+    # the wing (CoM 0.1 m from the axis, moving); this rig's root is the arm
+    # (CoM on the axis, still), as a flapper's fuselage is in hover.
+    for tag, kw, refkw in (("arm CoM moved to 0.1 m, as w5's root", dict(arm_com=0.1), {}),
+                           ("inflow off in both", dict(flags=dict(inflow=False)), dict(flags=dict(inflow=False)))):
+        r_ = w5_separated.revolve(40, R=0.33, chord=0.10, re=54000.0, **refkw)
+        c_ = revolve_mode(40.0, **kw)
+        put(dict(stage="rig_check_diag", check=1, variant=tag, w5=[round(v, 4) for v in r_],
+                 rig=[round(v, 4) for v in c_], err=[round(c_[i] / r_[i] - 1, 5) for i in (0, 1)]))
+    t0 = time.time()
+    F, peak = still_wing(G_R0_PREREG)
+    put(dict(stage="rig_check", check=2, R0=G_R0_PREREG, mean_force_N=[float(f) for f in F], peak_abs_N=peak,
+             note="absolute; the ratio to a moving G case is not formed because no G case was run",
+             seconds=round(time.time() - t0, 1)))
+    for R0 in (G_R0_PREREG, 0.032, 0.033):
+        row = normalisation(R0)
+        row.update(stage="rig_check", check=4,
+                   passed=bool(abs(row["re_err"]) <= 0.02 and abs(row["k_err"]) <= 0.02),
+                   R0_source="PREREG (tip-to-tip 0.47 m)" if R0 == G_R0_PREREG else ("not frozen: Fig. 1c drawn proportion R0/R ~0.30, comparison only" if R0 == 0.032
+                         else "not frozen: 0.375 m tank radius - 6.91c clearance - R (p. 6), comparison only"))
+        put(row)
+    return 0
+
+
+def run_case(alpha_table: np.ndarray, **kw):
+    """The case run.  Refuses an alpha(t) that does not cover [0, 0.5] T."""
+    t = alpha_table[:, 0]
+    if t.min() > 1e-3 or t.max() < 0.5 - 1e-3:
+        raise ValueError(f"alpha(t) covers t/T {t.min():.3f}-{t.max():.3f}, not the half-stroke; "
+                         "the published axis clips the end-of-stroke rotation (not filled here)")
+    raise NotImplementedError("not reached in this stage: see PREREG_PY_reciprocating.md, Result")
+
+
+def figure() -> int:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(2, 3, figsize=(13, 6.5), sharex=True)
+    for j, case in enumerate(("G-hi", "G-mid", "G-eff")):
+        for rd, ls in (("A", "-"), ("B", "--")):
+            a, c, clip = read_csv(case, rd)
+            ax[0, j].plot(a[:, 0], a[:, 1], ls, color="C0", label=f"alpha, reading {rd}")
+            ax[1, j].plot(c[:, 0], c[:, 1], ls, color="k", label=f"measured CL, reading {rd}")
+        for k in (0, 1):
+            ax[k, j].axvspan(clip, 0.5, color="0.85", zorder=0)
+        ax[0, j].text(clip + 0.003, 30, "alpha not\npublished\n(axis clipped\nat 55 deg)", fontsize=8)
+        ax[1, j].text(0.01, ax[1, j].get_ylim()[1] * 0.9,
+                      "strip solver: not run\n(see Result)", fontsize=8, color="C3")
+        ax[0, j].set_title(f"{case} ({CASES[case][0]}, stated mean CL {CASES[case][3]})", fontsize=10)
+        ax[1, j].set_xlabel("t/T (half-stroke)")
+        ax[0, j].set_ylim(20, 56)
+    ax[0, 0].set_ylabel("alpha (deg)")
+    ax[1, 0].set_ylabel("CL")
+    ax[0, 0].legend(fontsize=7); ax[1, 0].legend(fontsize=7)
+    fig.suptitle("PY: Gehrke & Mulleners 2021, digitised (two readings). Strip solver not run: "
+                 "alpha(t) unpublished in the grey window", fontsize=10)
+    fig.tight_layout()
+    out = HERE / "figures" / "PY_traces.png"
+    fig.savefig(out, dpi=110)
+    print(out)
+    return 0
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1]
+    sys.exit({"digitise": lambda: digitise(sys.argv[2:]), "checks": checks, "gap": gap,
+              "reading_checks": reading_checks, "figure": figure}[cmd]())

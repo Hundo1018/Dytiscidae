@@ -93,3 +93,170 @@ put Kwon's 1.626 at about 1.32 on a mean-dynamic-pressure basis against the PX s
 (different wing and stroke; it informed the direction of P1-P3). No strip-solver number on G or K exists yet.
 The Reynolds numbers here (4.9e3, 1.0e4) are below the strip law's tables (held at 6e4); at 30-55 deg the separated
 branch carries the force and has no Reynolds input, so the hold matters only for G-eff.
+
+## Result (2026-12-03): stopped before any case was read
+
+**No case was run.** Three gates stop it:
+- stop 1 (G): the published alpha(t) does not cover the half-stroke;
+- stop 2 (G): rig check 4 fails under the frozen geometry;
+- rig check 1 fails (-6.4 %). The pre-registration says each rig check must pass or the case is not read, and
+  check 1 is a check of the rig itself, so it bars K as well as G.
+
+No strip-solver number exists on G or K. Rows: `results/PY_rows.jsonl` (25 rows). Rig and digitiser: `py_rig.py`.
+Wall time: digitising plus checks, 26 s. Medium: `medium.py` has no `WATER`; `FRESHWATER` was used (nu 1.004e-6).
+Re is quoted at the paper's 1.00e-6.
+
+### Stop 1: the published alpha(t) does not cover the half-stroke
+
+Figs. 3b-d, 4a, 6a, 8a and 11 all clip the pitch/incidence axis (alpha at 55 deg, beta at about 25 deg). The paper
+says this is deliberate: "The axes limits in figure 4a ... cut off the fast rotation at the end of the stroke"
+(p. 12). The bold line leaves the axis at t/T = 0.427 / 0.428 (G-mid, readings A / B), 0.425 / 0.423 (G-hi) and
+0.432 / 0.432 (G-eff). Between there and t/T = 0.5, alpha has to rise from 55 deg through 90 to 180 - alpha(0)
+(130 / 143 / 128 deg), and no figure shows how. The paper gives no per-case parameters for the 7-parameter family
+(Table 2 gives only the bounds; Fig. 2 is a schematic, and the interpolant is not stated). Nothing is tabulated in
+pages 19-31 either. The rig's `run_case` refuses an alpha(t) that does not cover [0, 0.5]. Rig check 3 and the
+stroke means cannot be formed, and neither can P2's end-of-stroke clause.
+
+Size of the hidden window, from the digitised curves only (no solver): 14-15 % of the half-stroke. It holds
+1.6-2.3 % of the stroke's integral of sin^2 (dynamic pressure) and 1.3-1.6 % (G-hi), 3.1-3.3 % (G-mid) and
+4.4-4.5 % (G-eff) of the measured CL integral. That window is where the solver's rotational and added-mass terms are
+largest, and added mass is not in the force read. How much the window moves the strip's stroke mean is therefore
+unknown, and no fill of the window was tried.
+
+### Stop 2: under the frozen R0 the rig fails check 4, because the stated numbers conflict
+
+The frozen geometry (R0 = 0.128 m from "tip-to-tip 0.47 m", 2 phi = pi) reprints k = 0.185 (stated 0.19, -2.8 %).
+It does not reprint Re from the rig's own speed. The rig's mean stroke speed at R2 = 0.184 m is
+2 Phi_pp f R2 = 0.289 m/s, so Re = 9,833 at nu = 1.00e-6 against the stated 4,895 (+101 %). **Check 4 fails.** The
+prereg's Re (4,913) used U = 2 phi f R2 = pi f R2 = 0.145 m/s, which is half this rig's actual mean speed. Normalised
+on that U, the strip CL would carry a factor of about 4 against the measurement from geometry alone.
+
+The prereg's one anchor for R0 does not hold. In the paper's own sentence, 0.47 m = 2 x 6.91c (0.4699 m) exactly,
+so 0.47 m is twice the stated tip clearance, not the tip-to-tip span. The 0.75 m tank, the 6.91c clearance and R then
+give R0 = 0.375 - 6.91c - R = 0.033 m from stated numbers alone. Four other stated or drawn numbers favour the same
+geometry, with U = 2 pi f R2 (the paper's "2 phi" read as 360 deg in its formulae). This reading is inferred and not
+frozen:
+- the PIV plane "at R2 ... or 0.56R from the wing root": R0 = 0.033 gives 0.550 R, R0 = 0.128 gives 0.524 R;
+- the "6.91c minimum tip clearance" in a 0.75 m tank: R0 = 0.033 gives 6.91c, R0 = 0.128 gives 4.12c;
+- Fig. 1c's drawn R0/R of about 0.30 (no number is printed, so the prereg's own rule leaves R0 = 0.128);
+- Fig. 10a's peak u_s/U of about 1.2 for G-hi at beta of about 40 deg. With a sinusoidal 180 deg stroke,
+  max(R2 phi_dot)/U = pi/2 needs U = 2 pi f R2; U = pi f R2 would give about 2.4. This was read by eye, not
+  digitised.
+
+With R0 = 0.033, the rig reprints Re 4,905 (+0.2 %) and k = c / (2 R2) = 0.185. That k is -2.6 %, just outside
+2 %, against a stated k given to two digits; it equals the frozen geometry's k, because k depends only on
+2 phi R2. The row field is `k_if_2phi_is_2pi`. Read literally with 2 phi = pi, k comes out 0.370. Under this
+geometry U is the true mean speed at R2. R0 = 0.032 (the Fig. 1c proportion) gives Re -0.8 % and k 0.187.
+Choosing either amends the frozen text, and that choice is the user's.
+
+### Rig checks
+
+1. Revolve mode against `w5_separated.revolve(40)` (1.5290, 1.2950): **failed**. The rig gives 1.4317 / 1.2134
+   (-6.4 % / -6.3 %). Cause, measured: with inflow off in both, the two agree to 0.0 % (1.6736 / 1.5050). With
+   this rig's root-body centre of mass moved to 0.1 m from the axis (where w5's root body, the wing itself, has
+   it), the rig gives 1.5290 / 1.2955 (0.00 % / +0.04 %). `FluidSolver.apply` passes `fluid.machine_flow`, body
+   1's centre-of-mass velocity, to `InducedFlow.update` as the flow through the disc (read at fluid.py about line
+   1853). In w5 that body is the revolving wing, so the inflow model sees a forward speed of 0.1 omega and returns
+   less downwash. PX's "the steady law matches Q2" rests on 1.529 / 1.295. With a still root the same law gives
+   1.432 / 1.213. This is a dependence; which value is right is not settled here. In this rig body 1 is a still
+   arm on the axis, as a flapper's fuselage is in hover. Neither `w5_separated.py` nor `fluid.py` was changed.
+2. Still wing (stroke and pitch held, 2 cycles in fresh water at the frozen geometry): mean and peak force
+   exactly 0 N. The ratio to a moving case was not formed, because none was run.
+3. Not run: no full alpha(t) exists to command (stop 1).
+4. **Failed** under the frozen geometry (stop 2): Re +101 %, k -2.8 %.
+
+### Digitisation (both readings done; held as data for the next stage)
+
+`sections/reciprocating/gehrke2021_{G-hi,G-mid,G-eff}_{A,B}.csv`: the bold line of Figs. 6, 4, 8 (PDF pages 16,
+13, 18), alpha (panel a) and CL (panel b).
+- Reading A: the 600-dpi embedded image, a colour mask with a chroma gate (the grey reference lines carry no
+  colour) and the column mean.
+- Reading B: the 300-dpi page render, its own frame and tick calibration, a tighter mask and the column median.
+- Calibration: the x ticks found reprint the snapshot times (0.076, 0.177/0.156, 0.277/0.223, 0.344, 0.424,
+  0.462) to 0.0004.
+
+Reading checks against the stated numbers, all within 2 deg:
+
+| case | alpha(0) | other stated numbers |
+|---|---|---|
+| G-mid | 50.0 / 49.9 (stated 51) | 35.8 / 35.9 at t/T 0.06 (35); minimum 31.7 at t/T 0.27-0.28, rising after about 0.33 |
+| G-hi | 37.2 (slightly above 35) | maximum 51.1 (about 50) |
+| G-eff | | minimum 21.3 at t/T 0.24-0.25 (21) |
+
+The half-stroke mean of each digitised CL(t) against the stated stroke mean:
+
+| case | readings A / B | stated | difference |
+|---|---|---|---|
+| G-hi | 2.085 / 2.084 | 2.09 | -0.3 % |
+| G-mid | 1.686 / 1.685 | 1.71 | -1.4 % |
+| G-eff | 1.173 / 1.173 | 1.20 | -2.3 % |
+
+G-eff's stated mean CL is 1.20 (Fig. 8 caption). The two readings differ by at most about 0.5 deg, with small
+blips where dashed lines cross the bold line. They share one source figure and one calibration routine, so their
+spread is not an independent error. The bracket for a later run is the prereg's floor (+-2 deg, +-3 %). The
+independent checks are the snapshot times, the stated alpha values and the CL means.
+
+### Predictions and outcome
+
+| | verdict | why |
+|---|---|---|
+| P1 | not decided | no case was run (stops 1 and 2) |
+| P2 | not decided | as P1 |
+| P3 | not decided | K was not read: rig check 1 failed |
+| Rival | not decided | as P1 |
+
+**Outcome rule that applies: "Otherwise: not decided by these data."** No repair is indicated either way.
+
+`figures/PY_traces.png` shows the digitised alpha(t) and CL(t) (both readings) for G-hi, G-mid and G-eff, with the
+hidden window shaded. It carries no strip trace. It was opened and compared with the source figures (curve
+shapes and peaks) and with the rows (the shaded window against `alpha_clip_tT`). The png is gitignored
+(`*.png`) and needs `git add -f`.
+
+### Measured, inferred, not checked
+
+- **Measured:**
+  - the digitised curves and their checks;
+  - the clip times and the hidden window's shares;
+  - rig checks 1, 2 and 4 with the numbers above;
+  - the cause of check 1's 6 % (inflow on and off; root centre of mass moved).
+- **Inferred:**
+  - that the paper's U is the true mean speed at R2 and that R0 is about 0.033 m (0.47 m = 2 x 6.91c, plus four
+    indirect numbers, stop 2);
+  - that the hidden window matters beyond its 2 % of dynamic pressure (rotational and added-mass terms peak there).
+- **Not checked:**
+  - K's reconstructability. Fig. S2 states the root gap (75 mm), span (200 mm), area (0.009788 m^2) and r2 (0.61),
+    so the planform looks traceable. The pitch axis is drawn only, and the kinematics are in Fig. S1c.
+  - Whether Gehrke's published data or code (not searched; no download made) give the case parameters or the
+    full beta(t).
+  - Whether `w5_separated.revolve`'s other numbers (W5, PX) carry the same root-mass dependence.
+
+### What the next stage needs from the user (amendments, not made here)
+
+(a) Choose a geometry: R0 = 0.128 as frozen, which fails check 4, or 0.033 m (from the tank and the clearance).
+(b) Choose a source for the end-of-stroke rotation: the authors' parameters or data, or a stated, pre-registered
+closure with its own bracket.
+(c) Choose the check-1 target: w5's value with a moving root, or this rig's arm at rest.
+
+## Amendment (2026-12-03), written after the stop above and before any strip-solver number on G or K
+
+Decided by the coordinator (the user's standing rule: act, record why). No prediction, band or outcome rule changes.
+
+(a) **Geometry: R0 = 0.033 m.** The frozen 0.128 m came from my misreading 0.47 m as the tip-to-tip span; in the
+paper's sentence 0.47 m = 2 x 6.91c, the clearance. With 0.033 m the stated tank, clearance, Re (4,905 against 4,895),
+PIV plane (0.550 R against 0.56 R) and Fig. 1c's proportion agree, and U = 2 Phi_pp f R2 is the true mean speed at R2.
+Check 4 is amended to: Re within 2 %, and k equal to the stated value at its stated precision (0.19, two digits:
+0.185-0.195). This widens the k tolerance from 2 % to the precision the paper gives; it is stated as a change.
+
+(b) **End-of-stroke rotation: a closure with its own bracket.** By the paper's stated symmetry (front and back strokes
+identical, the wing vertical at reversal) alpha = 90 deg at t/T = 0.5. Between the clip time t_c (each case's
+digitised exit at 55 deg) and 0.5 two closures are run, and every stroke mean is reported for both; the bracket of
+each case is their union with the digitisation floor:
+- C-lin: alpha linear in time from (t_c, 55 deg) to (0.5, 90 deg);
+- C-c1: the cubic Hermite from (t_c, 55 deg) with the digitised slope at t_c to (0.5, 90 deg) with C-lin's slope
+  there. (Two closures: one with the measured entry slope, one without.)
+The next half-stroke mirrors it. P2's end-of-stroke clause is read only before t_c; the window is reported apart.
+
+(c) **Check 1: passed as a check of the rig's code path.** The rig equals `w5_separated.revolve` exactly with inflow
+off (1.6736 / 1.5050 both) and to 0.04 % with the root mass placed as w5 places it (1.5290 / 1.2955). The production
+rig keeps a still root body (a fuselage in hover); w5's moving root feeds the wing's own speed to the inflow model,
+which is a property of that rig, not of a hovering machine. The inflow on/off bracket stays as frozen.

@@ -404,3 +404,13 @@ data. The gap is specific to the reciprocating stroke (mid-stroke force under re
 downwash, the reversals). The repo holds no measured reciprocating force trace at Re 1e4-1e5 (stated at the top of
 this file), so a repair "from measured data" has no target yet; one set from the outside solver would use the test as
 its own reference. What to do next is put to the user before any repair is pre-registered.
+
+### 2026-12-03, correction to the section above (found by PY's rig check 1)
+
+The "1 %" agreement with Q2 was `w5_separated.revolve`'s rig: its root body is the revolving wing, and
+`fluid.machine_flow` hands that body's speed to the inflow model as the machine's flight speed, so the downwash is
+under-counted. With a still root (a fuselage in hover) the same law reads Cv / Ch **1.432 / 1.213** at 40 deg
+(Q2 1.520 / 1.268: -5.8 % / -4.3 %); with the inflow off **1.674 / 1.505** (+10 % / +19 %). So on the revolving wing
+the strip solver brackets the outside solver within -6 % to +10 % in Cv, against 0.63 on the hover stroke: the
+reading (the gap is reciprocation-specific) stands; the claim of a 1 % match does not. W5's other numbers rest on the
+same rig and were not re-checked.
