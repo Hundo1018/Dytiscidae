@@ -641,9 +641,228 @@ def amend_k(img) -> int:
     return 0
 
 
+# ---------------------------------------------------------------- amendment 2
+# (b'): the hidden window closed through (t_c, 55 deg, exit slope), the panel-j
+# snapshot at t/T 0.462, and (0.5, 180 - alpha(0), the mirrored start slope).
+# Slopes at both ends: a straight-line fit over 0.006 T of the digitised curve
+# (the window the amendment's quoted exit slopes come from).
+
+SNAP_J = {"G-hi": 105.7, "G-mid": 91.9, "G-eff": 90.3}
+R0_A2 = 0.033
+SLOPE_WIN = 0.006
+
+
+def _pchip_mid(x, y):
+    h = np.diff(x); dl = np.diff(y) / h
+    if dl[0] * dl[1] <= 0:
+        return 0.0
+    w1, w2 = 2 * h[1] + h[0], h[1] + 2 * h[0]
+    return (w1 + w2) / (w1 / dl[0] + w2 / dl[1])
+
+
+def closure2(case, rd="A", kind="pchip", snap_dev=0.0, shift=0.0):
+    """Returns (t_c, f, df, a_vis, info): the visible curve (shifted by
+    ``shift`` deg) and the closure over [t_c, 0.5] in deg and deg per T."""
+    from scipy.interpolate import CubicHermiteSpline, CubicSpline
+    a, c, tc = read_csv(case, rd)
+    a = a.copy(); a[:, 1] += shift
+    e = a[:, 0] > tc - SLOPE_WIN
+    s_c = float(np.polyfit(a[e, 0], a[e, 1], 1)[0])
+    b = a[:, 0] < SLOPE_WIN
+    s0 = float(np.polyfit(a[b, 0], a[b, 1], 1)[0])
+    a0 = float(a[0, 1])
+    x = np.array([tc, 0.462, 0.5]); y = np.array([55.0 + shift, SNAP_J[case] + snap_dev, 180.0 - a0])
+    if kind == "pchip":
+        f = CubicHermiteSpline(x, y, [s_c, _pchip_mid(x, y), -s0])
+    else:
+        f = CubicSpline(x, y, bc_type=((1, s_c), (1, -s0)))
+    tt = np.linspace(tc, 0.5, 20001)
+    v = f(tt)
+    dv = np.diff(v)
+    info = dict(t_c=round(tc, 4), exit_slope=round(s_c, 1), start_slope=round(s0, 1), alpha0=round(a0, 2),
+                end=round(180 - a0, 2), monotone=bool((dv >= 0).all()),
+                overshoot_deg=round(float(v.max() - v[-1]), 4), snap_err=round(float(f(0.462) - SNAP_J[case]), 3))
+    return tc, f, f.derivative(), a, info
+
+
+def kin_table(case, rd="A", kind="pchip", snap_dev=0.0, shift=0.0, n=20001):
+    """alpha(t) and d alpha / d(t/T) on a uniform half-stroke grid: the
+    digitised samples (linear) before t_c, the closure after.  The rate on the
+    visible part is from a Savitzky-Golay fit (0.01 T, cubic) of the same curve;
+    the angle itself is the samples."""
+    from scipy.signal import savgol_filter
+    tc, f, df, a, info = closure2(case, rd, kind, snap_dev, shift)
+    g = np.linspace(0.0, 0.5, n)
+    vis = g < tc
+    al = np.where(vis, np.interp(g, a[:, 0], a[:, 1]), f(np.clip(g, tc, 0.5)))
+    h = g[1] - g[0]
+    w = int(round(0.01 / h)) | 1
+    d_vis = savgol_filter(np.interp(g, a[:, 0], a[:, 1]), w, 3, deriv=1, delta=h)
+    dal = np.where(vis, d_vis, df(np.clip(g, tc, 0.5)))
+    return g, al, dal, a, f, tc, info
+
+
+def run_g(case, *, rd="A", kind="pchip", snap_dev=0.0, shift=0.0, amp=1.0, inflow=True,
+          cycles=8, keep=4, dt=0.0005, trace=False):
+    g, al, dal, a, f, tc, info = kin_table(case, rd, kind, snap_dev, shift)
+    m, d, bid, sol, r, dr, fl = _rig(R0_A2, G["R"], G["c"])
+    sol.inflow = inflow
+    m.opt.timestep = dt
+    fr = G["f"]; Phi = G["stroke_pp"] * amp
+    R2 = math.sqrt(((R0_A2 + G["R"]) ** 3 - R0_A2 ** 3) / (3 * G["R"]))
+    U = 2 * G["stroke_pp"] * fr * R2                      # nominal U, as amended (a)
+    q = 0.5 * fl.rho * G["R"] * G["c"] * U ** 2
+    nstep = int(round(cycles / fr / dt))
+    k0 = int(round((cycles - keep) / fr / dt))
+    L = np.zeros(nstep - k0); ph = np.zeros(nstep - k0)
+    for k in range(nstep):
+        t = k * dt
+        tau = (t * fr) % 1.0
+        half2 = tau >= 0.5
+        tl = tau - 0.5 if half2 else tau
+        A = math.radians(float(np.interp(tl, g, al)))
+        dA = math.radians(float(np.interp(tl, g, dal))) * fr
+        gam, dgam = (math.pi / 2 - A, -dA) if half2 else (A - math.pi / 2, dA)
+        phi = -(Phi / 2) * math.cos(2 * math.pi * fr * t)
+        dphi = (Phi / 2) * 2 * math.pi * fr * math.sin(2 * math.pi * fr * t)
+        fw = _step(m, d, sol, bid, k, dt, phi, dphi, gam, dgam)
+        if k >= k0:
+            L[k - k0] = fw[2]; ph[k - k0] = tl
+    cl = L / q
+    out = dict(case=case, reading=rd, closure=kind, snap_dev=snap_dev, shift=shift, amp=amp, inflow=inflow,
+               cl_mean=float(cl.mean()), cl_mean_by_cycle=[float(x) for x in cl.reshape(keep, -1).mean(1)],
+               U=U, R2=R2, re=U * G["c"] / fl.nu, closure_info=info)
+    if trace:
+        bins = np.linspace(0, 0.5, 201)
+        idx = np.clip(np.digitize(ph, bins) - 1, 0, 199)
+        out["trace_t"] = [float(x) for x in 0.5 * (bins[1:] + bins[:-1])]
+        out["trace_cl"] = [float(np.mean(cl[idx == i])) for i in range(200)]
+    return out
+
+
+def check3(case, rd="A", **kw):
+    """Commanded alpha, as the rig computes it, at the digitised samples
+    before t_c and at the closure's nodes."""
+    g, al, dal, a, f, tc, info = kin_table(case, rd, **kw)
+    vis = a[a[:, 0] < tc]
+    err_vis = np.abs(np.interp(vis[:, 0], g, al) - vis[:, 1]).max()
+    nodes = np.array([tc + 1e-9, 0.462, 0.5])
+    want = np.array([55.0 + kw.get("shift", 0.0), SNAP_J[case] + kw.get("snap_dev", 0.0), info["end"]])
+    err_nodes = np.abs(np.interp(nodes, g, al) - want).max()
+    # continuity at reversal: alpha(0.5-) = 180 - alpha(0+), pitch rate matched
+    jump = abs((180.0 - al[-1]) - al[0])
+    return dict(max_err_samples=float(err_vis), max_err_nodes=float(err_nodes), reversal_jump_deg=float(jump),
+                rate_end=float(dal[-1]), rate_start_mirrored=float(-dal[0]))
+
+
+def _job(kw):
+    import time
+    t0 = time.time()
+    o = run_g(**kw)
+    o["seconds"] = round(time.time() - t0, 1)
+    return o
+
+
+def amend2(cases=("G-mid", "G-eff", "G-hi")) -> int:
+    import time
+    from multiprocessing import Pool
+    t0 = time.time()
+    variants = [dict(kind="pchip"), dict(kind="spline"), dict(kind="pchip", snap_dev=2.0),
+                dict(kind="pchip", snap_dev=-2.0)]
+    floor = [dict(kind="pchip", shift=2.0), dict(kind="pchip", shift=-2.0), dict(kind="pchip", amp=1.03),
+             dict(kind="pchip", amp=0.97), dict(kind="pchip", rd="B")]
+    jobs = []
+    for case in cases:
+        acc = []
+        for v in variants + floor:
+            kw = {k: v[k] for k in v if k in ("rd", "kind", "snap_dev", "shift")}
+            info = closure2(case, **kw)[4]
+            c3 = check3(case, **kw)
+            ok = info["monotone"] and abs(info["snap_err"] - kw.get("snap_dev", 0.0)) <= 2.0
+            put(dict(stage="py_a2_closure", case=case, variant=v, accepted=ok, check3=c3, **info))
+            if ok:
+                acc.append(v)
+        if not any(v.get("kind") for v in acc if v in variants):
+            put(dict(stage="py_a2_stop", case=case, note="no closure of the four accepted; case not run"))
+            continue
+        for v in acc:
+            for inflow in (True, False):
+                jobs.append(dict(case=case, inflow=inflow, trace=(v == variants[0]), **v))
+    with Pool(3) as pool:
+        for o in pool.imap_unordered(_job, jobs):
+            row = {k: v for k, v in o.items() if not k.startswith("trace")}
+            put(dict(stage="py_a2_run", **row))
+            if "trace_cl" in o:
+                with (HERE / "results" / "PY_a2_traces.jsonl").open("a") as fh:
+                    fh.write(json.dumps(o) + "\n")
+    print("wall", round(time.time() - t0, 1), "s")
+    return 0
+
+
+def amend2_diag(fig_dir) -> int:
+    """No-solver checks of (b') before any run: closure acceptance, the exit
+    node against the digitised centreline, the start under the line's end cap,
+    and pitch-rate continuity of the commanded kinematics."""
+    put(dict(stage="py_a2_probe", case="G-mid", cl_mean=1.8689, cycles=2, kept="cycle 2", inflow=True,
+             closure="pchip, exit node (t_c, 55 deg), start slope over 0.006 T",
+             defects="commanded pitch rate discontinuous at reversal (+58 vs -206 deg/T); exit node 2.2 deg above the curve",
+             note="timing probe run while building the rig; disclosed; not a result"))
+    for case in CASES:
+        for kind, dev in (("pchip", 0.0), ("spline", 0.0), ("pchip", 2.0), ("pchip", -2.0)):
+            info = closure2(case, kind=kind, snap_dev=dev)[4]
+            put(dict(stage="py_a2_closure", case=case, kind=kind, snap_dev=dev, accepted=info["monotone"], **info))
+        im = _load(Path(fig_dir) / f"{FIGIMG[case]}.png")
+        cal = _calibrate(im, 140)
+        col = _colour_on(im, cal, CASES[case][2])
+        x0, x1 = cal["xa"]; y0, y1 = cal["y"]; pa = cal["pa"]
+        sub = im[int(y0) + 3:int(y1) - 2, int(x0) + 3:int(x1) - 2]
+        dd = np.sqrt(((sub - np.array(col)) ** 2).sum(-1))
+        m = (dd < 40) & (sub.max(-1) - sub.min(-1) > 15)
+        cols = []
+        for j in range(m.shape[1]):
+            rr = np.nonzero(m[:, j])[0]
+            if len(rr) < 3:
+                continue
+            t = cal["tx"](j + int(x0) + 3, x0, x1)
+            cols.append((t, float(np.polyval(pa, rr.min() + int(y0) + 3)), float(np.polyval(pa, rr.mean() + int(y0) + 3)),
+                         float(np.polyval(pa, rr.max() + int(y0) + 3)), rr.min()))
+        cols = np.array(cols)
+        a, c, tc = read_csv(case, "A")
+        late = cols[(cols[:, 0] > 0.40) & (cols[:, 0] < 0.45)]
+        unclipped = late[late[:, 4] > 3]                      # top edge clear of the frame
+        last = unclipped[unclipped[:, 0] < tc][-1]
+        fit = unclipped[(unclipped[:, 0] > last[0] - 0.003) & (unclipped[:, 0] <= last[0])]
+        sl, ic = np.polyfit(fit[:, 0], fit[:, 2], 1)
+        t55 = (55.0 - ic) / sl
+        put(dict(stage="py_a2_exit", case=case, t_c=round(tc, 4), node_used=[round(tc, 4), 55.0],
+                 centre_at_t_c=round(float(np.interp(tc, a[:, 0], a[:, 1])), 2),
+                 step_at_t_c_deg=round(55.0 - float(a[a[:, 0] < tc][-1, 1]), 2),
+                 last_unclipped=[round(float(last[0]), 4), round(float(last[2]), 2)],
+                 unclipped_slope=round(float(sl), 1), centre_reaches_55_at=round(float(t55), 4),
+                 note="t_c is where the line's top edge meets the frame; the centreline is lower there"))
+        early = cols[cols[:, 0] < 0.012]
+        b = early[:, 0] < SLOPE_WIN
+        put(dict(stage="py_a2_start", case=case, alpha0_centre=round(float(early[0, 2]), 2),
+                 alpha0_top_edge=round(float(early[0, 1]), 2), alpha0_bottom_edge=round(float(early[0, 3]), 2),
+                 start_slope_by_window={str(w): round(float(np.polyfit(a[a[:, 0] < w, 0], a[a[:, 0] < w, 1], 1)[0]), 1)
+                                        for w in (0.004, 0.006, 0.01, 0.02)},
+                 line_width_T=round(float(np.median(early[:, 3] * 0 + (cols[(cols[:, 0] > 0.2) & (cols[:, 0] < 0.3), 1]
+                                                      - cols[(cols[:, 0] > 0.2) & (cols[:, 0] < 0.3), 3]).mean())), 3),
+                 note="alpha(0) stated 51 (G-mid); the first ~0.0023 T lies under the line's end cap"))
+        g, al, dal, a_, f, tc_, info = kin_table(case)
+        put(dict(stage="py_a2_rate", case=case, rate_at_0=round(float(dal[0]), 1),
+                 rate_at_0p5_mirrored=round(float(-dal[-1]), 1),
+                 rate_vis_before_t_c=round(float(dal[g < tc_][-1]), 1), rate_closure_at_t_c=round(float(dal[g >= tc_][0]), 1),
+                 integral_rate_minus_change_deg=round(float(np.trapezoid(dal, g) - (al[-1] - al[0])), 2),
+                 note="continuity needs rate_at_0 = rate_at_0p5_mirrored and the two t_c rates equal"))
+    return 0
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1]
     sys.exit({"digitise": lambda: digitise(sys.argv[2:]), "checks": checks, "gap": gap,
               "reading_checks": reading_checks, "figure": figure,
               "amend_g": lambda: amend_g(sys.argv[2]), "figure_amend": lambda: figure_amend(sys.argv[2]),
-              "amend_k": lambda: amend_k(sys.argv[2])}[cmd]())
+              "amend_k": lambda: amend_k(sys.argv[2]),
+              "amend2": amend2,
+              "amend2_diag": lambda: amend2_diag(sys.argv[2])}[cmd]())

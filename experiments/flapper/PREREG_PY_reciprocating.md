@@ -382,3 +382,97 @@ applies to the closed curves.
 **K: reported not reconstructable in this stage.** Its pitch axis is not stated and the drawn rod does not fix it,
 and the rotation angle's zero and sign are defined in a figure not downloaded. K is not run; P3 is not decided. The
 authors' kinematic data or a stated pitch axis would be needed.
+
+## Result under amendment 2 (2026-12-03): stopped before the runs
+
+**One strip number now exists, so disclose it first.** While building the rig, a timing probe ran G-mid for 2 cycles
+(kept: cycle 2), inflow on, base PCHIP closure, with the defects in items 3 and 4 below. It read stroke-mean
+CL 1.869 (1.09 times the stated 1.71). It is not a result; it is recorded as row `py_a2_probe`. Anything written after
+this point is written after that number. No other strip run was made, and `amend2` (the full run set) was not
+launched. New rows: stages `py_a2_*`. Code: `py_rig.py` (`closure2`, `kin_table`, `run_g`, `check3`, `amend2`,
+`amend2_diag`).
+
+### What stops it
+
+1. **G-hi has no accepted closure.** All four (PCHIP, clamped spline, PCHIP with the snapshot at +-2 deg) are
+   non-monotone, overshooting by 0.0008-0.0012 deg in the last 0.0003 T. That is 40 times below one pixel of the
+   reading (0.04 deg). The cause is structural: G-hi's digitised start slope is +12.6 deg per T (fit over 0.006 T),
+   so the mirrored end slope is negative, and any C1 curve rising to 142.8 deg then has to turn over. Under the rule
+   G-hi is not run, and without G-hi, P1 and the rival cannot be decided whatever G-mid gives. Whether the
+   monotonicity test gets a tolerance (for instance the reading's resolution) is the coordinator's call.
+2. **The exit node (t_c, 55 deg) is not on the digitised curve; this was my error in the earlier report.** t_c is
+   where the bold line's top edge meets the frame, while the centreline is still lower. The closed curve therefore
+   steps at t_c, and two candidate nodes exist; I picked neither (`py_a2_exit`):
+
+   | case | centreline at t_c | step at t_c | centreline slope from unclipped columns | centreline reaches 55 at |
+   |---|---|---|---|---|
+   | G-hi | 53.1 deg | 1.9 deg | 343 deg per T | t/T 0.430 |
+   | G-mid | 52.8 deg | 2.2 deg | 462 deg per T | t/T 0.4316 |
+   | G-eff | 50.5 deg | 4.5 deg | 1,035 deg per T | t/T 0.436 |
+
+   G-hi's last samples sit on a flat 53.09 deg, where the dashed line at t/T 0.424 interrupts the mask. Panel i
+   (t/T 0.424) agrees with the curve there (residuals at most 0.6 deg, earlier rows).
+3. **The start is under the line's end cap, so alpha(0) and the start slope depend on how they are read.**
+   - At the left frame the line spans about 2 deg vertically (G-mid: top edge 51.0, centre 50.0, bottom 49.0;
+     stated 51).
+   - The start slope depends on the fit window. For G-mid it is -155 / -206 / -292 / -322 deg per T over
+     0.004 / 0.006 / 0.01 / 0.02 T, and G-eff behaves alike (`py_a2_start`). (That row's `line_width_T` field is the
+     line's vertical width in degrees, not in T.)
+   - Amendment 2 fixes no window, and both the 180 - alpha(0) node and the mirrored slope inherit the choice.
+4. **The rig's commanded pitch rate was discontinuous; this is a rig defect and was found before any run.** At t = 0
+   it commanded +58 deg per T where the curve falls at -206 (G-mid), because the curve is held flat before its first
+   sample at 0.0012 T. At t_c it stepped from 205 (smoothed visible curve) to 526 (the closure's exit slope). The
+   integrated rate misses the angle change by 1.8-4.8 deg (`py_a2_rate`). This must be fixed in the rig, by the
+   start and exit estimators shared between angle and rate, before any run.
+
+### Decisions needed, to freeze before any trace is seen
+
+| item | decision |
+|---|---|
+| (i) | a monotonicity tolerance, or another rule, for G-hi |
+| (ii) | the exit node: the last unclipped centreline sample, or the centreline's 55-deg crossing |
+| (iii) | the slope-fit window at both ends, and how alpha(0) is read under the end cap (centre or stated 51) |
+| (iv) | how the +-2 deg floor moves the nodes (all nodes, or the visible curve only) |
+| (v) | the P2 metric |
+
+For (v), proposed: P2 holds if more than half of the strip's positive excess over the measured CL(t) on
+[0, t_c) lies in t/T 0.2-0.45, and the mean of (strip - measured) is negative from the rotation start to t_c.
+
+### Checks, predictions, outcome
+
+| item | state |
+|---|---|
+| check 3 | the visible samples are reproduced to 0.008 deg; the closure nodes are not met at the t_c junction (items 2 and 4); not passed |
+| check 4 | passed (earlier row) |
+| checks 1 and 2 | stand |
+| P1 | not decided |
+| P2 | not decided |
+| P3 | not decided |
+| Rival | not decided |
+
+**Outcome rule: "Otherwise: not decided by these data."**
+
+`figures/PY_traces.png` was not redrawn (no strip traces exist), so it still shows amendment 1's closures.
+
+**Measured:** every number above. **Inferred:** that the end cap biases the start, from the edge geometry; the
+paper's stated 51 matches the top edge, not the centre. **Not checked:** the amendment-2 closures were not drawn.
+
+## Amendment 3 (2026-12-03), written after the stop above
+
+**Disclosed:** one strip number was seen before this amendment: a timing probe (row `py_a2_probe`; G-mid, 2 cycles,
+inflow on, the base closure with the off-curve exit node and the discontinuous pitch rate) read stroke-mean CL 1.869,
+1.09 of the stated 1.71. It is not a result. The choices below are mechanical rules fixed without reference to it;
+predictions P1-P3, the rival, the bands and the outcome rules are unchanged.
+
+- **Exit node:** the centreline's 55 deg crossing (on the curve), not the frame edge.
+- **alpha(0) and end slopes:** the digitised centreline, slopes by a least-squares line over the first and last 0.01 T
+  of the unclipped curve. Bracket variants: windows 0.004 T and 0.02 T.
+- **Monotonicity:** a closure is monotone if it never reverses by more than 0.04 deg (one pixel of the reading).
+- **The +-2 deg floor:** the whole alpha(t), nodes included, shifted by +2 and -2 deg, run as two variants of the base
+  closure.
+- **Pitch rate:** the rig commands the interpolant's own derivative, so the pitch rate is continuous at t_c and at
+  reversal; the rate integrated over each window must reprint the angle change to 0.05 deg (added to check 3).
+- **P2 metric:** P2 holds if more than half of the strip's excess over the measured CL on [0, t_c) lies in t/T
+  0.2-0.45, and the strip reads below the measurement on average from the start of the end-of-stroke rotation to t_c.
+- The bracket of each case is the union over every accepted variant (closures, windows, floor shifts) and both inflow
+  settings are reported separately as frozen.
