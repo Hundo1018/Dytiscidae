@@ -366,3 +366,41 @@ Fixed now:
   sampled function object reads 7.2, near the tip), the cell was not located and no half-time-step pair was run.
   The hind ratio is against the fore-alone control. The force-through-the-beat figure and the shoulder moment peak
   listed for the single wing were not produced for the pair.
+
+## 2026-12-03: before the lift-law repair (authorised by the user today), what the stored rows and one re-run say
+
+Read before any repair is written; nothing in the solver is changed.
+
+**1. The steady law already agrees with the measured revolving wing and with Q2.** `w5_separated.revolve` re-run today
+under the current default (`stall_law = "table"`, `CN_LEV = 3.4`; R = 0.33 m, c = 0.10 m, Re 54,000, inflow on, the Q2
+geometry): Cv / Ch 1.324 / 0.777 at 30 deg, **1.529 / 1.295 at 40 deg**, 1.566 / 1.578 at 45, 1.557 / 1.867 at 50.
+At 40 deg the outside solver's Q2 read 1.520 / 1.268 (strip +0.6 % / +2.1 %); Usherwood's pigeon wing 1.48-1.49 /
+0.86-1.02 (the horizontal force is W5's known excess for a cambered wing). The robofly fit's normal coefficient
+(resultant / sin a) is 3.63, 3.55, 3.51, 3.48 at 30, 40, 45, 50 deg, so `CN_LEV = 3.4` is that fit, not above it. The
+line at the top of this file that put the solver's normal coefficient (3.3-3.4) beside the fit's *resultant*
+(2.06-2.48) compared different quantities; under `CL = CN sin a cos a, CD = CN sin^2 a` the resultant is CN sin a.
+The measured Reynolds trend of the normal coefficient (robofly 3.5 at Re 136; Q2 3.08 and pigeon 2.66-2.81 at Re 5e4)
+is 10-22 %, and at the Q2 point the strip solver already matches.
+
+**2. Where the hover gap sits** (`figures/PX_hover_force_through_beat.png`; stored rows only: `results/PX_ref_hover.json`,
+`px/hist_hover_L0.npz`). Mean vertical force by half-beat, strip (inflow off) / outside solver:
+
+| half-beat | 1 (ramp) | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| strip, inflow off, N | -4.80 | 6.67 | 7.42 | 7.37 | 7.45 | 7.38 | 7.42 | 7.38 |
+| strip, inflow on, N | -3.65 | 6.43 | 7.20 | 7.04 | 6.99 | 6.98 | 6.89 | 6.96 |
+| outside solver, N | -3.34 | 4.95 | 4.99 | 4.67 | 4.64 | 4.67 | 4.62 | 4.66 |
+| ratio (inflow off) | | 0.742 | 0.673 | 0.634 | 0.623 | 0.633 | 0.623 | 0.631 |
+
+- The excess is in mid-stroke: phase-mean peaks 16-17 N in the strip against 8.5-11 N; at each reversal the strip goes
+  to -2 N where the outside solver stays at 0 to +4 N (strip below it there).
+- The ratio is 0.74 on the first full half-stroke from rest and settles at 0.63 by the fourth: part of the gap grows as
+  the wing's own wake develops (the strip's per-machine inflow takes 6 % off), and about 0.74 of it is there before
+  much wake exists.
+
+**Reading.** On the steady revolving wing at the hover's Reynolds number the strip law matches both the outside solver
+and the measurement, so changing the steady coefficients would break that agreement and is not supported by measured
+data. The gap is specific to the reciprocating stroke (mid-stroke force under reciprocation, the wing in its own
+downwash, the reversals). The repo holds no measured reciprocating force trace at Re 1e4-1e5 (stated at the top of
+this file), so a repair "from measured data" has no target yet; one set from the outside solver would use the test as
+its own reference. What to do next is put to the user before any repair is pre-registered.
