@@ -32,3 +32,35 @@ What the abstracts suggest (inference, not measured here): rows 1 and 3 describe
 separates and leaves lift lower for the rest of the stroke at Re 1e4-6e4, which is the shape of the outside solver's
 mid-stroke deficit and is what the strip solver's LEV model (full strength through each half-stroke at low Rossby
 number) does not do. Row 2 says mean lift does not fall with Re above ~6e3 under reciprocation, up to 1.3e4.
+
+## 2026-12-03, later: two open files downloaded (with the user's permission) and read
+
+Files in `sections/reciprocating/raw/` (gitignored, untrusted, not executed; text extracted with `python3 -I` / `pdftotext`):
+`kwon2025_supp.docx` (1.7 MB, Supplementary Information), `kwon2025_article.html` (0.4 MB, the article page),
+`gehrke2021_arxiv.pdf` (9.1 MB, arXiv 2007.15729).
+
+**Kwon & Chang 2025, Table S1** (water tank, 3-DOF robot, ensemble of ~50 cycles after the first 3-4, wake developed;
+CL on 1/2 rho U_tip^2 S r2^2 with U_tip = 2 phi R f; uncertainty at most 3.12 %). Rows with the rigid hummingbird wing
+(EI_non 2,704-22,696) and the other two wings:
+
+| motion | Re | CL bumblebee wing | CL hawkmoth wing | CL hummingbird wing | CD (hummingbird wing) |
+|---|---|---|---|---|---|
+| bumblebee | ~2,760 | 1.7099 | 1.7277 | 1.6295 | 1.2148 |
+| hawkmoth | ~5,100 | 2.0183 | 2.0251 | 1.7065 | 1.7276 |
+| hummingbird | ~10,130 | 1.6873 | 1.7172 | 1.6263 | 1.2006 |
+
+Kinematics are third-order Fourier fits shown as figures only (article Fig. 2b, Supplementary Fig. S1); not tabulated.
+
+**Gehrke & Mulleners 2021** (water, rigid rectangle c 34 mm, R 107 mm plus a root cut-out R0, sinusoidal stroke of
+180 deg peak to peak, 0.25 Hz, k 0.19, Re 4,895; CL on 1/2 rho R c U^2 with U = 2 phi f R2, the stroke-average speed at
+R2). The pitch profiles are a parametrised family optimised by a genetic algorithm; reproducing one needs its
+parameters and R0, not yet extracted.
+
+**A rough cross-check, not a result.** For a sinusoidal stroke the mean of the squared speed is pi^2/8 = 1.234 times
+the square of the mean speed, so a coefficient on the mean speed is 1.234 times one on the mean dynamic pressure.
+Kwon's hummingbird row (1.626 at Re 1e4, wake developed) is then about 1.32 on a mean-dynamic-pressure basis. On that
+basis the PX hover reads 2.34 in the strip solver and 1.47 in the outside solver (`PREREG_PX_cfd.md`: 7.403 N and
+4.647 N on 3.16 N of q S per wing). Different wing (AR, planform, flexibility), different kinematics (incidence
+history, deviation, an unknown non-sinusoidal stroke): it does not test the strip solver. It says only that a
+measured reciprocating wing at Re 1e4 sits near the outside solver's figure, not near the strip solver's. The test is
+the strip solver run on a measured case's own geometry and kinematics.
