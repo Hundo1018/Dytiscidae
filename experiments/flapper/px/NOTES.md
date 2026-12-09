@@ -618,3 +618,85 @@ hover_L0` (the gate), `post_pair.py pair_L0`, `post_pair.py <id> --census 0.444 
 ### 2026-11-30 14:40: production runs read
 `pair_ctl` and `pair_L0` both ended rc 0 (2,566 steps; 26,930 s and 25,234 s). The reading is the last section of
 `PREREG_PX_cfd.md` (r_pair 0.501 / 0.533); state and next steps in `HANDOFF_2026-11-30.md`. Fields not pruned.
+
+## PZ (PREREG_PZ_cfd_reciprocating.md, frozen at 353ec00): Gehrke's reciprocating plate, 2026-12-03
+
+Written before any PZ force was read.
+
+- **Kinematics**: `px/pz_kin.py` exports PY's `curve3` (reading A, PCHIP, 0.01 T windows, no shift; amendment 3's
+  base) as Hermite nodes, `px/pz_kin_<case>.json` (export error 6e-14 deg). Stroke and pitch as `py_rig.run_g3`
+  (phi = -(pi/2) cos 2 pi f t; gamma = alpha - 90 / 90 - alpha), pitch axis at the quarter chord, R0 0.033 m,
+  R 0.107, c 0.034. Unit chord, U = 2 Phi f R2 = 1 (tripwire: mean |phi_dot| R2/c = 1 to 1e-4), rho 1,
+  nu = 1/4905.4 (the paper's nu 1.00e-6). PY's strip ran FRESHWATER (nu 1.004e-6, Re 4,886); not changed here.
+- **Frame**: x_cfd = z_in, y_cfd = -x_in, z_cfd = -y_in; lift = +x_cfd. Mesh posed at the t = 0 pose. The table
+  holds one row per solver step over 8 cycles. Relative rotation = Rx(a) Rz(c): Euler middle angle 3.5e-15 deg,
+  reconstruction 7e-16.
+- **Mesh**: PX level 0 scaled by 1/0.2576, span count 36 x R/c / 2.135 -> 54, plate 1.16 % c, 2 cells thick.
+  `far` = 8 + swept excess (5.2 c) -> 13.3 c; measured minimum distance from the outer boundary to the swept
+  volume 11.5 c (level 0), 9.7 c (coarse). 353,808 cells (coarse 67,656). Max non-orthogonality 47.8 deg against
+  PX's 31-34; checkMesh OK.
+- **Time step**: PX's rule, dt = 3.03 h_min / U_tip,rms with U_tip,rms the tip mid-chord rms speed (1.715), h_min
+  the level-0 thickness cell, rounded to a multiple of 40 per cycle: 1,680 steps per cycle (dt 0.010103). The coarse
+  case keeps it. dt/2 is exactly half: 3,360 per cycle, with its own table.
+- **Motion check**: 13 moveDynamicMesh samples over phases 0.24-0.96 of cycles 1-7, through both reversals.
+  Moved points against Qrel(t) x(0): at most 5.6e-12 c. Plate corners against py_rig's own MuJoCo rig (`_rig`,
+  mj_forward at the same phi, gamma): at most 3.5e-12 c; tolerance 1e-6 c. Passed on all five cases
+  (`post_pz.py motioncheck`, rows `pz_motion_check`).
+- **Read conventions (fixed now)**:
+  - cycle k is (k-1) T < t <= k T;
+  - CL = F_lift / (0.5 R/c);
+  - periodicity: cycle 6's mean within 5 % of cycle 5's, then read 5-6; else extend to 8 and read 7-8 under the
+    same rule; else start-up value, no band;
+  - time-step check on the read window's CL; r_m = read CL / stated stroke mean (2.09 / 1.71 / 1.20, PY's
+    denominator), with the digitised half-stroke mean (reading A) beside it. If the two denominators class a case
+    differently, that is reported, not chosen.
+- **Restart**: `case.py resume <id> <np> <timeout> <mem> <cpus> [end_cycles]` continues in the existing processor
+  dirs (tested on `pz_rtest`, coarse, 20 + 20 steps; time and forces continuous). `case.py run` re-decomposes and
+  restarts from 0.
+- **Schedule**:
+  - fast cores 0,2,4,6,8,10: `pz_gmid_dt2`, then `pz_ghi`;
+  - slow cores 12-17: `pz_gmid`, `pz_geff`, `pz_gmid_coarse`;
+  - 6 ranks each, at most two jobs at once.
+- **Launched 11:30** (`case.py run`, 6 ranks, cap 50,000 s, MemoryMax 4.5 G):
+  - unit `px-pz-gmid-dt2` on the fast cores;
+  - unit `px-pz-gmid` on the slow cores.
+- **Rates over the first 50 steps, both jobs loaded:**
+
+  | case | cores | s per step | steps | predicted |
+  |---|---|---|---|---|
+  | `pz_gmid_dt2` | fast | 2.06 | 20,160 | 11.5 h, under the 12 h rule (run) |
+  | `pz_gmid` | slow | 3.38 | 10,080 | 9.5 h (run) |
+
+  Memory available with both running: 5.4 GB.
+- **12:20, past the first reversal** (`pz_gmid` at step 1,003, `pz_gmid_dt2` at step 1,772):
+
+  | case | s per step overall | Courant max, near wing | Courant max, anywhere | where the anywhere max sits |
+  |---|---|---|---|---|
+  | `pz_gmid` | 2.99 | 4.7 | 12.0, at step 758 (before reversal) | outer cells about 18 c from the axis, which the solid-body motion sweeps fastest |
+  | `pz_gmid_dt2` | 1.70 | 2.6 | 6.0 | |
+
+  - No crash. The `nan|error` grep counts only the continuity-error lines.
+  - Lift is positive in the first half-stroke (CL about 1.4 at t 10).
+  - Predicted ends: about 20:00 and 21:00.
+
+### 2026-12-09: the interruption, the restart check, the resume (coordinator; still no PZ force read)
+
+- **What stopped the runs.** The machine was rebooted from the desktop at 12-03 19:36:18 (`journalctl`: "The system will
+  reboot now!"); both units were stopped with it. `pz_gmid` had reached t = 93.97 (5.54 of 6 cycles; last saved time
+  93.3556 = 5.5 cycles), `pz_gmid_dt2` t = 77.48 (4.56 cycles; last saved 76.3819 = 4.5 cycles). `pz_ghi`, `pz_geff`
+  and `pz_gmid_coarse` were built and motion-checked and had not started. No solver ran between 12-03 and 12-09.
+- **Restart check, run before resuming** (`pz_rtest`, coarse family, 2 ranks: 20 steps, then `case.py resume` for 20
+  more, against `pz_rtest_ref`, the same case run 40 steps without interruption): steps 1-20 of the two runs agree
+  to 7e-7 of the force scale (run-to-run noise); steps 21-40, resumed against uninterrupted, agree to at most 4.0e-6
+  relative in the lift-axis force and 3.5e-6 in the other in-plane component (row `pz_restart_check`). A resume is the
+  uninterrupted run to that level; the read rules (5 % and 3 %) are five orders above it.
+- **Backup before resuming:** `.cfd/cases/PX/_pz_backup_1209/` holds each case's last saved time of every processor,
+  `postProcessing`, `system` and `px_meta.json` (107 MB and 110 MB).
+- **Resumed 18:3x** (`case.py resume`, 6 ranks, MemoryMax 4.5 G): unit `px-pz-gmid-r1` on cores 12-17 (cap 10,800 s),
+  `px-pz-gmid-dt2-r1` on 0,2,4,6,8,10 (cap 21,600 s). First steps 93.36573 and 76.38693, i.e. the saved time plus one
+  step. The only warning is the time-precision one. Force rows continue in `postProcessing/forces/<restart time>/`;
+  `forces/0/` keeps the rows up to the kill, so the two files overlap from the restart time to the kill time
+  (93.3556-93.9719 and 76.3819-77.4781): the reader must take each time once.
+- **Queued behind them** (`chain.sh`, units `pz-chain-slow`, `pz-chain-fast`; logs `px/chain_{slow,fast}_1209.log`):
+  slow cores `pz_geff`; fast cores `pz_ghi`, then `pz_gmid_coarse`. A reboot stops all of it again; every run saves
+  each half cycle and resumes the same way.

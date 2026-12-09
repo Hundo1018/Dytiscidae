@@ -10,6 +10,9 @@
     build rev <id> re=136 rc=2.9 alpha=45 [revs=3 level=0 closure=laminar]
     run <id> <n_proc> <timeout_s> [mem_gb]   decompose and start as a transient systemd user unit px-<id>
     movetest <id>                        moveDynamicMesh over the case's motion, points written (motion check)
+    build recip <id> case=G-mid [cycles=6 table_cycles=8 sub=1 coarse=0 np=6]   PZ: Gehrke's reciprocating plate on
+                                         PY's commanded kinematics (px/pz_kin_<case>.json, written by px/pz_kin.py)
+    resume <id> <n_proc> <timeout_s> <mem_gb> <cpus|-> [end_cycles]   continue a decomposed case from its latest time
 
 Cases live in /home/hundo/Projects/Dytiscidae/.cfd/cases/PX/<id>.  Every case moves its whole mesh as a solid body
 through still fluid (inertial frame; outer boundary: pressureInletOutletVelocity / totalPressure 0).
@@ -296,6 +299,218 @@ def build_rev(cid, **o):
     return meta
 
 
+# ------------------------------------------------------------------------------------------------------------------
+# PZ (PREREG_PZ_cfd_reciprocating.md): Gehrke & Mulleners' reciprocating plate on PY's commanded kinematics.
+# Inertial frame of py_rig: z the stroke axis (lift +z), the span along x at phi = 0, pitch about the span through the
+# origin, pitch axis at the quarter chord, leading edge up at gamma = 0.  The CFD frame renames it,
+#     x_cfd = z_in,  y_cfd = -x_in,  z_cfd = -y_in        (x_cfd = PZ_C x_in; lift = +x_cfd),
+# because there the motion relative to the t = 0 pose, Rz(phi) Rx(gamma) [Rz(phi0) Rx(gamma0)]^T, is exactly
+# Rx(a) Ry(0) Rz(c): tabulated6DoFMotion's middle angle is identically zero (checked at build: max |b| printed).
+PZ_C = np.array([[0.0, 0.0, 1.0], [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]])
+PZ_MROT = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])   # mesh frame -> inertial at phi = gamma = 0
+
+
+def pz_kin(case):
+    return json.loads((HERE / f"pz_kin_{case}.json").read_text())
+
+
+def pz_angles(kin, t):
+    """phi(t), gamma(t) in radians at case time t (unit chord, U = 1), as py_rig.run_g3 commands them"""
+    from pz_kin import hermite
+    fs = kin["f"] * kin["c"] / kin["U"]
+    t = np.asarray(t, float)
+    tau = np.mod(t * fs, 1.0)
+    h2 = tau >= 0.5
+    tl = np.where(h2, tau - 0.5, tau)
+    A = np.radians(hermite(kin["X"], kin["Y"], kin["D"], tl))
+    gam = np.where(h2, np.pi / 2 - A, A - np.pi / 2)
+    phi = -(kin["stroke_pp"] / 2) * np.cos(2 * np.pi * fs * t)
+    return phi, gam
+
+
+def pz_Qin(kin, t):
+    phi, gam = pz_angles(kin, np.atleast_1d(t))
+    return np.array([MO.rz(p) @ MO.rx(g) for p, g in zip(phi, gam)])
+
+
+def pz_Qrel(kin, t):
+    """CFD-frame rotation from the t = 0 pose to the pose at t (arrays over t)"""
+    Q0 = pz_Qin(kin, 0.0)[0]
+    Q = pz_Qin(kin, t)
+    return np.einsum("ij,njk,lk->nil", PZ_C, np.einsum("nij,kj->nik", Q, Q0), PZ_C)
+
+
+def pz_ref(kin, x_m):
+    """mesh-frame points (unit chord; plate chord y in [-0.5, 0.5], leading edge at +0.5) -> inertial at phi = gamma = 0
+    (pitch axis, y_m = +0.25, on the inertial x axis)"""
+    return x_m @ PZ_MROT.T + np.array([0.0, 0.0, -kin["pitch_axis_from_le"]])
+
+
+def pz_pose0(kin):
+    Q0 = pz_Qin(kin, 0.0)[0]
+    return lambda x_m: pz_ref(kin, x_m) @ Q0.T @ PZ_C.T
+
+
+def build_recip(cid, **o):
+    """PZ: unit chord, U = 2 Phi f R2 = 1, rho 1, nu = 1/Re (Re on the paper's nu); whole-mesh solid-body motion
+    (stroke + pitch) from PY's commanded kinematics, one table row per solver step, CofG at the origin (both axes
+    pass through it).  Options: case=G-hi|G-mid|G-eff, cycles=6, table_cycles=8, sub=1 (dt divisor), coarse=0
+    (coarse plate family; dt, far and motion as level 0), np=6."""
+    case = ROOT / cid
+    shutil.rmtree(case, ignore_errors=True)
+    kin = pz_kin(o["case"])
+    c = kin["c"]
+    R0, R = kin["R0"] / c, kin["R"] / c
+    re_ = kin["re"]
+    fs = kin["f"] * c / kin["U"]
+    T = 1.0 / fs
+    cycles, tcyc = float(o.get("cycles", 6)), int(o.get("table_cycles", 8))
+    sub, coarse = float(o.get("sub", 1)), int(o.get("coarse", 0))
+    s = 1.0 / CHORD
+    # tripwire: the mean stroke speed at R2 is the unit of speed
+    tt = np.linspace(0.0, T, 200001)
+    ph, _ = pz_angles(kin, tt)
+    u_r2 = float(np.mean(np.abs(np.gradient(ph, tt)))) * kin["R2"] / c
+    assert abs(u_r2 - 1.0) < 1e-4, u_r2
+    # time step: PX's rule dt = 3.03 h_min / U_tip,rms (hover: tip mid-chord rms speed), h_min the level-0 thickness
+    # cell whatever the family (the coarse case keeps the base dt), rounded to a multiple of 40 steps per cycle
+    tq = np.linspace(0.0, T, 40001)
+    tip = pz_ref(kin, np.array([[R0 + R, 0.0, 0.0]]))[0]
+    xt = np.einsum("nij,j->ni", pz_Qin(kin, tq), tip)
+    vt = np.gradient(xt, tq, axis=0)
+    u_tip_rms = float(np.sqrt(np.mean((vt ** 2).sum(1))))
+    h_min = 0.003 * s / RES["nt"]
+    dt0 = 3.03 * h_min / u_tip_rms
+    n = int(round(int(math.ceil(T / dt0 / 40.0)) * 40 * sub))      # sub = 2: exactly half the base step
+    dt = T / n
+    # swept volume in the mesh frame: the plate's corners at every t seen from the pose at every s
+    th = 0.003 * s
+    corners = np.array([[x, y, z] for x in (R0, R0 + R) for y in (-0.5, 0.5) for z in (-th / 2, th / 2)])
+    ts = np.linspace(0.0, T, 241)
+    Qs = pz_Qin(kin, ts)
+    xin = np.einsum("nij,kj->nki", Qs, pz_ref(kin, corners))                       # (t, corner, 3)
+    xm = np.einsum("sji,tkj->stki", Qs, xin) - np.array([0.0, 0.0, -kin["pitch_axis_from_le"]])
+    xm = xm @ PZ_MROT                                                              # back to the mesh frame
+    lo = np.array([R0, -0.5, -th / 2]); hi = np.array([R0 + R, 0.5, th / 2])
+    excess = float(max((lo - xm).max(), (xm - hi).max(), 0.0))
+    far = float(o.get("far", math.ceil((8.0 + excess) * 10) / 10 + 0.1))
+    res = dict(COARSE if coarse else RES)
+    for k in ("hwall", "hmid", "hfar", "blend"):
+        res[k] *= s
+    res["far"] = far
+    res["nx"] = 2 * int(round(res["nx"] * R / (0.55 / CHORD) / 2))
+    P = M.Plate(x0=R0, x1=R0 + R, y0=-0.5, y1=0.5, thick=th, camber=0.0, **res)
+    info = finish_mesh(case, P, pz_pose0(kin))
+    X, Y, Zn, _, _, _, _ = M.axes(P)
+    bmin = np.array([X[0], Y[0], Zn[0]]); bmax = np.array([X[-1], Y[-1], Zn[-1]])
+    clear = float(min((xm - bmin).min(), (bmax - xm).min()))                       # boundary to swept volume
+    # motion table: one row per solver step over table_cycles
+    nt = int(round(tcyc * n)) + 2
+    tk = np.arange(nt) * dt
+    Qr = pz_Qrel(kin, tk)
+    a, b, cc = MO.euler_xyz(Qr)
+    ang = np.degrees(np.stack([a, b, cc], 1))
+    rec = np.array([MO.from_euler(*np.radians(r)) for r in ang[:: max(1, nt // 2000)]])
+    rec_err = float(np.abs(rec - Qr[:: max(1, nt // 2000)]).max())
+    lines = [f"({ti:.15g} ((0 0 0) ({ai[0]:.15g} {ai[1]:.15g} {ai[2]:.15g})))" for ti, ai in zip(tk, ang)]
+    (case / "constant" / "motion.dat").write_text(f"{nt}\n(\n" + "\n".join(lines) + "\n)\n")
+    motion = ("solidBodyMotionFunction tabulated6DoFMotion;\nCofG (0 0 0);\ninterpolationScheme linear;\n"
+              "timeDataFileName \"<constant>/motion.dat\";\n")
+    t_end = cycles * T
+    dictionaries(case, nu=1.0 / re_, rho=1.0, dt=dt, t_end=t_end, closure="laminar", cofr=(0, 0, 0), write_steps=n // 2,
+                 motion=motion, n_proc=int(o.get("np", 6)), purge=2)
+    meta = dict(id=cid, kind="recip", case=o["case"], level=0, coarse=coarse, sub=sub, dt=dt, steps_per_cycle=n, period=T,
+                f_star=fs, cycles=cycles, table_cycles=tcyc, t_end=t_end, closure="laminar", rho=1.0, nu=1.0 / re_, re=re_,
+                R0=R0, R=R, chord=1.0, thick=th, pitch_axis_from_le=kin["pitch_axis_from_le"], q_norm=0.5 * R,
+                u_r2_check=u_r2, u_tip_rms=u_tip_rms, h_min=h_min, dt_rule="dt = 3.03 h_min(level 0) / U_tip,rms(tip mid-chord) / sub, "
+                "rounded down to a multiple of 40 steps per cycle", far=far, swept_excess=excess, boundary_to_swept_min=clear,
+                euler_b_max_deg=float(np.abs(ang[:, 1]).max()), euler_reconstruction_err=rec_err, table_rows=nt,
+                C=PZ_C.tolist(), mesh=info, res={k: getattr(P, k) for k in RES}, kin_source=kin["source"])
+    (case / "px_meta.json").write_text(json.dumps(meta, indent=1))
+    return meta
+
+
+def movetest_recip(cid, n=12):
+    """moveDynamicMesh at 12 instants spread over phase (every m steps, m odd and about 0.96 of a twelfth of the run),
+    each on a table row.  Prints max |moved point - Qrel(t) x(0)| over 4000 points (self-consistency of table and
+    convention) and saves the moved plate corners for the independent check against py_rig's MuJoCo rig
+    (`post_pz.py motioncheck`)."""
+    case = ROOT / cid
+    meta = json.loads((case / "px_meta.json").read_text())
+    kin = pz_kin(meta["case"])
+    tmp = ROOT / ("_move_" + cid)
+    shutil.rmtree(tmp, ignore_errors=True)
+    shutil.copytree(case, tmp, ignore=shutil.ignore_patterns("processor*", "postProcessing", "log*"))
+    steps = int(round(meta["t_end"] / meta["dt"]))
+    m = int(0.96 * steps / n) | 1
+    dt = m * meta["dt"]
+    import re as _re
+    cd = (tmp / "system" / "controlDict").read_text()
+    cd = cd[:cd.index("functions")]
+    cd = _re.sub(r"deltaT\s+\S+;", f"deltaT {dt:.15g};", cd)
+    cd = _re.sub(r"endTime\s+\S+;", f"endTime {n * dt + 0.5 * dt:.15g};", cd)
+    cd = _re.sub(r"writeInterval\s+\S+;", "writeInterval 1;", cd)
+    cd = _re.sub(r"purgeWrite\s+\S+;", "purgeWrite 0;", cd)
+    cd = _re.sub(r"timePrecision\s+\S+;", "timePrecision 15;", cd)
+    cd = cd.replace("writeFormat     binary", "writeFormat     ascii").replace("writePrecision  10", "writePrecision  15")
+    cd = cd.replace("application     pimpleFoam", "application moveDynamicMesh")
+    (tmp / "system" / "controlDict").write_text(cd)
+    with open(tmp / "log.move", "w") as fh:
+        subprocess.run(["moveDynamicMesh"], cwd=tmp, stdout=fh, stderr=subprocess.STDOUT, check=True, timeout=3600)
+    _, x0 = M.read_points(tmp / "constant" / "polyMesh" / "points")
+    sel = np.linspace(0, len(x0) - 1, 4000).astype(int)
+    # the plate's 8 corners: nearest reference points to the posed corners
+    th, R0, R = meta["thick"], meta["R0"], meta["R"]
+    cm = np.array([[x, y, z] for x in (R0, R0 + R) for y in (-0.5, 0.5) for z in (-th / 2, th / 2)])
+    cp = pz_pose0(kin)(cm)
+    ic = [int(np.argmin(((x0 - p) ** 2).sum(1))) for p in cp]
+    corner_pick_err = float(max(np.sqrt(((x0[i] - p) ** 2).sum()) for i, p in zip(ic, cp)))
+    dirs = sorted((p for p in tmp.iterdir() if _re.fullmatch(r"[0-9.e+-]+", p.name) and p.name != "0"), key=lambda p: float(p.name))
+    out, T_, C_ = [], [], []
+    for k, d in enumerate(dirs, start=1):
+        if not (d / "polyMesh" / "points").exists():
+            continue
+        _, x = M.read_points(d / "polyMesh" / "points")
+        t = k * dt
+        exp = x0[sel] @ pz_Qrel(kin, t)[0].T
+        e = float(np.abs(x[sel] - exp).max())
+        out.append(dict(t=t, cycle_phase=round((t * meta["f_star"]) % 1.0, 4), step=k * m, max_err=e))
+        T_.append(t); C_.append(x[ic])
+    np.savez(HERE / f"pz_movetest_{cid}.npz", t=np.array(T_), corners_cfd=np.array(C_), corners_mesh=cm, C=PZ_C)
+    shutil.rmtree(tmp, ignore_errors=True)
+    for r in out:
+        print(f"  t {r['t']:.4f} (cycle phase {r['cycle_phase']:.3f}): max |moved point - Qrel x0| {r['max_err']:.2e}")
+    res = dict(id=cid, samples=out, max_err=max(r["max_err"] for r in out), corner_pick_err=corner_pick_err, m=m)
+    (HERE / f"pz_movetest_{cid}.json").write_text(json.dumps(res, indent=1))
+    print(json.dumps({k: v for k, v in res.items() if k != "samples"}))
+    return res
+
+
+def resume(cid, n_proc, timeout, mem_gb=2.5, cpus="", end_cycles=None, app="pimpleFoam"):
+    """PZ: continue a decomposed case from its latest written time (no decomposePar), optionally with endTime raised
+    to end_cycles periods; log to log.<app>.resume<k>, rc to rc.<app> as `run` does.  Unit px-<id>-r<k>."""
+    case = ROOT / cid
+    meta = json.loads((case / "px_meta.json").read_text())
+    if end_cycles is not None:
+        import re as _re
+        t_end = float(end_cycles) * meta["period"]
+        f = case / "system" / "controlDict"
+        f.write_text(_re.sub(r"endTime\s+\S+;", f"endTime {t_end:.10g};", f.read_text()))
+        meta["t_end"], meta["cycles"] = t_end, float(end_cycles)
+        (case / "px_meta.json").write_text(json.dumps(meta, indent=1))
+    k = 1
+    while (case / f"log.{app}.resume{k}").exists():
+        k += 1
+    cmd = (f"taskset -c {cpus} " if cpus else "") + (f"{mpi(n_proc)} {app} -parallel" if n_proc > 1 else app)
+    unit = "px-" + cid.replace("_", "-").replace(".", "-") + f"-r{k}"
+    inner = f"cd {case} && {cmd} > log.{app}.resume{k} 2>&1; echo $? > rc.{app}"
+    full = ["systemd-run", "--user", "--unit", unit, "--collect", "-p", f"MemoryMax={mem_gb}G", "-p", f"RuntimeMaxSec={int(timeout)}",
+            f"--working-directory={CFD}", shutil.which("pixi") or "pixi", "run", "bash", "-c", inner]
+    (case / f"rc.{app}").unlink(missing_ok=True)
+    subprocess.run(full, check=True)
+    return unit
+
+
 def mpi(n):
     pre = os.path.join(os.environ["CONDA_PREFIX"], "lib", "mpich-3.3", "libPstream.so")
     return f"mpiexec -n {n} env LD_PRELOAD={pre}"
@@ -411,6 +626,10 @@ if __name__ == "__main__":
     cmd = sys.argv[1]
     if cmd == "toy":
         toy()
+    elif cmd == "build" and sys.argv[2] == "recip":
+        m = build_recip(sys.argv[3], **kv(sys.argv[4:]))
+        print(json.dumps({k: m[k] for k in ("id", "dt", "steps_per_cycle", "t_end", "far", "boundary_to_swept_min", "u_tip_rms",
+                                             "euler_b_max_deg", "euler_reconstruction_err", "table_rows", "mesh")}, default=str))
     elif cmd == "build":
         fn = build_hover if sys.argv[2] == "hover" else build_rev
         m = fn(sys.argv[3], **kv(sys.argv[4:]))
@@ -418,5 +637,11 @@ if __name__ == "__main__":
     elif cmd == "run":
         print(run(sys.argv[2], int(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5]) if len(sys.argv) > 5 else 2.5,
                   sys.argv[6] if len(sys.argv) > 6 else ""))
+    elif cmd == "resume":     # resume <id> <n_proc> <timeout_s> <mem_gb> <cpus|-> [end_cycles]
+        print(resume(sys.argv[2], int(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5]),
+                     "" if sys.argv[6] == "-" else sys.argv[6], float(sys.argv[7]) if len(sys.argv) > 7 else None))
     elif cmd == "movetest":
-        movetest(sys.argv[2])
+        if json.loads((ROOT / sys.argv[2] / "px_meta.json").read_text())["kind"] == "recip":
+            movetest_recip(sys.argv[2])
+        else:
+            movetest(sys.argv[2])
