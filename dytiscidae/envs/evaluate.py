@@ -589,6 +589,8 @@ def evaluate_tier2(
 
     def measured_segment(dom, *, probe):
         task = schedule_for(dom, rng)
+        env.verification_halves = []
+        jit0, numpy0 = env.solver.jit_steps, env.solver.numpy_steps
         mark = step_mark(env)
         start_time = time.perf_counter()
         seg = run_segment(env, dom, leg_seconds, ctrl, task=task)
@@ -597,6 +599,8 @@ def evaluate_tier2(
         r.verification_legs.append(dict(
             domain=dom.value, probe=probe, seconds_per_half=leg_seconds,
             steps_including_rig=int(env.steps_run - mark[0]),
+            compiled_steps=env.solver.jit_steps - jit0, numpy_steps=env.solver.numpy_steps - numpy0,
+            wave_amplitude=float(sea.amplitude), halves=env.verification_halves,
             wall_s=round(wall, 6), survived=bool(seg.survived),
             failure=seg.failure, competence=float(seg.competence),
             mean_power_w=float(seg.mean_power),

@@ -933,15 +933,15 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 
 | symbol | kind | line | signature | summary |
 |---|---|---:|---|---|
-| `behaviour_descriptor` | function | 696 | `(p: Phenotype, r: MissionResult) -> np.ndarray` | — |
+| `behaviour_descriptor` | function | 700 | `(p: Phenotype, r: MissionResult) -> np.ndarray` | — |
 | `Controller` | class | 44 | — | Everything needed to drive one machine: rhythm, axes, and intent. |
-| `dominates` | function | 739 | `(a: np.ndarray, b: np.ndarray) -> bool` | True when ``a`` is at least as good everywhere and better somewhere. |
+| `dominates` | function | 743 | `(a: np.ndarray, b: np.ndarray) -> bool` | True when ``a`` is at least as good everywhere and better somewhere. |
 | `evaluate_tier1` | function | 307 | `(p: Phenotype, *, spec: MissionSpec \| None=None, controller: Controller \| None=None, segment_seconds: float=10.0, identify_axes: bool=False, seed: int=0, sea_state=None, perturb: dict \| None=None, n_modes: int=6, detail: bool=False, on_step=None) -> MissionResult` | Short dynamic episodes in each domain, plus transitions. |
 | `evaluate_tier1_5` | function | 469 | `(p: Phenotype, *, spec: MissionSpec \| None=None, controller: Controller \| None=None, seconds: float=60.0, seed: int=0, domain: Domain \| None=None, competences: dict \| None=None, sea_state=None) -> SegmentResult` | One long leg, run only on designs the search has decided to promote. |
 | `evaluate_tier2` | function | 523 | `(p: Phenotype, *, spec: MissionSpec \| None=None, controller: Controller \| None=None, seed: int=0, time_compression: float=12.0, sea_state=None, tier1: MissionResult \| None=None, label_all_media: bool=False) -> MissionResult` | The real mission schedule, with disturbances and a random start domain. |
 | `finalise_tier1` | function | 168 | `(r: MissionResult, clamped_any: bool) -> None` | Turn measured segments and transitions into mission_fraction, and flag |
-| `fitness` | function | 745 | `(p: Phenotype, r: MissionResult, spec: MissionSpec \| None=None) -> float` | Scalar quality within a behaviour cell. |
-| `objectives` | function | 722 | `(p: Phenotype, r: MissionResult) -> np.ndarray` | The objective vector used to decide who occupies a cell. |
+| `fitness` | function | 749 | `(p: Phenotype, r: MissionResult, spec: MissionSpec \| None=None) -> float` | Scalar quality within a behaviour cell. |
+| `objectives` | function | 726 | `(p: Phenotype, r: MissionResult) -> np.ndarray` | The objective vector used to decide who occupies a cell. |
 | `record_steps` | function | 156 | `(r: MissionResult, part: str, mark: tuple, env) -> None` | Add the steps ``env`` took since ``mark`` to ``r.steps[part]``. |
 | `run_segment` | function | 263 | `(env: TriphibianEnv, dom: Domain, seconds: float, ctrl, *, scatter_seed: int \| None=None, task=None, on_step=None) -> SegmentResult` | One scored segment: reset, scatter, task, rollout -- a pair in water and land. |
 | `SharedController` | class | 113 | `(Controller)` | A controller carrying a `SummedPolicy`, kept pointed at the right basis. |
@@ -1079,7 +1079,7 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 
 | symbol | kind | line | signature | summary |
 |---|---|---:|---|---|
-| `air_task` | function | 3096 | `(turn: float, height: float) -> float` | Air's task score: the turn response, qualified by holding height. |
+| `air_task` | function | 3111 | `(turn: float, height: float) -> float` | Air's task score: the turn response, qualified by holding height. |
 | `airworthiness` | function | 344 | `(p: Phenotype) -> list[str]` | Which flight gates a design fails, as reasons.  Empty means none. |
 | `command_statistics` | function | 114 | `(commands) -> tuple[float, float] \| None` | How much, and how erratically, a controller's commands move. |
 | `Domain` | class | 66 | `(str, Enum)` | — |
@@ -1087,8 +1087,8 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 | `MissionResult` | class | 183 | — | Aggregate of a whole evaluation, at whatever fidelity produced it. |
 | `MissionSpec` | class | 79 | — | The mission the user specified, with every number left adjustable. |
 | `morphology_channels` | function | 491 | `(*, mass: float, density_ratio: float, wing_area: float, span: float, aspect_ratio: float, wing_loading: float, n_actuated: int, battery_wh: float) -> np.ndarray` | The eight body-identity channels, from scalars rather than a phenotype. |
-| `pair_partner_of` | function | 3129 | `(seg: SegmentResult) -> dict` | What the second half of an antipodal pair needs from the first. |
-| `paired_turn` | function | 3107 | `(signed: float, factor: float, partner: dict \| None) -> tuple` | ``(signed, factor, mean)`` for the air turn as one half of a mirrored pair. |
+| `pair_partner_of` | function | 3144 | `(seg: SegmentResult) -> dict` | What the second half of an antipodal pair needs from the first. |
+| `paired_turn` | function | 3122 | `(signed: float, factor: float, partner: dict \| None) -> tuple` | ``(signed, factor, mean)`` for the air turn as one half of a mirrored pair. |
 | `rotor_lift_ratio` | function | 332 | `(p: Phenotype) -> float` | Static thrust of every propeller at top speed, in air, over the weight. |
 | `SegmentResult` | class | 139 | — | What one stretch of operating in one domain produced. |
 | `TriphibianEnv` | class | 521 | — | A compiled machine in the triphibian world, steppable by a controller. |
@@ -1097,33 +1097,33 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 | `MissionSpec.transitions` | property | 110 | `(self) -> list[str]` | — |
 | `SegmentResult.cost_of_transport` | property | 175 | `(self) -> float` | Dimensionless energy per unit distance per unit weight. |
 | `TriphibianEnv.__init__` | method | 608 | `(self, phenotype: Phenotype, *, sea_state: SeaState \| None=None, current: np.ndarray \| None=None, wind: np.ndarray \| None=None, timestep: float=0.004, seed: int=0, perturb: dict \| None=None, detail: bool=False) -> None` | ``detail`` draws the surfaces as the shape the fluid solver reads |
-| `TriphibianEnv.body_twist` | method | 1354 | `(self) -> np.ndarray` | Root body velocity in its own frame: [vx vy vz wx wy wz]. |
-| `TriphibianEnv.clearance` | method | 1489 | `(self) -> float` | `_clearance_now`, remembered for the state it was computed on. |
-| `TriphibianEnv.clearance_many` | method | 1508 | `(envs, active=None) -> None` | Fill the `clearance` memo of every (active) machine in one array |
-| `TriphibianEnv.depth` | method | 1428 | `(self) -> float` | — |
-| `TriphibianEnv.flap_travel` | method | 952 | `(self, phases: int=16) -> float` | Peak-to-peak actuated-joint travel over one cycle, in radians. |
-| `TriphibianEnv.flies_level` | method | 1101 | `(self) -> bool` | Whether ``level_margin`` clears ``LEVEL_GATE`` (ROADMAP AD). |
-| `TriphibianEnv.ground_height` | method | 1452 | `(self, x: float, t: float \| None=None) -> float` | Height of whatever is underneath position ``x``: water, or beach. |
-| `TriphibianEnv.ground_heights` | method | 1461 | `(self, xs: np.ndarray, t: float \| None=None) -> np.ndarray` | Vectorised ``ground_height``. |
-| `TriphibianEnv.ground_support` | method | 1379 | `(self) -> float` | Share of the machine's dry weight the terrain is carrying right now. |
-| `TriphibianEnv.held_still_params` | method | 1406 | `(self) -> CPGParams` | The base gait with every actuator held still: the still machine of |
-| `TriphibianEnv.identify` | method | 3056 | `(self, domain: Domain, *, probe_time: float=1.2, n_probes: int=24, seed: int=0, max_modes: int=6) -> MobilityBasis` | Discover this body's control axes in one medium. |
-| `TriphibianEnv.launch_pitch` | property | 922 | `(self) -> float` | Nose-up attitude the air segment begins at, radians. |
-| `TriphibianEnv.launch_speed` | property | 890 | `(self) -> float` | Airspeed the air segment begins at: the speed at which this design's |
-| `TriphibianEnv.level_margin` | method | 1109 | `(self)` | Can this machine hold height *and* speed, with its own actuators? |
-| `TriphibianEnv.lift_margin` | property | 938 | `(self) -> float` | Best lift this body makes at the top of the speed band, over its weight. |
-| `TriphibianEnv.morphology_context` | property | 1592 | `(self) -> np.ndarray` | Who this machine *is*, as eight bounded numbers. |
-| `TriphibianEnv.observation` | method | 1631 | `(self, target: 'Domain \| None'=None) -> np.ndarray` | What the controller senses, plus what it is being asked to do. |
-| `TriphibianEnv.reset` | method | 759 | `(self, domain: Domain, *, randomise: bool=True) -> None` | — |
-| `TriphibianEnv.restore` | method | 1345 | `(self, snap: tuple) -> None` | — |
-| `TriphibianEnv.rollout` | method | 1795 | `(self, duration: float, *, params: CPGParams \| None=None, policy=None, basis: MobilityBasis \| None=None, domain: Domain=Domain.AIR, control_hz: float=25.0, on_step=None) -> SegmentResult` | Run one segment and measure what happened. |
-| `TriphibianEnv.root_pos` | method | 1425 | `(self) -> np.ndarray` | — |
-| `TriphibianEnv.scatter` | method | 793 | `(self, rng, *, strength: float=1.0, pose=None) -> None` | Widen the initial condition, from a caller-supplied generator. |
-| `TriphibianEnv.servo_command` | method | 1768 | `(self, target_angles) -> np.ndarray` | ``ctrl`` for these target angles: the target plus the servo's |
-| `TriphibianEnv.snapshot` | method | 1342 | `(self) -> tuple` | — |
-| `TriphibianEnv.step` | method | 1777 | `(self, target_angles: np.ndarray) -> bool` | Advance one timestep.  Returns False when the battery is flat. |
-| `TriphibianEnv.task_channels` | method | 1716 | `(self, R=None, ph=None) -> np.ndarray` | Six channels saying what the current phase asks for. |
-| `TriphibianEnv.thrust_margin` | method | 980 | `(self, phases: int=16) -> float` | What the flapping adds forward, over the airframe's own drag. |
+| `TriphibianEnv.body_twist` | method | 1355 | `(self) -> np.ndarray` | Root body velocity in its own frame: [vx vy vz wx wy wz]. |
+| `TriphibianEnv.clearance` | method | 1490 | `(self) -> float` | `_clearance_now`, remembered for the state it was computed on. |
+| `TriphibianEnv.clearance_many` | method | 1509 | `(envs, active=None) -> None` | Fill the `clearance` memo of every (active) machine in one array |
+| `TriphibianEnv.depth` | method | 1429 | `(self) -> float` | — |
+| `TriphibianEnv.flap_travel` | method | 953 | `(self, phases: int=16) -> float` | Peak-to-peak actuated-joint travel over one cycle, in radians. |
+| `TriphibianEnv.flies_level` | method | 1102 | `(self) -> bool` | Whether ``level_margin`` clears ``LEVEL_GATE`` (ROADMAP AD). |
+| `TriphibianEnv.ground_height` | method | 1453 | `(self, x: float, t: float \| None=None) -> float` | Height of whatever is underneath position ``x``: water, or beach. |
+| `TriphibianEnv.ground_heights` | method | 1462 | `(self, xs: np.ndarray, t: float \| None=None) -> np.ndarray` | Vectorised ``ground_height``. |
+| `TriphibianEnv.ground_support` | method | 1380 | `(self) -> float` | Share of the machine's dry weight the terrain is carrying right now. |
+| `TriphibianEnv.held_still_params` | method | 1407 | `(self) -> CPGParams` | The base gait with every actuator held still: the still machine of |
+| `TriphibianEnv.identify` | method | 3071 | `(self, domain: Domain, *, probe_time: float=1.2, n_probes: int=24, seed: int=0, max_modes: int=6) -> MobilityBasis` | Discover this body's control axes in one medium. |
+| `TriphibianEnv.launch_pitch` | property | 923 | `(self) -> float` | Nose-up attitude the air segment begins at, radians. |
+| `TriphibianEnv.launch_speed` | property | 891 | `(self) -> float` | Airspeed the air segment begins at: the speed at which this design's |
+| `TriphibianEnv.level_margin` | method | 1110 | `(self)` | Can this machine hold height *and* speed, with its own actuators? |
+| `TriphibianEnv.lift_margin` | property | 939 | `(self) -> float` | Best lift this body makes at the top of the speed band, over its weight. |
+| `TriphibianEnv.morphology_context` | property | 1593 | `(self) -> np.ndarray` | Who this machine *is*, as eight bounded numbers. |
+| `TriphibianEnv.observation` | method | 1632 | `(self, target: 'Domain \| None'=None) -> np.ndarray` | What the controller senses, plus what it is being asked to do. |
+| `TriphibianEnv.reset` | method | 760 | `(self, domain: Domain, *, randomise: bool=True) -> None` | — |
+| `TriphibianEnv.restore` | method | 1346 | `(self, snap: tuple) -> None` | — |
+| `TriphibianEnv.rollout` | method | 1796 | `(self, duration: float, *, params: CPGParams \| None=None, policy=None, basis: MobilityBasis \| None=None, domain: Domain=Domain.AIR, control_hz: float=25.0, on_step=None) -> SegmentResult` | Run one segment and measure what happened. |
+| `TriphibianEnv.root_pos` | method | 1426 | `(self) -> np.ndarray` | — |
+| `TriphibianEnv.scatter` | method | 794 | `(self, rng, *, strength: float=1.0, pose=None) -> None` | Widen the initial condition, from a caller-supplied generator. |
+| `TriphibianEnv.servo_command` | method | 1769 | `(self, target_angles) -> np.ndarray` | ``ctrl`` for these target angles: the target plus the servo's |
+| `TriphibianEnv.snapshot` | method | 1343 | `(self) -> tuple` | — |
+| `TriphibianEnv.step` | method | 1778 | `(self, target_angles: np.ndarray) -> bool` | Advance one timestep.  Returns False when the battery is flat. |
+| `TriphibianEnv.task_channels` | method | 1717 | `(self, R=None, ph=None) -> np.ndarray` | Six channels saying what the current phase asks for. |
+| `TriphibianEnv.thrust_margin` | method | 981 | `(self, phases: int=16) -> float` | What the flapping adds forward, over the airframe's own drag. |
 
 ## `evolution.archive` — `dytiscidae/evolution/archive.py`
 
@@ -1346,7 +1346,7 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 | `evaluate_candidate` | function | 507 | `(genome: Genome, cfg: SearchConfig, *, inherited_policy=None, identify: bool=True, spec: MissionSpec \| None=None, seed: int=0, bases=None)` | Tier-0 gate then Tier-1.  Returns ``(phenotype, result, controller)``. |
 | `evaluate_candidates` | function | 632 | `(genomes, cfg: SearchConfig, *, inherited=None, identify=True, spec: MissionSpec \| None=None, seeds=None, shared=None, buffer=None, pool=None, log: dict \| None=None, select=None, cost: GenerationCost \| None=None, bases=None)` | Tier-0 gate then a shared Tier-1 for the whole group. |
 | `GenerationCost` | class | 539 | — | Where one generation's wall time and physics steps went. |
-| `load_state` | function | 2701 | `(state: SearchState) -> int` | Restore a previous run into ``state``.  Returns the generation to start at. |
+| `load_state` | function | 2723 | `(state: SearchState) -> int` | Restore a previous run into ``state``.  Returns the generation to start at. |
 | `median_draw` | function | 980 | `(results: list)` | The result of the median draw by ``draw_key`` (the lower one of two). |
 | `placement_draw_seed` | function | 970 | `(seed: int, j: int) -> int` | Extra draw ``j`` (1, 2, ...) for a candidate scored at ``seed``. |
 | `pooled_mean` | function | 1023 | `(s: dict) -> float` | A medium's pooled mean from its statistics; 0 with no draws. |
@@ -1354,10 +1354,10 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 | `pooled_se` | function | 1028 | `(s: dict) -> float` | Standard error of the pooled mean, ``sd / sqrt(n)`` (sd with n - 1). |
 | `result_draw_stats` | function | 1037 | `(result) -> dict` | The draws ``result`` carries: its ``draw_stats`` when the device scored it, |
 | `run_search` | function | 1893 | `(cfg: SearchConfig, spec: MissionSpec \| None=None, on_generation=None, should_stop=None) -> SearchState` | Run the whole loop.  Returns the final state, checkpointed as it goes. |
-| `save_state` | function | 2576 | `(state: SearchState, gen: int) -> None` | Write the learned state beside the archives. |
+| `save_state` | function | 2598 | `(state: SearchState, gen: int) -> None` | Write the learned state beside the archives. |
 | `SearchConfig` | class | 74 | — | Everything adjustable about a run. |
 | `SearchState` | class | 416 | — | — |
-| `seed_archipelago` | function | 2965 | `(state: SearchState, spec: MissionSpec) -> None` | Seed every island from the same archetypes. |
+| `seed_archipelago` | function | 2987 | `(state: SearchState, spec: MissionSpec) -> None` | Seed every island from the same archetypes. |
 | `shared_policy_for` | function | 1874 | `(cfg: SearchConfig)` | The shared policy a run starts from: a body twist (plus the gait gain |
 | `GenerationCost.__init__` | method | 556 | `(self)` | — |
 | `GenerationCost.count` | method | 576 | `(self, call: str, results) -> None` | — |
@@ -1590,10 +1590,11 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 | `UnsteadyState` | class | 809 | — | Per-strip history: Wagner lag and chords travelled since reversal. |
 | `use_compiled` | function | 635 | `(on: bool=True) -> bool` | Run `FluidSolver.apply`'s per-strip arithmetic, and `table_coefficients`, |
 | `FluidSolver.__init__` | method | 1256 | `(self, model, panels: PanelSet, medium: MediumField, *, c_rot: float \| None=None, added_mass_scale: float=1.0, cd_scale: float=1.0, lift_scale: float=1.0, disc_span: float \| None=None) -> None` | — |
-| `FluidSolver.apply` | method | 1594 | `(self, data, t: float) -> FluidDiagnostics` | Compute and accumulate fluid loads into ``data.xfrc_applied``. |
-| `FluidSolver.instantaneous_power` | method | 2117 | `(self, data) -> float` | Mechanical power the machine is currently putting into the fluid, W. |
-| `FluidSolver.reset` | method | 1463 | `(self) -> None` | — |
-| `FluidSolver.steady` | method | 1440 | `(self)` | Context for quasi-static probes (trim, lift and thrust margins). |
+| `FluidSolver.apply` | method | 1610 | `(self, data, t: float) -> FluidDiagnostics` | Compute and accumulate fluid loads into ``data.xfrc_applied``. |
+| `FluidSolver.execution_stats` | method | 1484 | `(self) -> dict` | Cumulative dispatch counts. An optional compiled table is not a full step. |
+| `FluidSolver.instantaneous_power` | method | 2135 | `(self, data) -> float` | Mechanical power the machine is currently putting into the fluid, W. |
+| `FluidSolver.reset` | method | 1465 | `(self) -> None` | — |
+| `FluidSolver.steady` | method | 1442 | `(self)` | Context for quasi-static probes (trim, lift and thrust margins). |
 | `ImplicitAeroDamping.__init__` | method | 987 | `(self, model, medium=None, half_height=None) -> None` | — |
 | `ImplicitAeroDamping.apply` | method | 1108 | `(self, data, pos: np.ndarray, body_id: np.ndarray, b, wet=None, ahead=None) -> None` | ``pos`` (n, 3) world strip positions, ``b`` (n,) N s/m per strip -- |
 | `ImplicitAeroDamping.clear` | method | 1056 | `(self, data) -> None` | The step's damping with the split off: the dry model's own.  Called |

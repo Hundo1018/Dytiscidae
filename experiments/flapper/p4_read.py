@@ -15,6 +15,10 @@ def read(r, job):
     t, x, y, z, roll, pitch, yaw, fill, ph, con = (tr[:, i] for i in (0, 1, 2, 3, 5, 6, 7, 8, 9, 11))
     tilt = np.degrees(np.arccos(np.clip(np.cos(np.radians(roll)) * np.cos(np.radians(pitch)), -1, 1)))
     P, J, ch = r["phases_out"], job["phases"], job["chain"]
+    if not np.isfinite(tr).all() or len(P) != len(J):
+        raise ValueError("nonfinite trace or missing phase")
+    if any(p["kind"] != j["kind"] for p, j in zip(P, J)):
+        raise ValueError("phase kind mismatch")
     ok = {}
     out = [f"== {r['id']}  mode {r.get('entrainment')}  dt {job.get('dt', 1e-4)}  null {ch.get('null')}  still {bool(job.get('still'))}  t_end {r['t_end']:.1f} of {job['T']:.0f}  wall {r.get('wall_s')}"]
     flies = [p for p in P if p["kind"] == "fly"]
@@ -30,7 +34,7 @@ def read(r, job):
         g = p["ground"]
         pt = np.array(ch["crawl"])
         dist = float(np.linalg.norm(np.array(p["com1"][:2]) - pt))
-        cl = [p.get("clear_min", 9.0), p.get("wing_float_min", 9.0), p.get("clear_hull_min", 9.0), g["wing_wing_min"]]
+        cl = [p["clear_min"], p["wing_float_min"], p["clear_hull_min"], g["wing_wing_min"]]
         ok["K1"] = p["crawl"]["stop"] == "reached" and dist <= 0.25 and g["contact_frac"] >= 0.90 and min(cl) > 0
         L = p["crawl"]["log"]
         out.append(f"   K1 crawl to {ch['crawl']}: stop {p['crawl']['stop']} after {p['crawl']['cycles']} cycles, {dist:.2f} m from the point, moved {math.hypot(p['com1'][0] - p['com0'][0], p['com1'][1] - p['com0'][1]):.2f} m, "
@@ -44,13 +48,14 @@ def read(r, job):
         stride = next(j["stride"] for _, j in gait if "stride" in j)
         dur = [p["t1"] - p["t0"] for p, _ in gait]
         cf = sum(p["ground"]["contact_frac"] * w for (p, _), w in zip(gait, dur)) / sum(dur)
-        cl = [min(p.get(k, 9.0) for p, _ in gait) for k in ("clear_min", "wing_float_min", "clear_hull_min")] + [min(p["ground"]["wing_wing_min"] for p, _ in gait)]
+        cl = [min(p[k] for p, _ in gait) for k in ("clear_min", "wing_float_min", "clear_hull_min")] + [min(p["ground"]["wing_wing_min"] for p, _ in gait)]
         adv = float(d @ nose) / ncyc
         ok["K1"] = adv >= 0.5 * stride and cf >= 0.90 and min(cl) > 0
         out.append(f"   K1 crawl: advance {float(d @ nose):+.3f} m, {adv:+.3f} per cycle of {stride:.3f}, sideways {float(d @ np.array([-nose[1], nose[0]])):+.3f}; contact {cf:.3f}; peak {max(p['ground']['peak_W'] for p, _ in gait):.1f} W; "
                    f"clear fixed {cl[0]:+.3f} pontoon {cl[1]:+.3f} hull {cl[2]:+.3f} wing-wing {cl[3]:+.3f}; never wet {max(p['wet_main_max'] for p, _ in gait) == 0}")
 
     pcs = {}
+    legacy = {}
 
     def flight(p, land):
         g, tc = p.get("go") or {}, p.get("touch") or {}
@@ -63,6 +68,7 @@ def read(r, job):
         last = (t >= g["t_end"] - 5.0) & (t <= g["t_end"])
         v_end = math.hypot(x[last][-1] - x[last][0], y[last][-1] - y[last][0]) / (t[last][-1] - t[last][0])
         p2p = max(np.ptp(x[last]), np.ptp(y[last]))
+        legacy[land] = v_end < 0.1 and p2p < 0.5
         g_under = np.maximum.reduce([gh(x), gh(x + ARM), gh(x - ARM)])
         foot = (z - OFF - ARM * np.sin(np.radians(tilt)) - g_under)[air].min()
         clr = (z - gh(x))[air].min()
@@ -125,7 +131,7 @@ def read(r, job):
               for p, j in zip(P, J) if j.get("gait") not in ("reach", "plant", "stance", "down") and p["kind"] != "crawl"])
     ok["K5"] = wc == 0
     out.append(f"   K5 wing contact outside the crawl{' and the catch' if pcs else ''}: {wc:.1f} W")
-    if pcs and ch.get("yaw_w") is not None:                # PC's own gates on the chain's flights
+    if ch.get("yaw_w") is not None and len(pcs) == 2:                # PC's own gates on the chain's flights
         a = list(pcs.values())
         gl = [x for x in a if x["land"] == "ground"]
         gw = [x for x in a if x["land"] == "water"]
@@ -146,17 +152,35 @@ def read(r, job):
     result = f"{label} K0-K5={verdict(basic)}"
     if "yaw_w" in ch or r["id"].startswith("pc4_"):
         result += f" A7={verdict(basic + ('A2', 'A3', 'A4', 'A5'))}"
-    out.append("   gates: " + "  ".join(f"{k} {'met' if v else 'NOT MET'}" for k, v in ok.items()) + "  " + result)
+    out.append("   gates: " + "  ".join(f"{k} {'met' if v else 'NOT MET'}" for k, v in ok.items()))
+    if label == "chain" and "yaw_w" not in ch:
+        result += f" P3-b final speed/range={legacy.get('ground', 'unknown')}"
+    out.append(result + f" reset_parts={job.get('reset_parts')} surface_reset_on_float=True")
     print("\n".join(out))
     return ok
 
 
 if __name__ == "__main__":
+    groups = {}
     for f in sys.argv[1:]:
         with open(f) as rows:
             for ln in rows:
                 r = json.loads(ln)
                 try:
-                    read(r, r)
+                    result = read(r, r)
+                    if r["id"] in groups:
+                        raise SystemExit(f"duplicate {r['id']}")
+                    groups[r["id"]] = result
                 except (KeyError, IndexError, ValueError, TypeError, ZeroDivisionError) as exc:
                     print(f"{r.get('id', '?')}: incomplete ({type(exc).__name__}: {exc})")
+    for prefix in ("p4_r", "pc4_c"):
+        ids = [prefix + str(i) for i in (1, 2, 3)]
+        if not any(key in groups for key in ids):
+            continue
+        keys = [f"K{i}" for i in range(6)]
+        for label in (["K0-K5", "A7"] if prefix == "pc4_c" else ["K0-K5"]):
+            if label == "A7":
+                keys += ["A2", "A3", "A4", "A5"]
+            known = [groups[k] for k in ids if k in groups and all(g in groups[k] for g in keys)]
+            print(prefix, label, sum(all(x[g] for g in keys) for x in known),
+                  "of", len(known), "unknown", 3-len(known), "(original starts only)")

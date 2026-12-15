@@ -104,6 +104,7 @@ def mission4(job) -> dict:
                    z=job.get("z_float", Z_FLOAT) if start == "float" else -job.get("depth", 3.0), g=job.get("geom"),
                    mod=job.get("mod", "s0b_t5e_machine"))
     d, s, m = mc.d, mc.env.solver, mc.m
+    flow_resets = []
     if job.get("contact_tc"):                              # PC: every geom's contact time constant times this
         m.geom_solref[:, 0] *= job["contact_tc"]
     if job.get("friction") is not None:                    # P2c: a sensitivity row on the placeholder friction (every geom)
@@ -231,6 +232,7 @@ def mission4(job) -> dict:
             elif part == "unsteady":
                 s._unsteady.reset()
             elif part == "inflow":
+                flow_resets.append(dict(phase=pi, kind=kind, t=mc.t, w=s._inflow.w.tolist(), tick=s._inflow._count))
                 s._inflow.reset()
             elif part == "prev":
                 s._prev_mbody, s._prev_rho, s._prev_t, s._primed = None, None, None, False
@@ -427,6 +429,7 @@ def mission4(job) -> dict:
                 if com[2] > ph.get("afloat_z", -0.15) and abs(d.qvel[2]) < 0.05 and tp > 2.0 and mc.fill <= 1e-6:
                     done = True
                     st["afloat_att"] = list(att())
+                    flow_resets.append(dict(phase=pi, kind=kind, t=mc.t, w=s._inflow.w.tolist(), tick=s._inflow._count))
                     s._inflow.reset()
                 if tp >= ph.get("T", 200.0):
                     done = True
@@ -1000,6 +1003,8 @@ def mission4(job) -> dict:
                trace_cols="t x y z vz roll pitch yaw fill phase wet_main contact_W clamped_cum amp" + (" buoy_N added_mass_kg Fz_fluid_N mass_kg dof_damp_sum dof_damp_hull_max" if job.get("xtrace") else ""),
                trace=tr, spikes=spikes,
                wall_s=round(time.time() - t_wall, 1))
+    row["fluid_execution"] = s.execution_stats()
+    row["inflow_resets"] = flow_resets
     row["summary"] = [dict(k=p["kind"], t=round(p["t1"] - p["t0"], 1), z=round(p["com1"][2], 2), att=[round(v, 1) for v in p["att1"]],
                            fill=round(p["fill1"], 2), cl=p["clamped"], wet=p["wet_main_max"],
                            **({"hold": p.get("hold_z_rel"), "sub": p.get("sub_end"), "drift": p.get("hold_drift_m")} if p["kind"] == "fly" else {}),
