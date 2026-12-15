@@ -11,6 +11,15 @@ from experiments.flapper.px.post_pz import attempts, checked_forces, recovery, v
 
 
 class ResearchOps(unittest.TestCase):
+    def test_archive_promotions(self):
+        from tools.promotion_review import RESULTS, summarize
+        rows = []
+        for run in range(44, 48):
+            rows.extend(json.loads((RESULTS/f"events_arch{run}.json").read_text())["promote"])
+        stats = summarize(rows)
+        self.assertEqual((stats["n"], stats["short"], stats["retained"]), (477, 107, 8))
+        self.assertEqual((stats["t2_positive"], stats["t2_positive_long"]), (23, 0))
+
     def test_duplicate_generation_and_missing_timing(self):
         data = report(['{"generation": 0}', '{"generation": 0}'])
         self.assertEqual((data["rows"], data["unique"], data["stages"]), (2, 1, {}))
