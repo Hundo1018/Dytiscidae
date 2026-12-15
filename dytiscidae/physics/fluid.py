@@ -1419,6 +1419,8 @@ class FluidSolver:
         self._vel6 = np.zeros(6)
         self._bodies = np.unique(panels.body_id)
         # The panel set whose arrays `_compiled_ready` has checked.
+        self.jit_steps = 0
+        self.numpy_steps = 0
         self._jit_panels = None
         self._jit_pows = None
 
@@ -1478,6 +1480,20 @@ class FluidSolver:
         self.diag = FluidDiagnostics()
 
     # ---------------------------------------------------- the compiled step
+
+    def execution_stats(self) -> dict:
+        """Cumulative dispatch counts. An optional compiled table is not a full step."""
+        import os
+        reason = None
+        if _COMPILED is None:
+            reason = "disabled_or_unavailable"
+        elif self.record_state:
+            reason = "record_state"
+        elif getattr(getattr(self.medium, "sea_state", None), "amplitude", 0) > 0:
+            reason = "waves"
+        return dict(requested=os.environ.get("DYTISCIDAE_FLUID_JIT") == "1",
+                    loaded=_COMPILED is not None, current_fallback=reason,
+                    compiled_steps=self.jit_steps, numpy_steps=self.numpy_steps)
 
     def _compiled_ready(self) -> bool:
         """Whether this call can go through `fluid_jit._apply`.  What the
@@ -1599,7 +1615,9 @@ class FluidSolver:
         if p.n == 0:
             return self.diag
         if _COMPILED is not None and self._compiled_ready():
+            self.jit_steps += 1
             return self._apply_compiled(data, t)
+        self.numpy_steps += 1
 
         dt = self.model.opt.timestep if self._prev_t is None else max(t - self._prev_t, 1e-6)
         self._prev_t = t

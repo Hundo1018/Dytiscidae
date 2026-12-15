@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -33,7 +35,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(FL))
 import post as PO  # noqa: E402
 
-ROOT = Path("/home/hundo/Projects/Dytiscidae/.cfd/cases/PX")
+ROOT = Path(os.environ.get("DYTISCIDAE_PX_ROOT", "/home/hundo/Projects/Dytiscidae/.cfd/cases/PX"))
 ROWS = FL / "results" / "PZ_rows.jsonl"
 STATED = {"G-hi": 2.09, "G-mid": 1.71, "G-eff": 1.20}
 
@@ -99,10 +101,12 @@ def motioncheck(cid):
     return out
 
 
-def checked_forces(case, dt):
+def checked_forces(case, dt, stats=None):
     """Validate fixed-step PZ output before calculating any cycle means."""
     rows = {}
     sources = {}
+    duplicates = 0
+    max_offset = 0.0
     for path in sorted((case / "postProcessing" / "forces").glob("*/force.dat"),
                        key=lambda p: float(p.parent.name)):
         data = np.loadtxt(path, comments="#", ndmin=2)
@@ -110,10 +114,12 @@ def checked_forces(case, dt):
             raise ValueError(f"invalid force data in {path}")
         for row in data:
             step = round(row[0] / dt)
+            max_offset = max(max_offset, abs(row[0] / dt - step))
+            duplicates += int(step in rows)
             if step < 0 or abs(row[0] / dt - step) > 0.05:
                 raise ValueError(f"off-grid time {row[0]} in {path}")
             if step in rows and not np.array_equal(rows[step][1:], row[1:]):
-                raise ValueError(f"conflicting step {step} in {sources[step]} and {path}")
+                raise ValueError(f"conflicting step {step} in {sources[step]} and {path}, max force delta {np.max(np.abs(rows[step][1:7]-row[1:7]))}")
             rows[step] = row
             sources[step] = path
     if not rows or max(rows) < 1:
@@ -121,13 +127,71 @@ def checked_forces(case, dt):
     for step in range(1, max(rows) + 1):
         if step not in rows:
             raise ValueError(f"missing force step {step} in {case}")
+    if stats is not None:
+        stats.update(duplicates=duplicates, max_offset_steps=max_offset, last_step=max(rows))
     return np.stack([rows[i] for i in sorted(rows)])
+
+
+def attempts(case):
+    logs = [case / "log.pimpleFoam"]
+    logs.extend(sorted((p for p in case.glob("log.pimpleFoam.resume*")
+                        if p.suffix[7:].isdigit()), key=lambda p: int(p.suffix[7:])))
+    out = []
+    for path in logs:
+        if not path.exists():
+            continue
+        data = path.read_text(errors="replace")
+        clock = re.findall(r"ClockTime = (\d+) s", data)
+        co = re.findall(r"Courant Number mean: \S+ max: (\S+)", data)
+        out.append(dict(log=path.name, wall_s=int(clock[-1]) if clock else None,
+                        co_peak=max(map(float, co), default=None),
+                        ended=bool(re.search(r"^End\s*$", data[-1000:], re.M))))
+    rc = case / "rc.pimpleFoam"
+    return dict(attempts=out, rc=rc.read_text().strip() if rc.is_file() else None,
+                ended=out[-1]["ended"] if out else None,
+                wall_s=sum(x["wall_s"] for x in out)
+                if out and all(x["wall_s"] is not None for x in out) else None)
+
+
+def recovery(case, running=None):
+    """Read only. A common checkpoint is a candidate, never an instruction to run."""
+    logs = attempts(case)
+    ranks = sorted(d for d in case.glob("processor*") if d.name[9:].isdigit() and d.is_dir())
+    common = None
+    for rank in ranks:
+        times = set()
+        for d in rank.iterdir():
+            try:
+                t = float(d.name)
+            except ValueError:
+                continue
+            if t > 0 and all((d / name).is_file() for name in ("U", "p")):
+                times.add(t)
+        common = times if common is None else common & times
+    checkpoint = max(common or (), default=None)
+    force_files = list(case.glob("postProcessing/forces/*/force.dat"))
+    meta = (case/"px_meta.json").is_file()
+    state = "inspect"
+    if running:
+        state = "running"
+    elif logs["rc"] == "0" and logs["ended"] and force_files and meta:
+        state = "collect"
+    elif not logs["attempts"] and not ranks and not force_files and meta and logs["rc"] is None:
+        state = "prepared"
+    elif running is False and checkpoint and meta and logs["rc"] != "0":
+        config = case/"system/decomposeParDict"
+        match = re.search(r"numberOfSubdomains\s+(\d+)", config.read_text()) if config.is_file() else None
+        if match and {r.name for r in ranks} == {f"processor{i}" for i in range(int(match[1]))}:
+            state = "resume_candidate"
+    return dict(state=state, common_time=checkpoint, processors=len(ranks),
+                metadata=meta, force_files=len(force_files), **logs)
 
 
 def histories(cid):
     case = ROOT / cid
     meta = json.loads((case / "px_meta.json").read_text())
-    F = checked_forces(case, meta["dt"])
+    meta["integrity"] = {}
+    F = checked_forces(case, meta["dt"], meta["integrity"])
     t = F[:, 0]
     C = np.array(meta["C"])
     Fin = F[:, 1:4] @ C                              # inertial (py_rig) frame
@@ -179,7 +243,12 @@ def post(cid, write=True):
                    trace_cl=[float(CL[w][idx == i].mean()) for i in range(200)])
     else:
         row["note"] = "no periodic window yet: start-up value only, no band"
+    row["integrity"] = meta["integrity"]
     h = PO.health(ROOT / cid)
+    h.update(attempts(ROOT / cid))
+    if len(h["attempts"]) > 1:
+        for name in ("co_max_all_2nd_half", "co_mean_2nd_half"):
+            h.pop(name, None)
     row.update(health={k: v for k, v in h.items()})
     if write:
         put(row)
@@ -197,8 +266,34 @@ def last_runs():
     return out
 
 
+def verdict(runs, motions):
+    required = ("pz_ghi", "pz_gmid", "pz_gmid_dt2")
+    for key in required:
+        r = runs.get(key, {})
+        h = r.get("health", {})
+        if (not motions.get(key) or not r.get("integrity") or not h.get("ended")
+                or h.get("rc") != "0" or not r.get("window_cycles")
+                or not all(math.isfinite(r.get(k, math.nan)) for k in ("CL", "r_m"))):
+            return "unknown: check " + key
+    hi, mid, half = [runs[k] for k in required]
+    if (mid["CL"] == 0 or not math.isclose(half["dt"] * 2, mid["dt"])
+            or abs(half["CL"] / mid["CL"] - 1) > .03):
+        return "undecided: time step"
+    ratios = (hi["r_m"], mid["r_m"])
+    if all(.85 <= x <= 1.15 for x in ratios):
+        return "qualified for reciprocating plate only"
+    if all(x < .8 for x in ratios):
+        return "under-predicts"
+    return "undecided"
+
+
 def read():
     R = last_runs()
+    motions = {r["id"]: r["passed"] for r in rows("pz_motion_check")}
+    for cid in ("pz_ghi", "pz_gmid", "pz_gmid_dt2", "pz_geff", "pz_gmid_coarse"):
+        case = ROOT / cid
+        print(cid, "motion", motions.get(cid), recovery(case))
+    print("PZ", verdict(R, motions))
     for cid, r in R.items():
         print(f"{cid} [{r['case']}, coarse {r['coarse']}, sub {r['sub']}, {r['cells']} cells, {r['steps_per_cycle']} steps/cycle]: "
               f"cycles {r['cycles_done']}, by cycle {' '.join(f'{b['CL']:.3f}' for b in r['by_cycle'])}, window {r['window_cycles']}, "
@@ -252,5 +347,7 @@ if __name__ == "__main__":
         print(json.dumps({k: v for k, v in r.items() if not k.startswith("trace")})[:2500])
     elif cmd == "figure":
         figure()
+    elif cmd == "recovery":
+        print(json.dumps(recovery(ROOT / sys.argv[2], False if "--confirmed-stopped" in sys.argv else None)))
     elif cmd == "read":
         read()

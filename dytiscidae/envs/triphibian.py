@@ -637,6 +637,7 @@ class TriphibianEnv:
         #: Every ``mj_step`` taken through `step` or `batchroll.step_batch`.
         #: Evaluators difference it around each part (``MissionResult.steps``).
         self.steps_run = 0
+        self.verification_halves = None
         #: The part of ``steps_run`` taken on `level_margin`'s rig.
         self.rig_steps = 0
 
@@ -1840,6 +1841,9 @@ class TriphibianEnv:
         peak_slam = 0.0
         cur = p
 
+        audit_power = self.verification_halves is not None
+        positive_j = negative_j = 0.0
+        start_step = self.steps_run
         for i in range(n_steps):
             if policy is not None and basis is not None and i % control_every == 0:
                 cur, coeffs, cur_gain = basis.command_policy(
@@ -1847,7 +1851,12 @@ class TriphibianEnv:
                 commands.append(np.asarray(basis.twist_of(coeffs), float)[3:])
                 responses.append(self.body_twist()[3:])
             angles = self.cpg.command(cur, self.data.time)
-            if not self.step(angles):
+            alive = self.step(angles)
+            if audit_power:
+                watts = self.data.actuator_force * self.data.actuator_velocity
+                positive_j += float(np.maximum(watts, 0).sum()) * self.timestep
+                negative_j += float(np.minimum(watts, 0).sum()) * self.timestep
+            if not alive:
                 res.failure = "battery exhausted"
                 break
 
@@ -1892,6 +1901,12 @@ class TriphibianEnv:
             spins=np.array(spins), commands=commands, responses=responses,
             vzs=np.array(vzs), xys=np.array(xys), gains=gains,
         )
+        if audit_power:
+            self.verification_halves.append(dict(
+                requested_steps=n_steps, executed_steps=self.steps_run-start_step,
+                scored_samples=len(alts), failure=res.failure,
+                shaft_positive_j=positive_j, shaft_negative_j=negative_j,
+                booked_j=float(self.budget.total_j)))
         self._active_task = None
         return res
 
