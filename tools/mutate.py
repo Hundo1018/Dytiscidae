@@ -269,8 +269,8 @@ MUTATIONS: tuple = (
     Mutation(
         id="tier2-heading-fixed",
         path="dytiscidae/envs/evaluate.py",
-        find="        seg = run_segment(env, dom, leg_seconds, ctrl, task=schedule_for(dom, rng))\n",
-        replace="        seg = run_segment(env, dom, leg_seconds, ctrl)\n",
+        find="        task = schedule_for(dom, rng)\n",
+        replace="        task = None\n",
         defect="Tier-2 verifies at one fixed heading, the defect it exists to catch",
         suites=("test_search::test_tier2_draws_its_headings",), item="heading pair"),
     # --- the auditor's held-out check, per medium (2026-10-06) -------------
@@ -2154,8 +2154,8 @@ MUTATIONS: tuple = (
     Mutation(
         id="tier2-probe-legs-enter-the-mission",
         path="dytiscidae/envs/evaluate.py",
-        find="            r.probe_segments[dom.value] = run_segment(",
-        replace="            r.segments[dom.value] = run_segment(",
+        find="            r.probe_segments[dom.value] = measured_segment(",
+        replace="            r.segments[dom.value] = measured_segment(",
         defect="label-only Tier-2 legs land in segments, which fitness scores",
         suites=("test_search::test_tier2_probe_legs_label_without_scoring",),
         item="ARCH46 2b"),
