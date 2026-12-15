@@ -225,6 +225,8 @@ class MissionResult:
     #: segment for a machine Tier 0 had already established has no wing, and
     #: score it.  See ``airworthiness``.
     air_gates: list[str] = field(default_factory=list)
+    # Per-call diagnostics only. Keep probes separate from mission progress.
+    verification_legs: list[dict] = field(default_factory=list)
 
     @property
     def energy_margin(self) -> float:

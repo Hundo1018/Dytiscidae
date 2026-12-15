@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import math
 import multiprocessing as mp
+import os
 import sys
 import time
 from pathlib import Path
@@ -1026,7 +1027,15 @@ def _dispatch(job):
 
 
 def run(jobs, n, out=OUT):
-    with mp.get_context("spawn").Pool(min(n, 4)) as pool:
+    cap = int(os.environ.get("DYTISCIDAE_T5E_MAX_WORKERS", "4"))
+    if n < 1 or cap < 1:
+        raise ValueError("worker request and DYTISCIDAE_T5E_MAX_WORKERS must be positive")
+    jobs = list(jobs)
+    workers = min(n, cap, len(jobs))
+    print(f"T5e jobs={len(jobs)} requested={n} cap={cap} workers={workers}", file=sys.stderr)
+    if not workers:
+        return
+    with mp.get_context("spawn").Pool(workers) as pool:
         for r in pool.imap_unordered(_dispatch, jobs, chunksize=1):
             with open(out, "a") as fh:
                 fh.write(json.dumps(r, default=float) + "\n")

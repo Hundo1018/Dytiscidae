@@ -69,6 +69,9 @@ PYTHON_ONLY = {
     # SEPARATION_COMPLETE (np.radians(6.0)) reaches the kernel as a value in
     # the table block `batchroll._table_block` packs, not as a typed number
     "_thin_plate": {6.0},
+    # The optional CPU JIT dispatch now forwards SEPARATION_COMPLETE too.
+    # Mojo reads it through _thin_plate's TAB_SEP as above.
+    "table_coefficients": {6.0},
 }
 
 #: Block markers a Mojo docstring may name.  Each must exist in `fluid.py`.
@@ -192,6 +195,9 @@ def test_the_pairs_carry_the_same_constants() -> None:
     """The drift that a machine without the extension cannot otherwise see."""
     print("\ngpu mirror: the constants of each mirrored function")
     py_src, mj_src = PY_PATH.read_text(), MJ_PATH.read_text()
+    check("table coefficients consume the packed separation angle",
+          "_thin_plate(" in strip_text(mojo_body(mj_src, "_table_coefficients"))
+          and "tab[unsafe_offset=TAB_SEP]" in strip_text(mojo_body(mj_src, "_thin_plate")))
     for mojo_name, py_name in FUNCTION_MIRRORS.items():
         a = python_numbers(py_src, py_name)
         b = mojo_numbers(mj_src, mojo_name)

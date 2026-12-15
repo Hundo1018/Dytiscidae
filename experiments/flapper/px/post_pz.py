@@ -99,10 +99,35 @@ def motioncheck(cid):
     return out
 
 
+def checked_forces(case, dt):
+    """Validate fixed-step PZ output before calculating any cycle means."""
+    rows = {}
+    sources = {}
+    for path in sorted((case / "postProcessing" / "forces").glob("*/force.dat"),
+                       key=lambda p: float(p.parent.name)):
+        data = np.loadtxt(path, comments="#", ndmin=2)
+        if data.shape[1] < 7 or not np.isfinite(data).all():
+            raise ValueError(f"invalid force data in {path}")
+        for row in data:
+            step = round(row[0] / dt)
+            if step < 0 or abs(row[0] / dt - step) > 0.05:
+                raise ValueError(f"off-grid time {row[0]} in {path}")
+            if step in rows and not np.array_equal(rows[step][1:], row[1:]):
+                raise ValueError(f"conflicting step {step} in {sources[step]} and {path}")
+            rows[step] = row
+            sources[step] = path
+    if not rows or max(rows) < 1:
+        raise ValueError(f"no force history in {case}")
+    for step in range(1, max(rows) + 1):
+        if step not in rows:
+            raise ValueError(f"missing force step {step} in {case}")
+    return np.stack([rows[i] for i in sorted(rows)])
+
+
 def histories(cid):
     case = ROOT / cid
     meta = json.loads((case / "px_meta.json").read_text())
-    F = PO.dat(case, "forces", "force.dat")
+    F = checked_forces(case, meta["dt"])
     t = F[:, 0]
     C = np.array(meta["C"])
     Fin = F[:, 1:4] @ C                              # inertial (py_rig) frame
@@ -117,9 +142,10 @@ def post(cid, write=True):
     T = meta["period"]
     CL = Fin[:, 2] / q
     CLp = Fpin[:, 2] / q
-    np.savez_compressed(HERE / f"hist_{cid}.npz", t=t.astype(np.float32), CL=CL.astype(np.float32),
+    if write:
+        np.savez_compressed(HERE / f"hist_{cid}.npz", t=t.astype(np.float32), CL=CL.astype(np.float32),
                         CL_pressure=CLp.astype(np.float32), F_inertial=Fin.astype(np.float32), period=T, q=q)
-    cyc = t / T
+    cyc = np.rint(t / meta["dt"]) / meta["steps_per_cycle"]
     ncyc = int(math.floor(cyc[-1] + 0.5 / meta["steps_per_cycle"]))
     by = []
     for kk in range(ncyc):

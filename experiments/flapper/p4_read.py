@@ -1,6 +1,5 @@
 """Reader for the P4 chain rows (PREREG_P4_chain.md): the gates K0 to K5, one block per row.
 `python p4_read.py <rows.jsonl> [...]`.  The reads are the links' own (p2c_read, p3_read, pl_read), gathered."""
-import glob
 import json
 import math
 import sys
@@ -137,16 +136,27 @@ def read(r, job):
         out.append(f"   PC on the chain: take-off from the ground {a[0]['skid_to']:.1f} W, {a[0]['v_to']:.2f} m/s; landing on the ground {[round(x['peak_land'], 1) for x in gl]} W; on the water {[round(x['rest'], 2) for x in gw]} m from the point; heading errors {[x['yaw_err'] if x['yaw_err'] is None else round(x['yaw_err'], 1) for x in a]} deg")
     out.append(f"   end: com {[round(v, 2) for v in r['com_end']]}, moved {math.hypot(r['com_end'][0] - P[0]['com1'][0], r['com_end'][1] - P[0]['com1'][1]):.2f} m from where it settled; wet at any time {bool(max(p['wet_main_max'] for p in P))}; z min {z.min():.2f}, z max {z.max():.2f}; "
                f"contact peak {r['contact_peak_W']:.1f} W; torque peaks {({k: round(v, 1) for k, v in r['tq_peak'].items()})}")
-    out.append("   gates: " + "  ".join(f"{k} {'met' if v else 'NOT MET'}" for k, v in ok.items()) + (f"   -> chain {'REACHED' if len(ok) >= 6 and all(ok.values()) else 'not reached'}"))
+    def verdict(keys):
+        if any(k not in ok for k in keys):
+            return "incomplete"
+        return "met" if all(ok[k] for k in keys) else "NOT MET"
+
+    basic = ("K0", "K1", "K2", "K3", "K4", "K5")
+    label = "control" if ch.get("null") or job.get("still") else "chain"
+    result = f"{label} K0-K5={verdict(basic)}"
+    if "yaw_w" in ch or r["id"].startswith("pc4_"):
+        result += f" A7={verdict(basic + ('A2', 'A3', 'A4', 'A5'))}"
+    out.append("   gates: " + "  ".join(f"{k} {'met' if v else 'NOT MET'}" for k, v in ok.items()) + "  " + result)
     print("\n".join(out))
+    return ok
 
 
 if __name__ == "__main__":
-    jobs = {}
-    for jf in glob.glob("results/t5e/p4_*.json") + glob.glob("results/t5e/pc_chain.json"):
-        for j in json.load(open(jf)):
-            jobs[j["id"]] = j
     for f in sys.argv[1:]:
-        for ln in open(f):
-            r = json.loads(ln)
-            read(r, jobs[r["id"]])
+        with open(f) as rows:
+            for ln in rows:
+                r = json.loads(ln)
+                try:
+                    read(r, r)
+                except (KeyError, IndexError, ValueError, TypeError, ZeroDivisionError) as exc:
+                    print(f"{r.get('id', '?')}: incomplete ({type(exc).__name__}: {exc})")

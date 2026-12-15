@@ -3309,6 +3309,8 @@ def _verify_and_label(state: SearchState, gen: int, spec, rng) -> None:
                 state.critic.observe(elite.meta.get("critic_features"), r2)
             state.telemetry.event({"kind": "promote", "gen": gen,
                                    "island": state.island, "cell": list(elite.cell),
+                                   "tier2_legs": r2.verification_legs,
+                                   "tier2_steps": r2.steps,
                                    "tier2_fitness": round(f2, 4),
                                    "tier2_fraction": round(r2.mission_fraction, 4),
                                    "tier1_fraction": round(cheap, 4),

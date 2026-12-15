@@ -61,6 +61,10 @@ def read(r, job):
                 what = f"heading {L[0]['yaw']:.0f} -> {j['heading']:.0f}: within 5 deg from cycle {n_in}, ends {c['yaw1']:.1f} (error {errs[-1]:.1f})"
             line += (f" | crawl {what}; moved {math.hypot(p['com1'][0] - p['com0'][0], p['com1'][1] - p['com0'][1]):.2f} m; contact {g['contact_frac']:.3f} peak {g['peak_W']:.1f} W"
                      f" clear {cl[0]:+.3f} {cl[1]:+.3f} {cl[2]:+.3f} {cl[3]:+.3f}")
+    if r["id"] == "pcr_C_step45_k0":
+        out.pop("A6", None)
+        out["steering_null"] = out["err_end"] > 30.0
+        line += f" | steering null {out['steering_null']}"
     print(line + " || " + " ".join(f"{k} {'met' if v else 'NOT MET'}" for k, v in out.items() if k[0] == "A" and len(k) == 2))
     return out
 
@@ -70,12 +74,14 @@ def j_start_ground(job):
 
 
 if __name__ == "__main__":
-    jobs = {j["id"]: j for j in json.load(open("results/t5e/pc_rep.json"))}
     res = []
     for f in sys.argv[1:]:
         for ln in sorted(open(f)):
             r = json.loads(ln)
-            res.append(read(r, jobs[r["id"]]))
+            try:
+                res.append(read(r, r))
+            except (KeyError, IndexError, ValueError, TypeError) as exc:
+                print(f"{r.get('id', '?')}: incomplete ({type(exc).__name__}: {exc})")
     for k in ("A1", "A2", "A3", "A4", "A5", "A6"):
         v = [(x["id"], x[k]) for x in res if k in x]
         print(f"{k}: {sum(1 for _, b in v if b)} of {len(v)} met" + ("" if all(b for _, b in v) else "; not met: " + ", ".join(i for i, b in v if not b)))
