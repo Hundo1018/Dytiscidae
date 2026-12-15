@@ -153,6 +153,40 @@ def attempts(case):
                 if out and all(x["wall_s"] is not None for x in out) else None)
 
 
+def recovery(case, running=None):
+    """Read only. A common checkpoint is a candidate, never an instruction to run."""
+    logs = attempts(case)
+    ranks = sorted(d for d in case.glob("processor*") if d.name[9:].isdigit() and d.is_dir())
+    common = None
+    for rank in ranks:
+        times = set()
+        for d in rank.iterdir():
+            try:
+                t = float(d.name)
+            except ValueError:
+                continue
+            if t > 0 and all((d / name).is_file() for name in ("U", "p")):
+                times.add(t)
+        common = times if common is None else common & times
+    checkpoint = max(common or (), default=None)
+    force_files = list(case.glob("postProcessing/forces/*/force.dat"))
+    meta = (case/"px_meta.json").is_file()
+    state = "inspect"
+    if running:
+        state = "running"
+    elif logs["rc"] == "0" and logs["ended"] and force_files and meta:
+        state = "collect"
+    elif not logs["attempts"] and not ranks and not force_files and meta and logs["rc"] is None:
+        state = "prepared"
+    elif running is False and checkpoint and meta and logs["rc"] != "0":
+        config = case/"system/decomposeParDict"
+        match = re.search(r"numberOfSubdomains\s+(\d+)", config.read_text()) if config.is_file() else None
+        if match and {r.name for r in ranks} == {f"processor{i}" for i in range(int(match[1]))}:
+            state = "resume_candidate"
+    return dict(state=state, common_time=checkpoint, processors=len(ranks),
+                metadata=meta, force_files=len(force_files), **logs)
+
+
 def histories(cid):
     case = ROOT / cid
     meta = json.loads((case / "px_meta.json").read_text())
@@ -258,9 +292,7 @@ def read():
     motions = {r["id"]: r["passed"] for r in rows("pz_motion_check")}
     for cid in ("pz_ghi", "pz_gmid", "pz_gmid_dt2", "pz_geff", "pz_gmid_coarse"):
         case = ROOT / cid
-        print(cid, "metadata", (case/"px_meta.json").is_file(),
-              "force files", len(list(case.glob("postProcessing/forces/*/force.dat"))),
-              "motion", motions.get(cid), attempts(case))
+        print(cid, "motion", motions.get(cid), recovery(case))
     print("PZ", verdict(R, motions))
     for cid, r in R.items():
         print(f"{cid} [{r['case']}, coarse {r['coarse']}, sub {r['sub']}, {r['cells']} cells, {r['steps_per_cycle']} steps/cycle]: "
@@ -315,5 +347,7 @@ if __name__ == "__main__":
         print(json.dumps({k: v for k, v in r.items() if not k.startswith("trace")})[:2500])
     elif cmd == "figure":
         figure()
+    elif cmd == "recovery":
+        print(json.dumps(recovery(ROOT / sys.argv[2], False if "--confirmed-stopped" in sys.argv else None)))
     elif cmd == "read":
         read()

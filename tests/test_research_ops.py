@@ -7,7 +7,7 @@ import unittest
 
 from tools import flapper_jobs as jobs
 from tools.run_costs import events, report
-from experiments.flapper.px.post_pz import attempts, checked_forces, verdict
+from experiments.flapper.px.post_pz import attempts, checked_forces, recovery, verdict
 
 
 class ResearchOps(unittest.TestCase):
@@ -67,6 +67,23 @@ class ResearchOps(unittest.TestCase):
             (root/"log.pimpleFoam.resume2").write_text("ClockTime = 2 s\nEnd\n")
             self.assertEqual(attempts(root)["wall_s"], 6)
             self.assertTrue(attempts(root)["ended"])
+
+    def test_checkpoint(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/"px_meta.json").write_text("{}")
+            (root/"system").mkdir()
+            (root/"system/decomposeParDict").write_text("numberOfSubdomains 2;")
+            for rank in range(2):
+                p = root/f"processor{rank}"/"1.5"
+                p.mkdir(parents=True)
+                for name in ("U", "p"):
+                    (p/name).touch()
+            self.assertEqual(recovery(root)["state"], "inspect")
+            self.assertEqual(recovery(root, True)["state"], "running")
+            self.assertEqual(recovery(root, False)["state"], "resume_candidate")
+            (p/"U").unlink()
+            self.assertEqual(recovery(root, False)["state"], "inspect")
 
     def test_plate(self):
         self.assertTrue(verdict({}, {}).startswith("unknown"))

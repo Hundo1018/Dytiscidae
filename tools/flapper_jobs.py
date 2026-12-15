@@ -82,6 +82,10 @@ def plan(args):
     total = args.nodes * args.hours * args.rate + args.storage
     if args.storage < 0 or not math.isfinite(total):
         raise ValueError("invalid storage cost")
+    if limits["effective"]:
+        for i, e in enumerate(entries):
+            if e["status"] == "pending":
+                e.update(rank=i % args.nodes, slot=(i // args.nodes) % limits["effective"])
     return dict(revision=args.revision, solver=args.solver, entries=entries,
                 capacity=limits, nodes=args.nodes, hours=args.hours, currency=args.currency,
                 rate=args.rate, storage=args.storage, ceiling=args.budget, estimate=total,
@@ -133,6 +137,8 @@ def work(m, args):
     root.mkdir(parents=True, exist_ok=True)
     runtime = environment()
     slots = m["capacity"]["effective"]
+    if slots != min(m["capacity"]["limits"].values()):
+        raise ValueError("capacity mismatch")
     if not 0 <= args.slot < slots:
         raise ValueError("invalid local worker slot")
     deadline = time.monotonic() + m["hours"] * 3600

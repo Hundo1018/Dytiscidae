@@ -102,3 +102,11 @@ RunPod A5000／3090 可評估 batched。先用單機相同 SHA、驅動及 Mojo 
 ## #47 Mojo
 
 10 月 10 日記錄 Q1 退出 0，Q2 管線未設 pipefail，0 只確認 grep。Q6 退出 1，Q8 退出 132 並記錄 Illegal instruction。最後通過的是另一個 commit 的 test_search。manifest 僅有原始碼 SHA，不能證明編譯器版本或 GPU 數值相符。執行 python tools/stage_mojo.py <新目錄> 建立獨立的 1.2.0／26.7.0 設定。加 --build 才會執行 Pixi。保留 atan、三角、對數、指數及冪函式，原因是缺少同裝置前後誤差和 GPU std.math 可編譯證據。clamp 與內部近似函式隨所屬呼叫一起核對。升級前後須在相同 GPU 驗證 test_mathx、test_gpu_mirror、test_search、test_devroll 並記錄相對及絕對誤差。未切換正式工具鏈。
+
+## 補充驗收
+
+- [arch53–59 的新 seed 對照](../experiments/air_turn_bar/README.md#L462) 合計 34/946 個 elite 平均達到 0.012，靜止對照為 0/946。arch58、59 的 R1 均無通過，R3 最佳為 3/5。可以先得到部分能力，但依指令轉向仍缺證據。獎勵設計先區分反向指令的反應與持續時間。若已有反應且被微調拒收才調整選擇規則，若兩方向無反應先查觀測與控制器。不得將短測當作 25 秒通過率。
+- [run_costs](../tools/run_costs.py) 以同一次啟動的連續世代時間差排除啟動，重號取最後可計時者，按 designs.n 計工作量。arch47 共 599 個間隔，中位 121.543 秒，每小時 438.56 個設計。arch60 有 146 個間隔，中位 260.954 秒，每小時 222.73 個設計。這是處理量，缺少候選 id 時無法確認每個結果是否都被採用。ETA 以剩餘代數乘以中位耗時。
+- [離線重排](../tools/replay_flapper.py) 使用 PC 四筆資料（移除 spikes），反序收件恢復 c1、c2、c3、c3_dt2，三個原始起點及一個對照。各自耗時合計 6,502.8 秒，最慢 2,686.5 秒。跨機實際排隊、傳輸、最慢工作等待與可省時間皆未知。每批採用同一份 manifest。每個工作先獨占目錄，再寫 job、結果、最後寫含 checksum 的 done。不同嘗試使用不同持久目錄，保留所有 log。MAP-Elites 的 archive、PPO、critic、亂數、世代與已採用紀錄須來自同一 checkpoint，禁止由散落的結果列重建訓練進度。
+- PX 的 recovery ID 只讀取資料，預設不推斷程序已停止。確認沒有執行中的作業後方可用 --confirmed-stopped 列出共同 U、p 儲存時間。還須核對各 rank 網格、時間目錄、設定與備份後才能續跑。chain.sh 碰到既有輸出、非零退出或缺失結束碼逾時會停止。PX 同側雙翼 L0 與其對照各 2,566 個前翼時間點。上傳的 C、L1 各 200 點，對照各 1,777 點，不能沿用 L0 的完整週期結論。
+- GPU 匯出包 SHA-256 de77014cf1f7e2e3b10d1a946f6bc8682368cd38facf2a7fe4ded57e0f66df5a。10/10 Mojo 原始檔與 manifest 相符。mjwarp_probe 的 rotor、MuJoCo 3.15、24 worlds、2,000 步、3 次中位數，g0 CPU 0.6614 秒、Warp graph 0.5423 秒、無 graph 10.0196 秒。24 worlds、300 步有 interop 0.1171 秒，無 interop 0.07745 秒。無法由這些數字推出全流體移植效益。T5e 每步呼叫 CPU，batched 聚合多機體資料交給 kernel，device 另作多次裝置評分。分開量測打包、傳輸、同步與記憶體仍需實機計時。若未能在相同精度、抽樣數、擾動下重現接觸、附加質量、功率、轉換與最終判定，保留參考路徑。

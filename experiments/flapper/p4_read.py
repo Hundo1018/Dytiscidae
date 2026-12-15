@@ -15,6 +15,9 @@ def read(r, job):
     t, x, y, z, roll, pitch, yaw, fill, ph, con = (tr[:, i] for i in (0, 1, 2, 3, 5, 6, 7, 8, 9, 11))
     tilt = np.degrees(np.arccos(np.clip(np.cos(np.radians(roll)) * np.cos(np.radians(pitch)), -1, 1)))
     P, J, ch = r["phases_out"], job["phases"], job["chain"]
+    is_pc = r["id"].startswith("pc4_")
+    if is_pc and (ch.get("yaw_w") is None or ch.get("yaw_b") is None):
+        raise ValueError("missing commanded yaw")
     if not np.isfinite(tr).all() or len(P) != len(J):
         raise ValueError("nonfinite trace or missing phase")
     if any(p["kind"] != j["kind"] for p, j in zip(P, J)):
@@ -91,6 +94,13 @@ def read(r, job):
             good = base and foot >= 0.5 and 0.9 <= con[e].min() and con[e].max() <= 1.1 and spd < 0.05 and abs(tilt[e].mean() - 6.8) <= 5.0
         extra = (f" || PC: take-off skid peak {to_.get('peak_skid_W', float('nan')):.1f} W, closing max {v_to:.2f} m/s; landing {'on the wings' if caught and land != 'water' else 'as PL'}; "
                  f"heading {p['att1'][2]:.1f} (commanded {yaw_cmd}, error {yaw_err if yaw_err is None else round(yaw_err, 1)})") if "takeoff" in p else ""
+        if is_pc:
+            if yaw_cmd is None or yaw_cmd != ch["yaw_w" if land == "water" else "yaw_b"]:
+                raise ValueError("missing or inconsistent yaw command")
+            if land == "ground" and "out_contact" not in p:
+                raise KeyError("out_contact")
+            if land == "water" and "peak_skid_W" not in to_:
+                raise KeyError("peak_skid_W")
         pcs[p["i"]] = dict(land=land, skid_to=to_.get("peak_skid_W"), v_to=v_to, peak_land=p.get("out_contact", 0.0), rest=rest, yaw_err=yaw_err, tilt=float(tilt[e].mean()))
         return good, extra + (f"at height {p.get('at_height_s', float('nan')):.1f} s; leg {np.linalg.norm(pb - np.array(g['p_a'])):.1f} m; descent starts {d_desc:.2f} m from the point (gate {g.get('gate_s'):.1f} s, time-out {bool(g.get('gate_timeout'))}; "
                       f"last 5 s {v_end:.3f} m/s, p2p {p2p:.2f}); CoM clear min {clr:.2f}, footprint min {foot:.2f}, contact in transit {con[air].max():.1f}, tilt max {tilt[air].max():.1f}; "

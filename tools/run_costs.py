@@ -61,16 +61,40 @@ def events(file):
 def report(lines):
     rows = []
     starts = 0
+    target = None
+    prev = None
+    durations = {}
+    evaluations = {}
     for line in lines:
         r = json.loads(line)
         if "generation" not in r:
-            starts += int(r.get("kind") == "run_start")
+            if r.get("kind") == "run_start":
+                starts += 1
+                target = r.get("config", {}).get("generations", target)
+                prev = None
             continue
+        gen = r["generation"]
+        if prev and gen == prev[0]+1 and r.get("t") is not None and prev[1] is not None:
+            dt = r["t"] - prev[1]
+            count = r.get("cost", {}).get("designs", {}).get("n")
+            if dt > 0:
+                durations[gen] = dt
+                if count is not None:
+                    evaluations[gen] = count
+        prev = (gen, r.get("t"))
         rows.append(dict(gen=r["generation"], seconds=r.get("cost", {}).get("seconds", {}),
                          rss=r.get("resident_mb")))
     n = len(rows)
     rss = [r["rss"] for r in rows if r["rss"] is not None]
-    return dict(rows=n, starts=starts, unique=len(set(r["gen"] for r in rows)),
+    paired = [k for k in durations if k in evaluations]
+    rate = (3600 * sum(evaluations[k] for k in paired) / sum(durations[k] for k in paired)
+            if paired else None)
+    remaining = max(0, target-1-rows[-1]["gen"]) if target and rows else None
+    return dict(seconds_per_generation=distribution(durations.values()),
+                designs_per_hour=round(rate, 2) if rate is not None else None,
+                eta_s=round(remaining*median(durations.values()), 1)
+                if remaining is not None and durations else None,
+                rows=n, starts=starts, unique=len(set(r["gen"] for r in rows)),
                 max_sampled_mb=max(rss, default=None), stages=summary(rows),
                 thirds=[summary(rows[i*n//3:(i+1)*n//3]) for i in range(3)])
 
