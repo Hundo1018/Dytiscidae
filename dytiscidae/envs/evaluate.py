@@ -587,6 +587,22 @@ def evaluate_tier2(
     completed = 0
     energy_j = 0.0
 
+    def measured_segment(dom, *, probe):
+        task = schedule_for(dom, rng)
+        mark = step_mark(env)
+        start_time = time.perf_counter()
+        seg = run_segment(env, dom, leg_seconds, ctrl, task=task)
+        wall = time.perf_counter() - start_time
+        record_steps(r, "probes" if probe else "segments", mark, env)
+        r.verification_legs.append(dict(
+            domain=dom.value, probe=probe, seconds_per_half=leg_seconds,
+            steps_including_rig=int(env.steps_run - mark[0]),
+            wall_s=round(wall, 6), survived=bool(seg.survived),
+            failure=seg.failure, competence=float(seg.competence),
+            mean_power_w=float(seg.mean_power),
+        ))
+        return seg
+
     for leg_i, dom in enumerate(order):
         # Re-place the machine for the new domain: a real transition was scored
         # separately in Tier 1, and repeating all nine of them here would spend
@@ -594,14 +610,18 @@ def evaluate_tier2(
         # a verifier fixed at one heading (it was pi/2) has the defect it is
         # meant to catch -- a design that only goes one way passes or fails it
         # by where that way points (docs/PAPERS_2610.md §3).
-        seg = run_segment(env, dom, leg_seconds, ctrl, task=schedule_for(dom, rng))
+        seg = measured_segment(dom, probe=False)
         totals.setdefault(dom.value, []).append(seg)
         # Charge energy for the *real* leg duration, not the compressed one.
         energy_j += seg.mean_power * spec.seconds_per_domain
+        r.verification_legs[-1].update(
+            cumulative_wh=energy_j / 3600.0, usable_wh=p.genome.battery_wh * 0.85,
+            counted=False)
         if seg.competence < LEG_COMPETENCE_BAR or not seg.survived:
             r.notes.append(f"leg {leg_i} ({dom.value}) failed: {seg.failure or 'incompetent'}")
             break
         completed += 1
+        r.verification_legs[-1]['counted'] = True
         if energy_j / 3600.0 > p.genome.battery_wh * 0.85:
             r.notes.append(f"battery exhausted after {completed} of {len(order)} legs")
             break
@@ -629,8 +649,7 @@ def evaluate_tier2(
         for dom in DOMAIN_CYCLE:
             if dom.value in r.segments:
                 continue
-            r.probe_segments[dom.value] = run_segment(
-                env, dom, leg_seconds, ctrl, task=schedule_for(dom, rng))
+            r.probe_segments[dom.value] = measured_segment(dom, probe=True)
 
     r.energy_required_wh = energy_j / 3600.0 + sum(
         transition_energy(p.mass, kind) for kind in spec.transitions
