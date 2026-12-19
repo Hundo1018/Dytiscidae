@@ -97,7 +97,12 @@ jobs:
           python-version: "3.11"
 
       - name: install the CPU-only scientific stack
-        run: python -m pip install --quiet numpy scipy "mujoco>=3.1"
+        # numba since 2026-12-19: the compiled fluid step is the default where
+        # it is installed, so the physics suite below runs on it here too.
+        run: python -m pip install --quiet numpy scipy "mujoco>=3.1" "numba>=0.68"
+
+      - name: the compiled fluid step is the numpy step
+        run: PYTHONPATH=. python tests/test_fluid_jit.py
 
       - name: the fast numeric suites
         run: |

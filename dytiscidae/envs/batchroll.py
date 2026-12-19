@@ -871,7 +871,7 @@ def rollout_batch(envs, bf: BatchedFluid, duration: float, params_list,
     # ``spins`` is per recorded step and must stay the same length as
     # ``clears``; ``cmds``/``resp`` are per control decision.  All three feed
     # the air branch's tumble-versus-commanded-turn test.
-    rec = [dict(depths=[], alts=[], ups=[], contacts=[], clears=[], slam=0.0,
+    rec = [dict(depths=[], alts=[], ups=[], contacts=[], clears=[], slam=0.0, support=[],
                 spins=[], cmds=[], resp=[], vzs=[], xys=[], gains=[], gain=None)
            for _ in envs]
     cur = list(params_list)
@@ -1006,6 +1006,9 @@ def _record_step(e, r: dict, pos) -> None:
     R = e.data.xmat[e.root_body].reshape(3, 3)
     r["ups"].append(float(R[2, 2]))
     r["contacts"].append(1.0 if e._touching_ground() else 0.0)
+    task = getattr(e, "_active_task", None)
+    if task is not None and task.domain == "land" and "support" in r:
+        r["support"].append(e.ground_support())
     tw = e.body_twist()                # once: the state has not moved
     r["spins"].append(float(np.linalg.norm(tw[3:])))
     r["vzs"].append(float(tw[2]))
@@ -1043,7 +1046,8 @@ def finish_segment(e, domain, res, r: dict, start, end, bad_qacc: int, duration:
         np.array(r["ups"]), np.array(r["contacts"]), np.array(r["clears"]),
         spins=np.array(r["spins"]), commands=r["cmds"],
         responses=r["resp"], vzs=np.array(r["vzs"]),
-        xys=np.array(r["xys"]), gains=r["gains"])
+        xys=np.array(r["xys"]), gains=r["gains"],
+        support=np.array(r["support"]) if r.get("support") else None)
     return res
 
 
@@ -1299,12 +1303,9 @@ def evaluate_tier1_batch(phenos, *, spec=None, controllers=None,
             # into mission_fraction -- crossed, scaled by the crossing's
             # quality -- not a new formulation.  See ppo.py for why nothing
             # denser is invented here.
-            tcollector.finish(buffer, [
-                float(t.crossed) * (0.40 + 0.60 * float(np.mean([
-                    t.components.get(c, 0.0)
-                    for c in ("shock", "control", "settle",
-                              "economy", "exit_state")])))
-                for t in trs], tag=f"transition:{kind}", groups=live_groups)
+            from .transitions import learner_crossing_reward
+            tcollector.finish(buffer, [learner_crossing_reward(t) for t in trs],
+                              tag=f"transition:{kind}", groups=live_groups)
 
     for i in live:
         record_steps(results[i], "transitions", marks[i], envs[i])

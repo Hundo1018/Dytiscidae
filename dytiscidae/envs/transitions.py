@@ -232,6 +232,39 @@ class TransitionResult:
         }
 
 
+#: The graded approach an uncommanded body is paid, which the learner's
+#: crossing reward starts above (CLAUDE.md rule 9: a bar referenced to the
+#: null).  Measured 2026-12-19 with the gates on, six seed plans, four
+#: crossings each: actuators held still 0.000 on 23 of 24 and 0.002 on one
+#: (medusa, ``water_to_land``); the open-loop base gait 0.017 at most (medusa,
+#: ``water_to_land``), 0.005 and 0.004 on two others.
+APPROACH_NULL = 0.02
+
+#: The five quality components a completed crossing is scored on.
+QUALITY = ("shock", "control", "settle", "economy", "exit_state")
+
+
+def learner_crossing_reward(t: "TransitionResult") -> float:
+    """What the learner is paid for one crossing probe (DIAGNOSIS P0.7).
+
+    Completed: ``0.40 + 0.60 * quality``, what it has always been and what
+    ``finalise_tier1`` folds into the mission.  Not completed, with
+    ``crossing_gates()`` on: ``0.40 * (approach - APPROACH_NULL)``, the graded
+    part of the way above what a body that reads no command is paid
+    (`_score`: at most 0.24, always under a completion).  It used to be zero,
+    so crossing reward reached the learner in at most 43 of 900 updates
+    (arch51).  ``approach`` is scaled by the hold, so a probe that left early,
+    drifted through its station or aborted is paid nothing.  Learning only:
+    the archive's scores do not read this.
+    """
+    quality = float(np.mean([t.components.get(c, 0.0) for c in QUALITY]))
+    if t.crossed:
+        return 0.40 + 0.60 * quality
+    if not crossing_gates():
+        return 0.0
+    return 0.40 * max(float(t.approach) - APPROACH_NULL, 0.0)
+
+
 def transition_scatter_seed(kind: str) -> int:
     """The entry-state draw every machine's ``kind`` crossing starts from.
 
@@ -287,11 +320,12 @@ STATION_ZERO = 0.75  # m
 
 def crossing_gates() -> bool:
     """Whether the 2026-11-11 gates apply: station in a water or land hold, and
-    arriving the right way up (``CrossingTracker``).  Off by default, so every
-    stored crossing keeps its meaning; on, crossings are not comparable with
-    earlier ones.  An environment variable because the batched path's workers
-    are spawned processes and inherit it."""
-    return os.environ.get("DYTISCIDAE_CROSSING_GATES", "0") not in ("", "0")
+    arriving the right way up (``CrossingTracker``).  On by default since
+    2026-12-19 (a comparability boundary: crossings are not comparable with
+    earlier ones); ``DYTISCIDAE_CROSSING_GATES=0`` restores the old reading.
+    An environment variable because the batched path's workers are spawned
+    processes and inherit it."""
+    return os.environ.get("DYTISCIDAE_CROSSING_GATES", "1") not in ("", "0")
 
 
 #: The window at the end of a probe over which ``end_dwell`` is read.

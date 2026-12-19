@@ -3,9 +3,9 @@
 `fluid.FluidSolver.apply` spends a step in about a thousand small numpy calls
 over 100-200 strips; a flapper rollout of 40 s is 400,000 such steps
 (experiments/flapper/PREREG_P0_fastpath.md: 91% of a rollout).  The kernels
-here do the same arithmetic in one loop over the strips.  They are off unless
-`fluid.use_compiled(True)` (or ``DYTISCIDAE_FLUID_JIT=1``) and numba is
-installed; the numpy functions stay the reference, and
+here do the same arithmetic in one loop over the strips.  They are on where
+numba is installed (since 2026-12-19; ``DYTISCIDAE_FLUID_JIT=0`` or
+`fluid.use_compiled(False)` turns them off); the numpy functions stay the reference, and
 `tests/test_fluid_jit.py` holds the two together.
 
 Contract.  Every expression is written in the order numpy evaluates it,

@@ -636,8 +636,9 @@ def use_compiled(on: bool = True) -> bool:
     """Run `FluidSolver.apply`'s per-strip arithmetic, and `table_coefficients`,
     through `fluid_jit` (numba) instead of numpy: the same arithmetic in the
     same order, 1.56 ms -> 0.10 ms a call for the 161-strip flapper
-    (2026-11-28; `tests/test_fluid_jit.py` holds the two paths together).  Off by default;
-    ``DYTISCIDAE_FLUID_JIT=1`` turns it on at import.  It can be switched
+    (2026-11-28; `tests/test_fluid_jit.py` holds the two paths together).  On at
+    import since 2026-12-19 where numba is installed; ``DYTISCIDAE_FLUID_JIT=0``
+    keeps the numpy path.  It can be switched
     between two steps.  Returns whether it is on: False when numba is not
     installed."""
     global _COMPILED
@@ -1491,7 +1492,7 @@ class FluidSolver:
             reason = "record_state"
         elif getattr(getattr(self.medium, "sea_state", None), "amplitude", 0) > 0:
             reason = "waves"
-        return dict(requested=os.environ.get("DYTISCIDAE_FLUID_JIT") == "1",
+        return dict(requested=os.environ.get("DYTISCIDAE_FLUID_JIT", "1") != "0",
                     loaded=_COMPILED is not None, current_fallback=reason,
                     compiled_steps=self.jit_steps, numpy_steps=self.numpy_steps)
 
@@ -2154,5 +2155,8 @@ class FluidSolver:
         return power
 
 
-if __import__("os").environ.get("DYTISCIDAE_FLUID_JIT") == "1":
+# On unless asked off (2026-12-19): 9,860 whole-`apply` comparisons bit-identical
+# (`tests/test_fluid_jit.py`), 6.2x on one core.  ``DYTISCIDAE_FLUID_JIT=0``
+# keeps the numpy path; without numba `use_compiled` returns False and it stays.
+if __import__("os").environ.get("DYTISCIDAE_FLUID_JIT", "1") != "0":
     use_compiled(True)

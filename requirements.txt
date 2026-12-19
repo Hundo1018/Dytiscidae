@@ -17,7 +17,8 @@ imageio-ffmpeg>=0.4.9
 #   ray            : only needed for multi-machine parallel evaluation.
 torch>=2.2  # --index-url https://download.pytorch.org/whl/cpu
 # ray>=2.9
-#   numba          : the compiled CPU fluid step (physics/fluid_jit.py), off unless
-#                    DYTISCIDAE_FLUID_JIT=1; about 6x on a flapper rollout, bit-identical
-#                    to the numpy step in tests/test_fluid_jit.py.
-# numba>=0.68
+#   numba          : the compiled CPU fluid step (physics/fluid_jit.py), on where it is
+#                    installed since 2026-12-19 (DYTISCIDAE_FLUID_JIT=0 for numpy); about 6x
+#                    on a flapper rollout, bit-identical to the numpy step in
+#                    tests/test_fluid_jit.py.  Without it the numpy step runs.
+numba>=0.68

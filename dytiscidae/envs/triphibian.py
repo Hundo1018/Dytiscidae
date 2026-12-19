@@ -40,6 +40,7 @@ cascade, and each one's job is to be *cheaply wrong in the safe direction*.
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass, field
 from dataclasses import replace as _replace
 from enum import Enum
@@ -516,6 +517,17 @@ def morphology_channels(*, mass: float, density_ratio: float, wing_area: float,
         np.clip(int(n_actuated) / 16.0, 0.0, 1.5),
         np.clip(float(battery_wh) / (100.0 * mass), 0.0, 1.5),
     ], float)
+
+
+def land_support_gate() -> bool:
+    """Whether the land score is multiplied by the share of the weight the
+    ground carried (DIAGNOSIS P0.4; the user's decision 4, 2026-11-11: land
+    locomotion is weight on the ground).  On by default since 2026-12-19, a
+    comparability boundary for land; ``DYTISCIDAE_LAND_SUPPORT=0`` restores
+    the old reading.  The rotor-borne taxi 3 cm over the beach that scored
+    0.71-0.76 carried 0.000 of its weight (E0b); a walker carries 1.00.  An
+    environment variable for the reason ``transitions.crossing_gates`` is."""
+    return os.environ.get("DYTISCIDAE_LAND_SUPPORT", "1") not in ("", "0")
 
 
 class TriphibianEnv:
@@ -1788,8 +1800,9 @@ class TriphibianEnv:
             self.rotors.apply(self.model, self.data, self.medium, self.data.time)
         self._mj.mj_step(self.model, self.data)
         self.steps_run += 1
+        # Signed: the budget books no shaft work where the load back-drives.
         alive = self.budget.step(
-            np.abs(self.data.actuator_force), np.abs(self.data.actuator_velocity), self.timestep
+            self.data.actuator_force, self.data.actuator_velocity, self.timestep
         )
         return alive
 
@@ -1838,6 +1851,7 @@ class TriphibianEnv:
         # The commanded gait gain at each recorded step; stays empty for a
         # controller without the channel.
         gains, cur_gain = [], None
+        supports = []
         peak_slam = 0.0
         cur = p
 
@@ -1871,6 +1885,8 @@ class TriphibianEnv:
             R = self.data.xmat[self.root_body].reshape(3, 3)
             ups.append(float(R[2, 2]))
             contacts.append(1.0 if self._touching_ground() else 0.0)
+            if domain is Domain.LAND:
+                supports.append(self.ground_support())
             spins.append(float(np.linalg.norm(self.body_twist()[3:])))
             vzs.append(float(self.body_twist()[2]))
             xys.append(pos[:2].copy())
@@ -1900,6 +1916,7 @@ class TriphibianEnv:
             np.array(ups), np.array(contacts), np.array(clearances),
             spins=np.array(spins), commands=commands, responses=responses,
             vzs=np.array(vzs), xys=np.array(xys), gains=gains,
+            support=np.array(supports) if supports else None,
         )
         if audit_power:
             self.verification_halves.append(dict(
@@ -2323,7 +2340,8 @@ class TriphibianEnv:
 
     def _score_segment(self, domain, res, depths, alts, ups, contacts,
                        clearances=None, *, spins=None, commands=None,
-                       responses=None, vzs=None, xys=None, gains=None) -> float:
+                       responses=None, vzs=None, xys=None, gains=None,
+                       support=None) -> float:
         """Domain competence in [0, 1].
 
         ``spins`` is the body angular rate magnitude at each recorded step, and
@@ -3055,6 +3073,15 @@ class TriphibianEnv:
         # gradient is what matters and it improves by more than an order of
         # magnitude: the spread across these six plans goes from 1.1x to 36x.
         posture = 0.5 * contact + 0.5 * upright
+        # Weight on the ground (`land_support_gate`): the mean share of the dry
+        # weight the terrain carried over the recorded steps, capped at 1.  The
+        # mean, not each sample: a gait with an aerial phase reads 0 and then
+        # more than 1.  A caller that recorded none (the device path, which
+        # does not score land) is not gated.
+        if support is not None and len(support) and land_support_gate():
+            carried = float(np.mean(support))
+            res.measurements["weight_on_ground"] = carried
+            posture *= float(np.clip(carried, 0.0, 1.0))
         # The task: walk on a commanded heading at the commanded speed, and
         # stop when told to (``_task_scores``).  It replaces ``0.65 * progress
         # + 0.35 * climb``, where progress was displacement in *any* direction
