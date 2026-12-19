@@ -17,7 +17,7 @@
 | 8 | 演化 | 任務分數持平時，微調保留「各介質不退步且至少一項進步」的結果 | 任一介質為零時任務分數恆為零，微調全部被拒 | 新測試 |
 | 9 | 加速 | 編譯版流體步預設開啟（`DYTISCIDAE_FLUID_JIT=0` 還原） | 預設關閉；單核 6.2 倍，9,860 筆比對逐位元相同（11-28） | `tests/test_fluid_jit.py`；12-19 以編譯版重跑水面起飛，與原紀錄差 0.0 |
 | 10 | 工具 | 報告在保留率一側為空時不再中止 | arch60 的報告與影片兩次當掉 | 語法檢查 |
-| 11 | 工具 | `px/requeue.py`：中斷的 CFD 依狀態續跑或啟動（#53） | 重開機後要人工判斷每個 case | `test_research_ops` |
+| 11 | 工具 | `px/requeue.py`：中斷的 CFD 依狀態續跑或啟動（#53） | 重開機後要人工判斷每個 case | `test_research_ops`（需 Python 3.12，CI 的 3.11 讀不了 `post_pz.py`，故不在 CI） |
 | 12 | 演化 | `neighbourhood.py`：以 T5e 為起點的鄰域搜尋與兩個未完成的對照 | 搜尋從隨機機體出發，起點不在可行區 | 9 台子代建構成功；尚未執行（`PREREG_N1_neighbourhood.md`） |
 
 新增 7 個 mutation（`tools/mutate.py`），各對應上面一項。
