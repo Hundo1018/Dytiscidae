@@ -10,7 +10,7 @@
 
 and `TriphibianEnv.step` charges the battery from
 
-    self.budget.step(|data.actuator_force|, |data.actuator_velocity|, dt)
+    self.budget.step(data.actuator_force, data.actuator_velocity, dt)   # signed since 2026-12-19
 
 So the claim is that expelling the water shows up as extra torque on the joint
 that drives the bell.  Nothing in `JetSet.apply` writes a joint torque, a
