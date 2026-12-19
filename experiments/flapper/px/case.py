@@ -10,7 +10,7 @@
     build rev <id> re=136 rc=2.9 alpha=45 [revs=3 level=0 closure=laminar]
     run <id> <n_proc> <timeout_s> [mem_gb]   decompose and start as a transient systemd user unit px-<id>
     movetest <id>                        moveDynamicMesh over the case's motion, points written (motion check)
-    build recip <id> case=G-mid [cycles=6 table_cycles=8 sub=1 coarse=0 np=6]   PZ: Gehrke's reciprocating plate on
+    build recip <id> case=G-mid [cycles=6 table_cycles=8 sub=1 coarse=0 np=6 re=]   PZ: Gehrke's reciprocating plate on
                                          PY's commanded kinematics (px/pz_kin_<case>.json, written by px/pz_kin.py)
     resume <id> <n_proc> <timeout_s> <mem_gb> <cpus|-> [end_cycles]   continue a decomposed case from its latest time
 
@@ -34,7 +34,7 @@ sys.path.insert(0, str(HERE))
 import mesh as M          # noqa: E402
 import motion as MO       # noqa: E402
 
-ROOT = Path("/home/hundo/Projects/Dytiscidae/.cfd/cases/PX")
+ROOT = Path(os.environ.get("DYTISCIDAE_PX_ROOT", "/home/hundo/Projects/Dytiscidae/.cfd/cases/PX"))   # as post_pz.py
 CFD = Path("/home/hundo/Projects/Dytiscidae/.cfd")
 CHORD = 0.25757576
 # the hover plate (wing-body frame): span 0.11..0.66 along x, chord centred at y = -0.0644 (LE at larger y), 3 mm
@@ -361,7 +361,7 @@ def build_recip(cid, **o):
     kin = pz_kin(o["case"])
     c = kin["c"]
     R0, R = kin["R0"] / c, kin["R"] / c
-    re_ = kin["re"]
+    re_ = float(o.get("re", kin["re"]))                # R4 step 1: the same motion at another Reynolds number
     fs = kin["f"] * c / kin["U"]
     T = 1.0 / fs
     cycles, tcyc = float(o.get("cycles", 6)), int(o.get("table_cycles", 8))
