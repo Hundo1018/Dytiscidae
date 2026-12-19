@@ -94,6 +94,25 @@ class ResearchOps(unittest.TestCase):
             (p/"U").unlink()
             self.assertEqual(recovery(root, False)["state"], "inspect")
 
+    def test_requeue_plan(self):
+        from experiments.flapper.px.requeue import plan
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for cid in ("fresh", "cut", "odd"):
+                (root/cid).mkdir()
+                (root/cid/"px_meta.json").write_text("{}")
+            (root/"cut/system").mkdir()
+            (root/"cut/system/decomposeParDict").write_text("numberOfSubdomains 2;")
+            for rank in range(2):
+                p = root/"cut"/f"processor{rank}"/"1.5"
+                p.mkdir(parents=True)
+                for name in ("U", "p"):
+                    (p/name).touch()
+            (root/"odd/processor0/1.5").mkdir(parents=True)
+            got = {cid: (state, action) for cid, state, action, _ in plan(root, ["fresh", "cut", "odd"])}
+            self.assertEqual(got, dict(fresh=("prepared", "run"), cut=("resume_candidate", "resume"),
+                                       odd=("inspect", "stop")))
+
     def test_plate(self):
         self.assertTrue(verdict({}, {}).startswith("unknown"))
         keys = ("pz_ghi", "pz_gmid", "pz_gmid_dt2")

@@ -953,7 +953,7 @@ def _refine_controllers(phenos, ctrls, results, cfg, *, spec, seed,
             if step is None or tr is None:
                 continue
             score = float(tr.mission_fraction)
-            if score > best[i]:
+            if refinement_improves(tr, results[i], best[i]):
                 best[i] = score
                 ctrls[i].policy = trials[i].policy
                 results[i] = tr
@@ -965,6 +965,25 @@ def _refine_controllers(phenos, ctrls, results, cfg, *, spec, seed,
     if log is not None:
         log["refine_base"], log["refine_best"] = base, best
     return results
+
+
+def refinement_improves(trial, incumbent, best: float) -> bool:
+    """Whether a refinement trial replaces its incumbent.
+
+    A higher ``mission_fraction`` does, as always.  At an exact tie -- which is
+    where every candidate sits while one medium reads zero, since the mission
+    is built on ``min(competences)`` -- the trial is kept when no medium got
+    worse and at least one got better on the same draw; until 2026-12-19 a tie
+    was a rejection and refinement could not move such a candidate at all
+    (docs/TIER2_REVIEW.md).
+    """
+    score = float(trial.mission_fraction)
+    if score != best:
+        return score > best
+    a = {k: float(s.competence) for k, s in (trial.segments or {}).items()}
+    b = {k: float(s.competence) for k, s in (incumbent.segments or {}).items()}
+    return bool(a) and a.keys() == b.keys() and all(a[k] >= b[k] for k in a) \
+        and any(a[k] > b[k] for k in a)
 
 
 def placement_draw_seed(seed: int, j: int) -> int:
@@ -3081,7 +3100,7 @@ def _refine_population(phenos, ctrls, results, cfg, *, spec, seed, population,
     best = list(base)
     for j, i in enumerate(owners):
         tr = got[nb + j]
-        if float(tr.mission_fraction) > best[i]:
+        if refinement_improves(tr, results[i], best[i]):
             best[i] = float(tr.mission_fraction)
             ctrls[i].policy = trials[j].policy
             results[i] = tr

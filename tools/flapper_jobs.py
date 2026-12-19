@@ -131,7 +131,7 @@ def work(m, args):
     rev = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     if rev != m["revision"] or subprocess.call(["git", "diff", "--quiet", "HEAD", "--"]):
         raise ValueError("worker needs a clean checkout at the planned SHA")
-    if os.environ.get("DYTISCIDAE_FLUID_JIT", "0") != m["solver"]:
+    if os.environ.get("DYTISCIDAE_FLUID_JIT", "1") != m["solver"]:
         raise ValueError("solver request differs")
     root = args.directory
     root.mkdir(parents=True, exist_ok=True)

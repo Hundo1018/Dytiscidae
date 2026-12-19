@@ -1625,7 +1625,7 @@ def test_the_heading_pair_cancels_what_the_command_did_not_choose() -> None:
     import math
     import types
 
-    from dytiscidae.envs.tasks import CRUISE, antipode, schedule_for
+    from dytiscidae.envs.tasks import CRUISE, antipode, depth_pair, mirror_depth, schedule_for
     from dytiscidae.envs.triphibian import TriphibianEnv
 
     # The arithmetic, on a stand-in for the env (no simulator).
@@ -1652,10 +1652,16 @@ def test_the_heading_pair_cancels_what_the_command_did_not_choose() -> None:
     t = schedule_for("water", np.random.default_rng(1))
     hd = [ph.heading for ph in t.phases if ph.kind == CRUISE][0]
     ha = [ph.heading for ph in antipode(t).phases if ph.kind == CRUISE][0]
-    check("the antipode turns the cruise heading by pi and nothing else",
+    # In water the commanded depth goes to the other side of the release depth
+    # as well (the depth pair, on by default since 2026-12-19).
+    other = [None if ph.depth is None else mirror_depth(ph.depth) if depth_pair() else ph.depth
+             for ph in t.phases]
+    check("the antipode turns the cruise heading by pi, mirrors the depth, and nothing else",
           abs(abs((ha - hd + math.pi) % (2 * math.pi) - math.pi) - math.pi) < 1e-12
           and [ph.kind for ph in antipode(t).phases] == [ph.kind for ph in t.phases]
-          and [ph.depth for ph in antipode(t).phases] == [ph.depth for ph in t.phases])
+          and [ph.start for ph in antipode(t).phases] == [ph.start for ph in t.phases]
+          and [ph.speed for ph in antipode(t).phases] == [ph.speed for ph in t.phases]
+          and [ph.depth for ph in antipode(t).phases] == other)
 
     # Through both evaluators: a still machine and an unsearched gait.
     from dytiscidae.core.bodyplans import BODY_PLANS
