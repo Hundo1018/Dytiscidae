@@ -810,12 +810,15 @@ def _structural_checks(p: Phenotype) -> None:
 
     surfaces = [s for s in p.segments if s.is_surface and s.surface is not None]
     jets = [s for s in p.segments if s.kind == BELL and s.bell_volume > 0]
-    if not surfaces and not jets:
-        # No surface and no jet means no way to move through any fluid at all.
-        # A design with only a jet is fine -- it is a squid.
+    # A rotor counts (DIAGNOSIS P0.8, built 2026-12-19): until then the one body
+    # that flew under power, the bare reference quad, was rejected here.
+    rotors = [s for s in p.segments if getattr(s, "rotor", None) is not None]
+    if not surfaces and not jets and not rotors:
+        # No surface, jet or rotor means no way to move through any fluid at
+        # all.  A design with only a jet is fine -- it is a squid.
         p.report.add(
             structure.Check("has_propulsor", applied=1.0, allowable=0.0,
-                            note="no lifting surface and no jet")
+                            note="no lifting surface, jet or rotor")
         )
     by_index = {seg.index: seg for seg in p.segments}
     sweep_checks: dict = {}

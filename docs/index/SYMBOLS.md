@@ -532,8 +532,8 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 |---|---|---:|---|---|
 | `bell_wall` | function | 117 | `(radius: float) -> float` | Wall thickness for a flexing, flooded bell, m.  See BELL_WALL_FRACTION. |
 | `build` | function | 521 | `(genome: Genome) -> Phenotype` | Expand, size, weigh and structurally check a genome. |
-| `build_jets` | function | 1190 | `(p: Phenotype, model, body_name_prefix: str='')` | Collect the pulsed-jet cavities so the dynamics can actually fire them. |
-| `build_panels` | function | 1061 | `(p: Phenotype, model, body_name_prefix: str='') -> PanelSet` | Discretise the phenotype into the strips the fluid solver integrates. |
+| `build_jets` | function | 1193 | `(p: Phenotype, model, body_name_prefix: str='')` | Collect the pulsed-jet cavities so the dynamics can actually fire them. |
+| `build_panels` | function | 1064 | `(p: Phenotype, model, body_name_prefix: str='') -> PanelSet` | Discretise the phenotype into the strips the fluid solver integrates. |
 | `expand` | function | 381 | `(genome: Genome, *, max_segments: int=22) -> list[Segment]` | Walk the module graph into a concrete tree of segments. |
 | `hull_wall` | function | 68 | `(radius: float) -> float` | Printable wall thickness for a pressure hull of a given radius, m. |
 | `MassBudget` | class | 224 | — | Where the kilograms went.  Reported verbatim in telemetry. |
@@ -757,13 +757,13 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 |---|---|---:|---|---|
 | `batched_fluid` | function | 677 | `(envs)` | The fluid for a batch: the Mojo kernel when it imports, else `HostFluid`. |
 | `BatchedFluid` | class | 269 | — | One GPU pipeline serving N environments stepped in lockstep. |
-| `evaluate_tier1_batch` | function | 1050 | `(phenos, *, spec=None, controllers=None, segment_seconds: float=10.0, identify_axes=False, seed=0, sea_state=None, perturb: dict \| None=None, shared=None, buffer=None, n_modes: int=6, streams=None, groups=None)` | `evaluate_tier1` for a whole generation, sharing one GPU pipeline. |
-| `finish_segment` | function | 1018 | `(e, domain, res, r: dict, start, end, bad_qacc: int, duration: float, mean_power: float, max_overload: float)` | A segment's `SegmentResult` from what was recorded (``r``, the lists |
+| `evaluate_tier1_batch` | function | 1054 | `(phenos, *, spec=None, controllers=None, segment_seconds: float=10.0, identify_axes=False, seed=0, sea_state=None, perturb: dict \| None=None, shared=None, buffer=None, n_modes: int=6, streams=None, groups=None)` | `evaluate_tier1` for a whole generation, sharing one GPU pipeline. |
+| `finish_segment` | function | 1021 | `(e, domain, res, r: dict, start, end, bad_qacc: int, duration: float, mean_power: float, max_overload: float)` | A segment's `SegmentResult` from what was recorded (``r``, the lists |
 | `HostFluid` | class | 627 | — | `BatchedFluid`'s interface over each machine's own numpy `FluidSolver`. |
 | `identify_batch` | function | 761 | `(envs, domain, *, probe_time: float=1.2, n_probes: int=24, seed=0, probe_scale: float=0.35, max_modes: int=6)` | `TriphibianEnv.identify` for a whole batch, one GPU call per timestep. |
 | `observation_finite` | function | 685 | `(obs) -> bool` | Whether a machine's observation can be handed to a policy. |
 | `rollout_batch` | function | 842 | `(envs, bf: BatchedFluid, duration: float, params_list, domain, control_hz: float=25.0, policies=None, bases=None, shared=None, collector=None, noise_rngs=None)` | `TriphibianEnv.rollout` for a whole batch, one GPU call per timestep. |
-| `run_transition_batch` | function | 1327 | `(envs, bf: BatchedFluid, kind: str, ctrls, duration: float=6.0, shared=None, collector=None, noise_rngs=None, back: float=0.0)` | `run_transition` for a whole batch, one GPU call per timestep. |
+| `run_transition_batch` | function | 1328 | `(envs, bf: BatchedFluid, kind: str, ctrls, duration: float=6.0, shared=None, collector=None, noise_rngs=None, back: float=0.0)` | `run_transition` for a whole batch, one GPU call per timestep. |
 | `step_batch` | function | 706 | `(envs, angles_list, bf: BatchedFluid, active=None)` | One timestep for the whole batch.  Returns the updated active mask. |
 | `usable` | function | 104 | `(timeout: float=180.0) -> tuple` | Can the extension actually *run*, or does it only import? |
 | `BatchedFluid.__init__` | method | 280 | `(self, envs)` | — |
@@ -893,39 +893,39 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 
 | symbol | kind | line | signature | summary |
 |---|---|---:|---|---|
-| `added_mass_into_model` | function | 1074 | `(dry_mass, dry_inertia, m_body, lever2, boff, *, dtype=_wp.float64)` | batchroll.finish's added-mass write for many worlds; numpy in, numpy out. |
-| `DeviceDamping` | class | 915 | — | ``ImplicitAeroDamping`` for several machines, its state on the device. |
-| `DeviceInflow` | class | 842 | — | ``InducedFlow`` for one machine per world, its state ``w`` on the device. |
-| `DeviceJets` | class | 725 | — | ``JetSet.apply`` for several machines' bells on the device. |
-| `DevicePower` | class | 628 | — | ``BatchedPower`` with its state on the device: one row per world's machine. |
-| `DeviceRotors` | class | 519 | — | The rotor tables of several ``RotorSet``s on the device, and their kernel. |
+| `added_mass_into_model` | function | 1082 | `(dry_mass, dry_inertia, m_body, lever2, boff, *, dtype=_wp.float64)` | batchroll.finish's added-mass write for many worlds; numpy in, numpy out. |
+| `DeviceDamping` | class | 923 | — | ``ImplicitAeroDamping`` for several machines, its state on the device. |
+| `DeviceInflow` | class | 850 | — | ``InducedFlow`` for one machine per world, its state ``w`` on the device. |
+| `DeviceJets` | class | 733 | — | ``JetSet.apply`` for several machines' bells on the device. |
+| `DevicePower` | class | 636 | — | ``BatchedPower`` with its state on the device: one row per world's machine. |
+| `DeviceRotors` | class | 527 | — | The rotor tables of several ``RotorSet``s on the device, and their kernel. |
 | `make_kernels` | function | 47 | `(T)` | Return the kernels for precision ``T`` (``rotor``, ``power_terms``, |
-| `servo_command` | function | 1101 | `(target, rate, lead, world, has_rate, *, dtype=_wp.float64)` | ``TriphibianEnv.servo_command`` for many worlds; numpy in, numpy out. |
-| `DeviceDamping.__init__` | method | 933 | `(self, dampers, body_ids, *, dtype=_wp.float64) -> None` | — |
-| `DeviceDamping.launch` | method | 1045 | `(self, pos, q, area, lift, drag, rho, ar, is_wing, lift_scale, subtree_com, cdof_rot, cdof_lin, qvel, enabled, dof_damping, qfrc_applied) -> None` | :meth:`step` on device arrays, no host transfer: ``is_wing`` and |
-| `DeviceDamping.reset` | method | 977 | `(self, mask=None) -> None` | ``ImplicitAeroDamping.reset`` for every world, or the worlds in ``mask`` |
-| `DeviceDamping.step` | method | 1008 | `(self, pos, q, area, lift, drag, rho, ar, is_wing, lift_scale, subtree_com, cdof, qvel, enabled=None) -> dict` | One step; numpy in, numpy out. |
-| `DeviceInflow.__init__` | method | 856 | `(self, spans, *, dtype=_wp.float64) -> None` | — |
-| `DeviceInflow.due` | method | 871 | `(self)` | — |
-| `DeviceInflow.launch` | method | 899 | `(self, F, Vf, rho, dt, due) -> None` | :meth:`update` on device arrays (``due`` an int array per world), no |
-| `DeviceInflow.reset` | method | 877 | `(self, mask=None) -> None` | — |
-| `DeviceInflow.tick` | method | 874 | `(self, mask=None) -> None` | — |
-| `DeviceInflow.update` | method | 885 | `(self, F, Vf, rho, dt, due=None)` | Update the worlds in ``due`` (default: ``self.due()``); returns ``w``. |
-| `DeviceInflow.w` | property | 907 | `(self)` | — |
-| `DeviceJets.__init__` | method | 739 | `(self, sets, air, water, *, dtype=_wp.float64) -> None` | — |
-| `DeviceJets.host_inputs` | method | 773 | `(self, datas) -> dict` | ``omega``, ``xmat``, ``xpos`` per bell row, read from each world's |
-| `DeviceJets.launch` | method | 826 | `(self, omega, xmat, rho, subf, out) -> None` | One step on device arrays, no host transfer: per bell row ``omega``, |
-| `DeviceJets.loads` | method | 788 | `(self, omega, xmat, xpos, wind, current) -> dict` | One step of every bell; numpy in, numpy out (see the class docstring). |
-| `DeviceJets.outputs` | method | 817 | `(self) -> dict` | Device arrays for :meth:`launch` to write: per bell ``f``, ``thrust``, |
-| `DevicePower.__init__` | method | 641 | `(self, envs, *, dtype=_wp.float64) -> None` | — |
-| `DevicePower.launch` | method | 702 | `(self, force, velocity) -> None` | :meth:`step` on device arrays, no host transfer. |
-| `DevicePower.load` | method | 675 | `(self, envs, mask=None) -> None` | Each world's battery and ledger from its machine's ``PowerBudget`` |
-| `DevicePower.state` | method | 719 | `(self) -> dict` | — |
-| `DevicePower.step` | method | 697 | `(self, force, velocity) -> None` | ``force``, ``velocity``: every machine's first ``n`` actuator forces and |
-| `DeviceRotors.__init__` | method | 527 | `(self, sets, air, water, *, dtype=_wp.float64) -> None` | — |
-| `DeviceRotors.launch` | method | 609 | `(self, xmat, omega, ang, lin, xipos, com, subf, flow, dt, out) -> None` | One step on device arrays, no host transfer.  Per rotor row: ``xmat`` |
-| `DeviceRotors.loads` | method | 561 | `(self, xmat, omega, cvel, xipos, com, dt, wind, current)` | One step of every rotor; numpy in, numpy out. |
-| `DeviceRotors.outputs` | method | 601 | `(self) -> dict` | Device arrays for :meth:`launch` to write, one row per rotor. |
+| `servo_command` | function | 1109 | `(target, rate, lead, world, has_rate, *, dtype=_wp.float64)` | ``TriphibianEnv.servo_command`` for many worlds; numpy in, numpy out. |
+| `DeviceDamping.__init__` | method | 941 | `(self, dampers, body_ids, *, dtype=_wp.float64) -> None` | — |
+| `DeviceDamping.launch` | method | 1053 | `(self, pos, q, area, lift, drag, rho, ar, is_wing, lift_scale, subtree_com, cdof_rot, cdof_lin, qvel, enabled, dof_damping, qfrc_applied) -> None` | :meth:`step` on device arrays, no host transfer: ``is_wing`` and |
+| `DeviceDamping.reset` | method | 985 | `(self, mask=None) -> None` | ``ImplicitAeroDamping.reset`` for every world, or the worlds in ``mask`` |
+| `DeviceDamping.step` | method | 1016 | `(self, pos, q, area, lift, drag, rho, ar, is_wing, lift_scale, subtree_com, cdof, qvel, enabled=None) -> dict` | One step; numpy in, numpy out. |
+| `DeviceInflow.__init__` | method | 864 | `(self, spans, *, dtype=_wp.float64) -> None` | — |
+| `DeviceInflow.due` | method | 879 | `(self)` | — |
+| `DeviceInflow.launch` | method | 907 | `(self, F, Vf, rho, dt, due) -> None` | :meth:`update` on device arrays (``due`` an int array per world), no |
+| `DeviceInflow.reset` | method | 885 | `(self, mask=None) -> None` | — |
+| `DeviceInflow.tick` | method | 882 | `(self, mask=None) -> None` | — |
+| `DeviceInflow.update` | method | 893 | `(self, F, Vf, rho, dt, due=None)` | Update the worlds in ``due`` (default: ``self.due()``); returns ``w``. |
+| `DeviceInflow.w` | property | 915 | `(self)` | — |
+| `DeviceJets.__init__` | method | 747 | `(self, sets, air, water, *, dtype=_wp.float64) -> None` | — |
+| `DeviceJets.host_inputs` | method | 781 | `(self, datas) -> dict` | ``omega``, ``xmat``, ``xpos`` per bell row, read from each world's |
+| `DeviceJets.launch` | method | 834 | `(self, omega, xmat, rho, subf, out) -> None` | One step on device arrays, no host transfer: per bell row ``omega``, |
+| `DeviceJets.loads` | method | 796 | `(self, omega, xmat, xpos, wind, current) -> dict` | One step of every bell; numpy in, numpy out (see the class docstring). |
+| `DeviceJets.outputs` | method | 825 | `(self) -> dict` | Device arrays for :meth:`launch` to write: per bell ``f``, ``thrust``, |
+| `DevicePower.__init__` | method | 649 | `(self, envs, *, dtype=_wp.float64) -> None` | — |
+| `DevicePower.launch` | method | 710 | `(self, force, velocity) -> None` | :meth:`step` on device arrays, no host transfer. |
+| `DevicePower.load` | method | 683 | `(self, envs, mask=None) -> None` | Each world's battery and ledger from its machine's ``PowerBudget`` |
+| `DevicePower.state` | method | 727 | `(self) -> dict` | — |
+| `DevicePower.step` | method | 705 | `(self, force, velocity) -> None` | ``force``, ``velocity``: every machine's first ``n`` actuator forces and |
+| `DeviceRotors.__init__` | method | 535 | `(self, sets, air, water, *, dtype=_wp.float64) -> None` | — |
+| `DeviceRotors.launch` | method | 617 | `(self, xmat, omega, ang, lin, xipos, com, subf, flow, dt, out) -> None` | One step on device arrays, no host transfer.  Per rotor row: ``xmat`` |
+| `DeviceRotors.loads` | method | 569 | `(self, xmat, omega, cvel, xipos, com, dt, wind, current)` | One step of every rotor; numpy in, numpy out. |
+| `DeviceRotors.outputs` | method | 609 | `(self) -> dict` | Device arrays for :meth:`launch` to write, one row per rotor. |
 
 ## `envs.evaluate` — `dytiscidae/envs/evaluate.py`
 
@@ -1036,11 +1036,11 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 | `antipode` | function | 266 | `(schedule: TaskSchedule) -> TaskSchedule` | The same script with every cruise heading turned by pi. |
 | `depth_pair` | function | 295 | `() -> bool` | Whether the second half of a water pair is commanded to the *other* side |
 | `mirror` | function | 235 | `(schedule: TaskSchedule) -> TaskSchedule` | The same air script with the drawn turn the other way. |
-| `mirror_depth` | function | 314 | `(depth: float) -> float` | ``depth`` reflected about the release depth, kept under the surface. |
+| `mirror_depth` | function | 315 | `(depth: float) -> float` | ``depth`` reflected about the release depth, kept under the surface. |
 | `pair_of` | function | 254 | `(schedule: TaskSchedule) -> TaskSchedule` | The second half of a paired segment: the antipode in water and on land, |
 | `Phase` | class | 137 | — | One purpose, over one stretch of a segment. |
 | `schedule_for` | function | 190 | `(domain, rng=None, *, trim_speed: float=0.0) -> TaskSchedule` | The two-phase script for one segment in ``domain``. |
-| `task_seed` | function | 327 | `(scatter_seed: int) -> int` | The task draw for one segment, derived from its scatter draw. |
+| `task_seed` | function | 328 | `(scatter_seed: int) -> int` | The task draw for one segment, derived from its scatter draw. |
 | `TaskSchedule` | class | 157 | — | The phases one segment is made of, in order. |
 | `Phase.moving` | property | 152 | `(self) -> bool` | — |
 | `TaskSchedule.at` | method | 171 | `(self, frac: float) -> Phase` | — |
@@ -1053,25 +1053,26 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 
 | symbol | kind | line | signature | summary |
 |---|---|---:|---|---|
-| `ashore` | function | 322 | `(env: TriphibianEnv) -> bool` | On land *out of the water*: ``medium_of`` says LAND and the ground under |
-| `crossing_gates` | function | 288 | `() -> bool` | Whether the 2026-11-11 gates apply: station in a water or land hold, and |
-| `CrossingTracker` | class | 360 | — | What a crossing is, shared by ``run_transition`` and the batched path. |
-| `medium_of` | function | 308 | `(env: TriphibianEnv, ground_tol: float=0.0) -> Domain` | Which medium the machine is in: root under water, else on the ground |
-| `reseat_after_scatter` | function | 640 | `(env: TriphibianEnv, kind: str) -> None` | Put a land start back on the ground at the pose ``scatter`` left. |
-| `run_transition` | function | 667 | `(env: TriphibianEnv, kind: str, controller, *, duration: float=6.0, back: float=0.0) -> TransitionResult` | Simulate one crossing and measure it.  ``back``: see ``_place_for``. |
-| `transition_scatter_seed` | function | 235 | `(kind: str) -> int` | The entry-state draw every machine's ``kind`` crossing starts from. |
+| `ashore` | function | 356 | `(env: TriphibianEnv) -> bool` | On land *out of the water*: ``medium_of`` says LAND and the ground under |
+| `crossing_gates` | function | 321 | `() -> bool` | Whether the 2026-11-11 gates apply: station in a water or land hold, and |
+| `CrossingTracker` | class | 394 | — | What a crossing is, shared by ``run_transition`` and the batched path. |
+| `learner_crossing_reward` | function | 247 | `(t: 'TransitionResult') -> float` | What the learner is paid for one crossing probe (DIAGNOSIS P0.7). |
+| `medium_of` | function | 342 | `(env: TriphibianEnv, ground_tol: float=0.0) -> Domain` | Which medium the machine is in: root under water, else on the ground |
+| `reseat_after_scatter` | function | 674 | `(env: TriphibianEnv, kind: str) -> None` | Put a land start back on the ground at the pose ``scatter`` left. |
+| `run_transition` | function | 701 | `(env: TriphibianEnv, kind: str, controller, *, duration: float=6.0, back: float=0.0) -> TransitionResult` | Simulate one crossing and measure it.  ``back``: see ``_place_for``. |
+| `transition_scatter_seed` | function | 268 | `(kind: str) -> int` | The entry-state draw every machine's ``kind`` crossing starts from. |
 | `TransitionResult` | class | 130 | — | One crossing, measured.  Every field is a raw physical quantity or a |
-| `TransitionSet` | class | 881 | — | All crossings attempted in one evaluation. |
-| `CrossingTracker.__init__` | method | 413 | `(self, env: TriphibianEnv, kind: str)` | — |
-| `CrossingTracker.commanded` | method | 451 | `(self, i: int) -> Domain` | The medium the controller is told about at step ``i``. |
-| `CrossingTracker.energy_height_loss` | method | 440 | `(self) -> float \| None` | Energy height lost over the hold, metres, from the fitted slope; |
-| `CrossingTracker.finish` | method | 528 | `(self, env: TriphibianEnv, r: TransitionResult, n_steps: int) -> int` | Set ``r.hold``, ``r.started_in``, ``r.crossed``; return the cross step. |
-| `CrossingTracker.hold_score` | method | 511 | `(self) -> float` | — |
-| `CrossingTracker.observe` | method | 455 | `(self, env: TriphibianEnv, i: int) -> None` | — |
-| `CrossingTracker.upright_at_end` | method | 507 | `(env: TriphibianEnv) -> float` | The root's up axis against the world's: 1 level, 0 on its side. |
+| `TransitionSet` | class | 915 | — | All crossings attempted in one evaluation. |
+| `CrossingTracker.__init__` | method | 447 | `(self, env: TriphibianEnv, kind: str)` | — |
+| `CrossingTracker.commanded` | method | 485 | `(self, i: int) -> Domain` | The medium the controller is told about at step ``i``. |
+| `CrossingTracker.energy_height_loss` | method | 474 | `(self) -> float \| None` | Energy height lost over the hold, metres, from the fitted slope; |
+| `CrossingTracker.finish` | method | 562 | `(self, env: TriphibianEnv, r: TransitionResult, n_steps: int) -> int` | Set ``r.hold``, ``r.started_in``, ``r.crossed``; return the cross step. |
+| `CrossingTracker.hold_score` | method | 545 | `(self) -> float` | — |
+| `CrossingTracker.observe` | method | 489 | `(self, env: TriphibianEnv, i: int) -> None` | — |
+| `CrossingTracker.upright_at_end` | method | 541 | `(env: TriphibianEnv) -> float` | The root's up axis against the world's: 1 level, 0 on its side. |
 | `TransitionResult.components` | property | 221 | `(self) -> dict[str, float]` | The scored parts, for the judge to weight. |
-| `TransitionSet.component_means` | method | 892 | `(self) -> dict[str, float]` | Mean of each component across the crossings that happened. |
-| `TransitionSet.crossed_fraction` | property | 887 | `(self) -> float` | — |
+| `TransitionSet.component_means` | method | 926 | `(self) -> dict[str, float]` | Mean of each component across the crossings that happened. |
+| `TransitionSet.crossed_fraction` | property | 921 | `(self) -> float` | — |
 
 ## `envs.triphibian` — `dytiscidae/envs/triphibian.py`
 
@@ -1079,51 +1080,52 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 
 | symbol | kind | line | signature | summary |
 |---|---|---:|---|---|
-| `air_task` | function | 3111 | `(turn: float, height: float) -> float` | Air's task score: the turn response, qualified by holding height. |
-| `airworthiness` | function | 344 | `(p: Phenotype) -> list[str]` | Which flight gates a design fails, as reasons.  Empty means none. |
-| `command_statistics` | function | 114 | `(commands) -> tuple[float, float] \| None` | How much, and how erratically, a controller's commands move. |
-| `Domain` | class | 66 | `(str, Enum)` | — |
-| `evaluate_tier0` | function | 413 | `(p: Phenotype, spec: MissionSpec \| None=None) -> MissionResult` | Closed-form feasibility and energy budget.  No simulation. |
-| `MissionResult` | class | 183 | — | Aggregate of a whole evaluation, at whatever fidelity produced it. |
-| `MissionSpec` | class | 79 | — | The mission the user specified, with every number left adjustable. |
-| `morphology_channels` | function | 491 | `(*, mass: float, density_ratio: float, wing_area: float, span: float, aspect_ratio: float, wing_loading: float, n_actuated: int, battery_wh: float) -> np.ndarray` | The eight body-identity channels, from scalars rather than a phenotype. |
-| `pair_partner_of` | function | 3144 | `(seg: SegmentResult) -> dict` | What the second half of an antipodal pair needs from the first. |
-| `paired_turn` | function | 3122 | `(signed: float, factor: float, partner: dict \| None) -> tuple` | ``(signed, factor, mean)`` for the air turn as one half of a mirrored pair. |
-| `rotor_lift_ratio` | function | 332 | `(p: Phenotype) -> float` | Static thrust of every propeller at top speed, in air, over the weight. |
-| `SegmentResult` | class | 139 | — | What one stretch of operating in one domain produced. |
-| `TriphibianEnv` | class | 521 | — | A compiled machine in the triphibian world, steppable by a controller. |
-| `MissionResult.energy_margin` | property | 232 | `(self) -> float` | — |
-| `MissionSpec.total_seconds` | property | 106 | `(self) -> float` | — |
-| `MissionSpec.transitions` | property | 110 | `(self) -> list[str]` | — |
-| `SegmentResult.cost_of_transport` | property | 175 | `(self) -> float` | Dimensionless energy per unit distance per unit weight. |
-| `TriphibianEnv.__init__` | method | 608 | `(self, phenotype: Phenotype, *, sea_state: SeaState \| None=None, current: np.ndarray \| None=None, wind: np.ndarray \| None=None, timestep: float=0.004, seed: int=0, perturb: dict \| None=None, detail: bool=False) -> None` | ``detail`` draws the surfaces as the shape the fluid solver reads |
-| `TriphibianEnv.body_twist` | method | 1355 | `(self) -> np.ndarray` | Root body velocity in its own frame: [vx vy vz wx wy wz]. |
-| `TriphibianEnv.clearance` | method | 1490 | `(self) -> float` | `_clearance_now`, remembered for the state it was computed on. |
-| `TriphibianEnv.clearance_many` | method | 1509 | `(envs, active=None) -> None` | Fill the `clearance` memo of every (active) machine in one array |
-| `TriphibianEnv.depth` | method | 1429 | `(self) -> float` | — |
-| `TriphibianEnv.flap_travel` | method | 953 | `(self, phases: int=16) -> float` | Peak-to-peak actuated-joint travel over one cycle, in radians. |
-| `TriphibianEnv.flies_level` | method | 1102 | `(self) -> bool` | Whether ``level_margin`` clears ``LEVEL_GATE`` (ROADMAP AD). |
-| `TriphibianEnv.ground_height` | method | 1453 | `(self, x: float, t: float \| None=None) -> float` | Height of whatever is underneath position ``x``: water, or beach. |
-| `TriphibianEnv.ground_heights` | method | 1462 | `(self, xs: np.ndarray, t: float \| None=None) -> np.ndarray` | Vectorised ``ground_height``. |
-| `TriphibianEnv.ground_support` | method | 1380 | `(self) -> float` | Share of the machine's dry weight the terrain is carrying right now. |
-| `TriphibianEnv.held_still_params` | method | 1407 | `(self) -> CPGParams` | The base gait with every actuator held still: the still machine of |
-| `TriphibianEnv.identify` | method | 3071 | `(self, domain: Domain, *, probe_time: float=1.2, n_probes: int=24, seed: int=0, max_modes: int=6) -> MobilityBasis` | Discover this body's control axes in one medium. |
-| `TriphibianEnv.launch_pitch` | property | 923 | `(self) -> float` | Nose-up attitude the air segment begins at, radians. |
-| `TriphibianEnv.launch_speed` | property | 891 | `(self) -> float` | Airspeed the air segment begins at: the speed at which this design's |
-| `TriphibianEnv.level_margin` | method | 1110 | `(self)` | Can this machine hold height *and* speed, with its own actuators? |
-| `TriphibianEnv.lift_margin` | property | 939 | `(self) -> float` | Best lift this body makes at the top of the speed band, over its weight. |
-| `TriphibianEnv.morphology_context` | property | 1593 | `(self) -> np.ndarray` | Who this machine *is*, as eight bounded numbers. |
-| `TriphibianEnv.observation` | method | 1632 | `(self, target: 'Domain \| None'=None) -> np.ndarray` | What the controller senses, plus what it is being asked to do. |
-| `TriphibianEnv.reset` | method | 760 | `(self, domain: Domain, *, randomise: bool=True) -> None` | — |
-| `TriphibianEnv.restore` | method | 1346 | `(self, snap: tuple) -> None` | — |
-| `TriphibianEnv.rollout` | method | 1796 | `(self, duration: float, *, params: CPGParams \| None=None, policy=None, basis: MobilityBasis \| None=None, domain: Domain=Domain.AIR, control_hz: float=25.0, on_step=None) -> SegmentResult` | Run one segment and measure what happened. |
-| `TriphibianEnv.root_pos` | method | 1426 | `(self) -> np.ndarray` | — |
-| `TriphibianEnv.scatter` | method | 794 | `(self, rng, *, strength: float=1.0, pose=None) -> None` | Widen the initial condition, from a caller-supplied generator. |
-| `TriphibianEnv.servo_command` | method | 1769 | `(self, target_angles) -> np.ndarray` | ``ctrl`` for these target angles: the target plus the servo's |
-| `TriphibianEnv.snapshot` | method | 1343 | `(self) -> tuple` | — |
-| `TriphibianEnv.step` | method | 1778 | `(self, target_angles: np.ndarray) -> bool` | Advance one timestep.  Returns False when the battery is flat. |
-| `TriphibianEnv.task_channels` | method | 1717 | `(self, R=None, ph=None) -> np.ndarray` | Six channels saying what the current phase asks for. |
-| `TriphibianEnv.thrust_margin` | method | 981 | `(self, phases: int=16) -> float` | What the flapping adds forward, over the airframe's own drag. |
+| `air_task` | function | 3138 | `(turn: float, height: float) -> float` | Air's task score: the turn response, qualified by holding height. |
+| `airworthiness` | function | 345 | `(p: Phenotype) -> list[str]` | Which flight gates a design fails, as reasons.  Empty means none. |
+| `command_statistics` | function | 115 | `(commands) -> tuple[float, float] \| None` | How much, and how erratically, a controller's commands move. |
+| `Domain` | class | 67 | `(str, Enum)` | — |
+| `evaluate_tier0` | function | 414 | `(p: Phenotype, spec: MissionSpec \| None=None) -> MissionResult` | Closed-form feasibility and energy budget.  No simulation. |
+| `land_support_gate` | function | 522 | `() -> bool` | Whether the land score is multiplied by the share of the weight the |
+| `MissionResult` | class | 184 | — | Aggregate of a whole evaluation, at whatever fidelity produced it. |
+| `MissionSpec` | class | 80 | — | The mission the user specified, with every number left adjustable. |
+| `morphology_channels` | function | 492 | `(*, mass: float, density_ratio: float, wing_area: float, span: float, aspect_ratio: float, wing_loading: float, n_actuated: int, battery_wh: float) -> np.ndarray` | The eight body-identity channels, from scalars rather than a phenotype. |
+| `pair_partner_of` | function | 3171 | `(seg: SegmentResult) -> dict` | What the second half of an antipodal pair needs from the first. |
+| `paired_turn` | function | 3149 | `(signed: float, factor: float, partner: dict \| None) -> tuple` | ``(signed, factor, mean)`` for the air turn as one half of a mirrored pair. |
+| `rotor_lift_ratio` | function | 333 | `(p: Phenotype) -> float` | Static thrust of every propeller at top speed, in air, over the weight. |
+| `SegmentResult` | class | 140 | — | What one stretch of operating in one domain produced. |
+| `TriphibianEnv` | class | 533 | — | A compiled machine in the triphibian world, steppable by a controller. |
+| `MissionResult.energy_margin` | property | 233 | `(self) -> float` | — |
+| `MissionSpec.total_seconds` | property | 107 | `(self) -> float` | — |
+| `MissionSpec.transitions` | property | 111 | `(self) -> list[str]` | — |
+| `SegmentResult.cost_of_transport` | property | 176 | `(self) -> float` | Dimensionless energy per unit distance per unit weight. |
+| `TriphibianEnv.__init__` | method | 620 | `(self, phenotype: Phenotype, *, sea_state: SeaState \| None=None, current: np.ndarray \| None=None, wind: np.ndarray \| None=None, timestep: float=0.004, seed: int=0, perturb: dict \| None=None, detail: bool=False) -> None` | ``detail`` draws the surfaces as the shape the fluid solver reads |
+| `TriphibianEnv.body_twist` | method | 1367 | `(self) -> np.ndarray` | Root body velocity in its own frame: [vx vy vz wx wy wz]. |
+| `TriphibianEnv.clearance` | method | 1502 | `(self) -> float` | `_clearance_now`, remembered for the state it was computed on. |
+| `TriphibianEnv.clearance_many` | method | 1521 | `(envs, active=None) -> None` | Fill the `clearance` memo of every (active) machine in one array |
+| `TriphibianEnv.depth` | method | 1441 | `(self) -> float` | — |
+| `TriphibianEnv.flap_travel` | method | 965 | `(self, phases: int=16) -> float` | Peak-to-peak actuated-joint travel over one cycle, in radians. |
+| `TriphibianEnv.flies_level` | method | 1114 | `(self) -> bool` | Whether ``level_margin`` clears ``LEVEL_GATE`` (ROADMAP AD). |
+| `TriphibianEnv.ground_height` | method | 1465 | `(self, x: float, t: float \| None=None) -> float` | Height of whatever is underneath position ``x``: water, or beach. |
+| `TriphibianEnv.ground_heights` | method | 1474 | `(self, xs: np.ndarray, t: float \| None=None) -> np.ndarray` | Vectorised ``ground_height``. |
+| `TriphibianEnv.ground_support` | method | 1392 | `(self) -> float` | Share of the machine's dry weight the terrain is carrying right now. |
+| `TriphibianEnv.held_still_params` | method | 1419 | `(self) -> CPGParams` | The base gait with every actuator held still: the still machine of |
+| `TriphibianEnv.identify` | method | 3098 | `(self, domain: Domain, *, probe_time: float=1.2, n_probes: int=24, seed: int=0, max_modes: int=6) -> MobilityBasis` | Discover this body's control axes in one medium. |
+| `TriphibianEnv.launch_pitch` | property | 935 | `(self) -> float` | Nose-up attitude the air segment begins at, radians. |
+| `TriphibianEnv.launch_speed` | property | 903 | `(self) -> float` | Airspeed the air segment begins at: the speed at which this design's |
+| `TriphibianEnv.level_margin` | method | 1122 | `(self)` | Can this machine hold height *and* speed, with its own actuators? |
+| `TriphibianEnv.lift_margin` | property | 951 | `(self) -> float` | Best lift this body makes at the top of the speed band, over its weight. |
+| `TriphibianEnv.morphology_context` | property | 1605 | `(self) -> np.ndarray` | Who this machine *is*, as eight bounded numbers. |
+| `TriphibianEnv.observation` | method | 1644 | `(self, target: 'Domain \| None'=None) -> np.ndarray` | What the controller senses, plus what it is being asked to do. |
+| `TriphibianEnv.reset` | method | 772 | `(self, domain: Domain, *, randomise: bool=True) -> None` | — |
+| `TriphibianEnv.restore` | method | 1358 | `(self, snap: tuple) -> None` | — |
+| `TriphibianEnv.rollout` | method | 1809 | `(self, duration: float, *, params: CPGParams \| None=None, policy=None, basis: MobilityBasis \| None=None, domain: Domain=Domain.AIR, control_hz: float=25.0, on_step=None) -> SegmentResult` | Run one segment and measure what happened. |
+| `TriphibianEnv.root_pos` | method | 1438 | `(self) -> np.ndarray` | — |
+| `TriphibianEnv.scatter` | method | 806 | `(self, rng, *, strength: float=1.0, pose=None) -> None` | Widen the initial condition, from a caller-supplied generator. |
+| `TriphibianEnv.servo_command` | method | 1781 | `(self, target_angles) -> np.ndarray` | ``ctrl`` for these target angles: the target plus the servo's |
+| `TriphibianEnv.snapshot` | method | 1355 | `(self) -> tuple` | — |
+| `TriphibianEnv.step` | method | 1790 | `(self, target_angles: np.ndarray) -> bool` | Advance one timestep.  Returns False when the battery is flat. |
+| `TriphibianEnv.task_channels` | method | 1729 | `(self, R=None, ph=None) -> np.ndarray` | Six channels saying what the current phase asks for. |
+| `TriphibianEnv.thrust_margin` | method | 993 | `(self, phases: int=16) -> float` | What the flapping adds forward, over the airframe's own drag. |
 
 ## `evolution.archive` — `dytiscidae/evolution/archive.py`
 
@@ -1251,29 +1253,30 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 
 | symbol | kind | line | signature | summary |
 |---|---|---:|---|---|
-| `Curriculum` | class | 304 | — | Tracks what each lineage is ready to be asked. |
-| `DistanceCurriculum` | class | 689 | — | Move each transition probe's start back as the population crosses it. |
-| `stage_score` | function | 165 | `(stage: int, result, transitions=None, *, domains=None, transition_names=None, weakest: bool=False) -> float` | How well a result answers the question *this* stage asks. |
-| `StageResult` | class | 142 | — | — |
-| `triphibian_stage_score` | function | 109 | `(stage: int, comps, crossing: dict \| None=None, mission: float=0.0) -> float` | What stage ``stage`` of the triphibian ladder reads. |
-| `Curriculum.bar` | method | 357 | `(self, stage: int) -> float` | The bar to leave ``stage`` on this curriculum's ladder. |
-| `Curriculum.evaluate` | method | 541 | `(self, cell, result, transitions=None, *, stage: int \| None=None) -> StageResult` | Score a design at its cell's stage, and at the next one up. |
-| `Curriculum.forget` | method | 640 | `(self, cell) -> None` | Drop a cell's stage when the cell itself is gone. |
-| `Curriculum.handover` | method | 412 | `(self, stage: int) -> float` | How much weight the island's own objective has earned, in [0, 1]. |
-| `Curriculum.mission_standing` | method | 515 | `(self, mission: float, stage: int=0, floor_only: bool=True) -> float` | ``mission_fraction`` as a population quantile, on the same scale. |
-| `Curriculum.observe_blend` | method | 394 | `(self, island_score: float, curriculum_score: float, stage: int=0, mission: float=0.0, at_floor: bool=False) -> None` | Record what each half of the blend said about one design. |
-| `Curriculum.rebuild_from` | method | 613 | `(self, archive) -> dict` | Re-key the stage record after the descriptor axes have moved. |
-| `Curriculum.report` | method | 649 | `(self) -> dict` | — |
-| `Curriculum.seed_stage` | method | 368 | `(self, cell, stage: int) -> int` | Give an unvisited cell the stage its parent had earned. |
-| `Curriculum.stage_for` | method | 387 | `(self, cell, stage: int) -> int` | The stage ``seed_stage`` would give ``cell``, without giving it. |
-| `Curriculum.stage_name` | method | 363 | `(self, stage: int) -> str` | — |
-| `Curriculum.stage_of` | method | 354 | `(self, cell) -> int` | — |
-| `Curriculum.standing` | method | 459 | `(self, island_score: float, curriculum_score: float, stage: int=0, floor_only: bool=True)` | Both halves of the blend as population quantiles in [0, 1]. |
-| `Curriculum.update` | method | 565 | `(self, cell, sr: StageResult) -> str` | Promote or demote the cell.  Returns what happened. |
-| `DistanceCurriculum.apply` | method | 759 | `(self, spec) -> None` | Write the current starts into the mission spec the evaluators read. |
-| `DistanceCurriculum.observe` | method | 720 | `(self, result) -> None` | Record one Tier-1 result's crossings and its air score. |
-| `DistanceCurriculum.report` | method | 765 | `(self) -> dict` | — |
-| `DistanceCurriculum.update` | method | 736 | `(self) -> list` | Step any start the population has earned.  Returns the moves. |
+| `best_crossing` | function | 167 | `(transitions, names=None) -> float \| None` | The best single crossing's ``approach * quality``, or None if the |
+| `Curriculum` | class | 332 | — | Tracks what each lineage is ready to be asked. |
+| `DistanceCurriculum` | class | 717 | — | Move each transition probe's start back as the population crosses it. |
+| `stage_score` | function | 189 | `(stage: int, result, transitions=None, *, domains=None, transition_names=None, weakest: bool=False) -> float` | How well a result answers the question *this* stage asks. |
+| `StageResult` | class | 144 | — | — |
+| `triphibian_stage_score` | function | 109 | `(stage: int, comps, crossing: dict \| None=None, mission: float=0.0, best: float \| None=None) -> float` | What stage ``stage`` of the triphibian ladder reads. |
+| `Curriculum.bar` | method | 385 | `(self, stage: int) -> float` | The bar to leave ``stage`` on this curriculum's ladder. |
+| `Curriculum.evaluate` | method | 569 | `(self, cell, result, transitions=None, *, stage: int \| None=None) -> StageResult` | Score a design at its cell's stage, and at the next one up. |
+| `Curriculum.forget` | method | 668 | `(self, cell) -> None` | Drop a cell's stage when the cell itself is gone. |
+| `Curriculum.handover` | method | 440 | `(self, stage: int) -> float` | How much weight the island's own objective has earned, in [0, 1]. |
+| `Curriculum.mission_standing` | method | 543 | `(self, mission: float, stage: int=0, floor_only: bool=True) -> float` | ``mission_fraction`` as a population quantile, on the same scale. |
+| `Curriculum.observe_blend` | method | 422 | `(self, island_score: float, curriculum_score: float, stage: int=0, mission: float=0.0, at_floor: bool=False) -> None` | Record what each half of the blend said about one design. |
+| `Curriculum.rebuild_from` | method | 641 | `(self, archive) -> dict` | Re-key the stage record after the descriptor axes have moved. |
+| `Curriculum.report` | method | 677 | `(self) -> dict` | — |
+| `Curriculum.seed_stage` | method | 396 | `(self, cell, stage: int) -> int` | Give an unvisited cell the stage its parent had earned. |
+| `Curriculum.stage_for` | method | 415 | `(self, cell, stage: int) -> int` | The stage ``seed_stage`` would give ``cell``, without giving it. |
+| `Curriculum.stage_name` | method | 391 | `(self, stage: int) -> str` | — |
+| `Curriculum.stage_of` | method | 382 | `(self, cell) -> int` | — |
+| `Curriculum.standing` | method | 487 | `(self, island_score: float, curriculum_score: float, stage: int=0, floor_only: bool=True)` | Both halves of the blend as population quantiles in [0, 1]. |
+| `Curriculum.update` | method | 593 | `(self, cell, sr: StageResult) -> str` | Promote or demote the cell.  Returns what happened. |
+| `DistanceCurriculum.apply` | method | 787 | `(self, spec) -> None` | Write the current starts into the mission spec the evaluators read. |
+| `DistanceCurriculum.observe` | method | 748 | `(self, result) -> None` | Record one Tier-1 result's crossings and its air score. |
+| `DistanceCurriculum.report` | method | 793 | `(self) -> dict` | — |
+| `DistanceCurriculum.update` | method | 764 | `(self) -> list` | Step any start the population has earned.  Returns the moves. |
 
 ## `evolution.descriptors` — `dytiscidae/evolution/descriptors.py`
 
@@ -1338,27 +1341,28 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 
 | symbol | kind | line | signature | summary |
 |---|---|---:|---|---|
-| `add_draw_stats` | function | 1010 | `(a: dict, b: dict) -> dict` | Per medium, the statistics of ``a``'s draws and ``b``'s together. |
-| `air_pair_measurable` | function | 1746 | `(result) -> bool` | True when this evaluation's air pair was measurable: aloft and served |
-| `batchroll_eval` | function | 1157 | `(phenos, ctrls, cfg, *, spec, seed, shared=None, pool=None)` | One batched Tier-1 with given controllers and no axis identification. |
-| `draw_key` | function | 975 | `(result) -> float` | What the median draw is chosen on: the summed medium competences. |
-| `draw_stats` | function | 1004 | `(values) -> dict` | Sufficient statistics of one medium's draws: ``n``, ``sum``, ``sum_sq``. |
+| `add_draw_stats` | function | 1029 | `(a: dict, b: dict) -> dict` | Per medium, the statistics of ``a``'s draws and ``b``'s together. |
+| `air_pair_measurable` | function | 1765 | `(result) -> bool` | True when this evaluation's air pair was measurable: aloft and served |
+| `batchroll_eval` | function | 1176 | `(phenos, ctrls, cfg, *, spec, seed, shared=None, pool=None)` | One batched Tier-1 with given controllers and no axis identification. |
+| `draw_key` | function | 994 | `(result) -> float` | What the median draw is chosen on: the summed medium competences. |
+| `draw_stats` | function | 1023 | `(values) -> dict` | Sufficient statistics of one medium's draws: ``n``, ``sum``, ``sum_sq``. |
 | `evaluate_candidate` | function | 507 | `(genome: Genome, cfg: SearchConfig, *, inherited_policy=None, identify: bool=True, spec: MissionSpec \| None=None, seed: int=0, bases=None)` | Tier-0 gate then Tier-1.  Returns ``(phenotype, result, controller)``. |
 | `evaluate_candidates` | function | 632 | `(genomes, cfg: SearchConfig, *, inherited=None, identify=True, spec: MissionSpec \| None=None, seeds=None, shared=None, buffer=None, pool=None, log: dict \| None=None, select=None, cost: GenerationCost \| None=None, bases=None)` | Tier-0 gate then a shared Tier-1 for the whole group. |
 | `GenerationCost` | class | 539 | — | Where one generation's wall time and physics steps went. |
-| `load_state` | function | 2723 | `(state: SearchState) -> int` | Restore a previous run into ``state``.  Returns the generation to start at. |
-| `median_draw` | function | 980 | `(results: list)` | The result of the median draw by ``draw_key`` (the lower one of two). |
-| `placement_draw_seed` | function | 970 | `(seed: int, j: int) -> int` | Extra draw ``j`` (1, 2, ...) for a candidate scored at ``seed``. |
-| `pooled_mean` | function | 1023 | `(s: dict) -> float` | A medium's pooled mean from its statistics; 0 with no draws. |
-| `pooled_result` | function | 1046 | `(result, stats: dict)` | ``result`` with each medium's competence the pooled mean of ``stats``, and |
-| `pooled_se` | function | 1028 | `(s: dict) -> float` | Standard error of the pooled mean, ``sd / sqrt(n)`` (sd with n - 1). |
-| `result_draw_stats` | function | 1037 | `(result) -> dict` | The draws ``result`` carries: its ``draw_stats`` when the device scored it, |
-| `run_search` | function | 1893 | `(cfg: SearchConfig, spec: MissionSpec \| None=None, on_generation=None, should_stop=None) -> SearchState` | Run the whole loop.  Returns the final state, checkpointed as it goes. |
-| `save_state` | function | 2598 | `(state: SearchState, gen: int) -> None` | Write the learned state beside the archives. |
+| `load_state` | function | 2742 | `(state: SearchState) -> int` | Restore a previous run into ``state``.  Returns the generation to start at. |
+| `median_draw` | function | 999 | `(results: list)` | The result of the median draw by ``draw_key`` (the lower one of two). |
+| `placement_draw_seed` | function | 989 | `(seed: int, j: int) -> int` | Extra draw ``j`` (1, 2, ...) for a candidate scored at ``seed``. |
+| `pooled_mean` | function | 1042 | `(s: dict) -> float` | A medium's pooled mean from its statistics; 0 with no draws. |
+| `pooled_result` | function | 1065 | `(result, stats: dict)` | ``result`` with each medium's competence the pooled mean of ``stats``, and |
+| `pooled_se` | function | 1047 | `(s: dict) -> float` | Standard error of the pooled mean, ``sd / sqrt(n)`` (sd with n - 1). |
+| `refinement_improves` | function | 970 | `(trial, incumbent, best: float) -> bool` | Whether a refinement trial replaces its incumbent. |
+| `result_draw_stats` | function | 1056 | `(result) -> dict` | The draws ``result`` carries: its ``draw_stats`` when the device scored it, |
+| `run_search` | function | 1912 | `(cfg: SearchConfig, spec: MissionSpec \| None=None, on_generation=None, should_stop=None) -> SearchState` | Run the whole loop.  Returns the final state, checkpointed as it goes. |
+| `save_state` | function | 2617 | `(state: SearchState, gen: int) -> None` | Write the learned state beside the archives. |
 | `SearchConfig` | class | 74 | — | Everything adjustable about a run. |
 | `SearchState` | class | 416 | — | — |
-| `seed_archipelago` | function | 2987 | `(state: SearchState, spec: MissionSpec) -> None` | Seed every island from the same archetypes. |
-| `shared_policy_for` | function | 1874 | `(cfg: SearchConfig)` | The shared policy a run starts from: a body twist (plus the gait gain |
+| `seed_archipelago` | function | 3006 | `(state: SearchState, spec: MissionSpec) -> None` | Seed every island from the same archetypes. |
+| `shared_policy_for` | function | 1893 | `(cfg: SearchConfig)` | The shared policy a run starts from: a body twist (plus the gait gain |
 | `GenerationCost.__init__` | method | 556 | `(self)` | — |
 | `GenerationCost.count` | method | 576 | `(self, call: str, results) -> None` | — |
 | `GenerationCost.lap` | method | 562 | `(self, name: str) -> None` | Charge the time since the previous lap (or the start) to ``name``. |
@@ -1536,31 +1540,31 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 | symbol | kind | line | signature | summary |
 |---|---|---:|---|---|
 | `Actuator` | class | 21 | — | One electromechanical actuator sized against a motor family. |
-| `BatchedPower` | class | 241 | — | `PowerBudget.step` for a batch of machines, the loss terms evaluated for |
-| `Battery` | class | 104 | — | Pack-level energy store. |
-| `crawl_power_land` | function | 383 | `(mass: float, speed: float, *, cost_of_transport: float=4.0, drivetrain_eff: float=0.55) -> tuple[float, str]` | Electrical power for legged or wheeled locomotion, W. |
-| `cruise_power_air` | function | 319 | `(mass: float, span: float, wing_area: float, speed: float, *, ld_ratio: float \| None=None, propulsive_eff: float=0.55, drivetrain_eff: float=0.7, rho: float=1.225) -> tuple[float, str]` | Electrical power for steady forward flapping flight, W. |
-| `cruise_power_water` | function | 357 | `(volume: float, frontal_area: float, speed: float, *, cd: float=0.25, propulsive_eff: float=0.45, drivetrain_eff: float=0.7, rho: float=1025.0, seal_count: int=0) -> tuple[float, str]` | Electrical power for steady submerged cruise, W. |
-| `DomainEnergyEstimate` | class | 305 | — | Closed-form power estimate for one operating domain. |
-| `mission_energy_wh` | function | 426 | `(estimates: list[DomainEnergyEstimate], transitions: list[str], mass: float) -> float` | Total mission energy including transitions, Wh. |
-| `PowerBudget` | class | 144 | — | Tracks the whole machine's electrical consumption over an episode. |
-| `transition_energy` | function | 402 | `(mass: float, kind: str) -> float` | Energy for one domain transition, J. |
+| `BatchedPower` | class | 251 | — | `PowerBudget.step` for a batch of machines, the loss terms evaluated for |
+| `Battery` | class | 108 | — | Pack-level energy store. |
+| `crawl_power_land` | function | 392 | `(mass: float, speed: float, *, cost_of_transport: float=4.0, drivetrain_eff: float=0.55) -> tuple[float, str]` | Electrical power for legged or wheeled locomotion, W. |
+| `cruise_power_air` | function | 328 | `(mass: float, span: float, wing_area: float, speed: float, *, ld_ratio: float \| None=None, propulsive_eff: float=0.55, drivetrain_eff: float=0.7, rho: float=1.225) -> tuple[float, str]` | Electrical power for steady forward flapping flight, W. |
+| `cruise_power_water` | function | 366 | `(volume: float, frontal_area: float, speed: float, *, cd: float=0.25, propulsive_eff: float=0.45, drivetrain_eff: float=0.7, rho: float=1025.0, seal_count: int=0) -> tuple[float, str]` | Electrical power for steady submerged cruise, W. |
+| `DomainEnergyEstimate` | class | 314 | — | Closed-form power estimate for one operating domain. |
+| `mission_energy_wh` | function | 435 | `(estimates: list[DomainEnergyEstimate], transitions: list[str], mass: float) -> float` | Total mission energy including transitions, Wh. |
+| `PowerBudget` | class | 148 | — | Tracks the whole machine's electrical consumption over an episode. |
+| `transition_energy` | function | 411 | `(mass: float, kind: str) -> float` | Energy for one domain transition, J. |
 | `Actuator.electrical_power` | method | 68 | `(self, torque: np.ndarray, omega: np.ndarray) -> np.ndarray` | Electrical power drawn for an output torque and speed, W. |
 | `Actuator.max_speed` | property | 64 | `(self) -> float` | Output speed at the continuous rating, rad/s. |
 | `Actuator.stall_torque` | property | 59 | `(self) -> float` | Torque at the continuous thermal limit, N.m at the output shaft. |
-| `Actuator.thermal_overload` | method | 91 | `(self, torque: np.ndarray, omega: np.ndarray) -> np.ndarray` | Ratio of dissipated power to the continuous rating. |
-| `BatchedPower.__init__` | method | 253 | `(self, envs) -> None` | — |
-| `BatchedPower.step` | method | 265 | `(self, envs, active) -> None` | Charge every active machine one step of its own ``timestep``; |
-| `Battery.draw` | method | 126 | `(self, power_w: float, dt: float) -> bool` | Remove energy.  Returns False once the pack is empty. |
-| `Battery.reset` | method | 117 | `(self) -> None` | — |
-| `Battery.soc` | property | 123 | `(self) -> float` | — |
-| `DomainEnergyEstimate.energy_wh` | property | 315 | `(self) -> float` | — |
-| `PowerBudget.actuator_mass` | property | 189 | `(self) -> float` | — |
-| `PowerBudget.charge` | method | 218 | `(self, p: float, dt: float) -> bool` | Book ``p`` watts for ``dt`` and draw it from the pack: the half of |
-| `PowerBudget.endurance_at_current_rate` | method | 235 | `(self) -> float` | Seconds of remaining runtime if the present mean draw continued. |
-| `PowerBudget.mean_power` | property | 232 | `(self) -> float` | — |
-| `PowerBudget.reset` | method | 180 | `(self) -> None` | — |
-| `PowerBudget.step` | method | 192 | `(self, torques: np.ndarray, speeds: np.ndarray, dt: float) -> bool` | Charge one control step.  Returns False when the pack is flat. |
+| `Actuator.thermal_overload` | method | 95 | `(self, torque: np.ndarray, omega: np.ndarray) -> np.ndarray` | Ratio of dissipated power to the continuous rating. |
+| `BatchedPower.__init__` | method | 263 | `(self, envs) -> None` | — |
+| `BatchedPower.step` | method | 275 | `(self, envs, active) -> None` | Charge every active machine one step of its own ``timestep``; |
+| `Battery.draw` | method | 130 | `(self, power_w: float, dt: float) -> bool` | Remove energy.  Returns False once the pack is empty. |
+| `Battery.reset` | method | 121 | `(self) -> None` | — |
+| `Battery.soc` | property | 127 | `(self) -> float` | — |
+| `DomainEnergyEstimate.energy_wh` | property | 324 | `(self) -> float` | — |
+| `PowerBudget.actuator_mass` | property | 193 | `(self) -> float` | — |
+| `PowerBudget.charge` | method | 228 | `(self, p: float, dt: float) -> bool` | Book ``p`` watts for ``dt`` and draw it from the pack: the half of |
+| `PowerBudget.endurance_at_current_rate` | method | 245 | `(self) -> float` | Seconds of remaining runtime if the present mean draw continued. |
+| `PowerBudget.mean_power` | property | 242 | `(self) -> float` | — |
+| `PowerBudget.reset` | method | 184 | `(self) -> None` | — |
+| `PowerBudget.step` | method | 196 | `(self, torques: np.ndarray, speeds: np.ndarray, dt: float) -> bool` | Charge one control step.  Returns False when the pack is flat. |
 
 ## `physics.fluid` — `dytiscidae/physics/fluid.py`
 
@@ -1571,41 +1575,41 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 | `camber_lift_factor` | function | 315 | `(re)` | The share of thin-airfoil theory's camber lift a thin arc makes at |
 | `chordwise_cop` | function | 385 | `(alpha: np.ndarray, re: np.ndarray, law: str, camber=0.0, ar=None, stall_law: str='legacy') -> np.ndarray` | Centre of pressure of a strip's lift and drag, as a fraction of chord |
 | `drag_coefficient` | function | 448 | `(alpha: np.ndarray, re: np.ndarray, ar: np.ndarray, cl: np.ndarray, lev: np.ndarray \| float=0.0, camber: np.ndarray \| float=0.0, law: str='legacy') -> np.ndarray` | Skin friction, plus induced drag, plus separated pressure drag. |
-| `entrainment_reaction` | function | 1209 | `(fb: np.ndarray, m_new: np.ndarray, m_old: np.ndarray, lever2: np.ndarray, vel: np.ndarray, h: float) -> None` | The ``-dm/dt v`` half of ``F = -d(m_a v)/dt``, added in place to ``fb`` |
-| `finish_bodies` | function | 1185 | `(fb: np.ndarray, fsum_b: np.ndarray, m_body: np.ndarray, limit: float) -> bool` | Per-machine limiter and weight cancellation, in place on ``fb`` (nb, 6). |
-| `FluidDiagnostics` | class | 750 | — | Per-step aggregates, recorded for observability and for scoring. |
-| `FluidSolver` | class | 1245 | — | Applies blade-element fluid loads to a MuJoCo model each step. |
-| `ImplicitAeroDamping` | class | 961 | — | Lift and drag made implicit by splitting their damping off. |
-| `InducedFlow` | class | 849 | — | Momentum-theory downwash of a machine's lifting system, one vector. |
+| `entrainment_reaction` | function | 1210 | `(fb: np.ndarray, m_new: np.ndarray, m_old: np.ndarray, lever2: np.ndarray, vel: np.ndarray, h: float) -> None` | The ``-dm/dt v`` half of ``F = -d(m_a v)/dt``, added in place to ``fb`` |
+| `finish_bodies` | function | 1186 | `(fb: np.ndarray, fsum_b: np.ndarray, m_body: np.ndarray, limit: float) -> bool` | Per-machine limiter and weight cancellation, in place on ``fb`` (nb, 6). |
+| `FluidDiagnostics` | class | 751 | — | Per-step aggregates, recorded for observability and for scoring. |
+| `FluidSolver` | class | 1246 | — | Applies blade-element fluid loads to a MuJoCo model each step. |
+| `ImplicitAeroDamping` | class | 962 | — | Lift and drag made implicit by splitting their damping off. |
+| `InducedFlow` | class | 850 | — | Momentum-theory downwash of a machine's lifting system, one vector. |
 | `lift_coefficient` | function | 413 | `(alpha: np.ndarray, re: np.ndarray, ar: np.ndarray, lev: np.ndarray, alpha_e: np.ndarray \| None=None, camber: np.ndarray \| float=0.0, law: str='legacy') -> np.ndarray` | Lift coefficient: attached below stall, separated normal force above. |
-| `machine_flow` | function | 952 | `(model, data, medium, t: float) -> np.ndarray` | The flow the machine's root body sees: medium velocity minus its own. |
+| `machine_flow` | function | 953 | `(model, data, medium, t: float) -> np.ndarray` | The flow the machine's root body sees: medium velocity minus its own. |
 | `PanelSet` | class | 94 | — | The fluid-facing discretisation of a machine. |
 | `plate_lift_limit` | function | 321 | `(alpha, re, camber=0.0)` | ``(CLmax, plateau)`` of a thin plate of signed camber ``camber`` (as |
-| `rossby_lev` | function | 794 | `(U, chord, omega, s_hat)` | LEV strength from the strip's own Rossby number, ``U / (\|w_perp\| c)``. |
+| `rossby_lev` | function | 795 | `(U, chord, omega, s_hat)` | LEV strength from the strip's own Rossby number, ``U / (\|w_perp\| c)``. |
 | `SectionPolar` | class | 484 | — | A wing section's measured lift and drag, for `FluidSolver.section`. |
 | `skin_friction_cd` | function | 242 | `(re: np.ndarray) -> np.ndarray` | Two-sided skin friction coefficient of a flat plate. |
-| `slam_mass` | function | 1171 | `(m_add, rho, chord, dr, is_wing, scale: float=1.0) -> np.ndarray` | The entrained mass the slam diagnostic differences: a wing's *normal* |
-| `strip_damping` | function | 1147 | `(q, area, lift, drag, rho, aspect_ratio, is_wing, lift_scale: float=1.0) -> np.ndarray` | Per-strip damping bound ``b_i`` for `ImplicitAeroDamping`, N s/m. |
-| `table_coefficients` | function | 699 | `(alpha, re, ar, lev, alpha_e=None, camber=0.0)` | ``(cl, cd, w)`` of a thin plate of signed camber ``camber`` from two |
-| `UnsteadyState` | class | 809 | — | Per-strip history: Wagner lag and chords travelled since reversal. |
+| `slam_mass` | function | 1172 | `(m_add, rho, chord, dr, is_wing, scale: float=1.0) -> np.ndarray` | The entrained mass the slam diagnostic differences: a wing's *normal* |
+| `strip_damping` | function | 1148 | `(q, area, lift, drag, rho, aspect_ratio, is_wing, lift_scale: float=1.0) -> np.ndarray` | Per-strip damping bound ``b_i`` for `ImplicitAeroDamping`, N s/m. |
+| `table_coefficients` | function | 700 | `(alpha, re, ar, lev, alpha_e=None, camber=0.0)` | ``(cl, cd, w)`` of a thin plate of signed camber ``camber`` from two |
+| `UnsteadyState` | class | 810 | — | Per-strip history: Wagner lag and chords travelled since reversal. |
 | `use_compiled` | function | 635 | `(on: bool=True) -> bool` | Run `FluidSolver.apply`'s per-strip arithmetic, and `table_coefficients`, |
-| `FluidSolver.__init__` | method | 1256 | `(self, model, panels: PanelSet, medium: MediumField, *, c_rot: float \| None=None, added_mass_scale: float=1.0, cd_scale: float=1.0, lift_scale: float=1.0, disc_span: float \| None=None) -> None` | — |
-| `FluidSolver.apply` | method | 1610 | `(self, data, t: float) -> FluidDiagnostics` | Compute and accumulate fluid loads into ``data.xfrc_applied``. |
-| `FluidSolver.execution_stats` | method | 1484 | `(self) -> dict` | Cumulative dispatch counts. An optional compiled table is not a full step. |
-| `FluidSolver.instantaneous_power` | method | 2135 | `(self, data) -> float` | Mechanical power the machine is currently putting into the fluid, W. |
-| `FluidSolver.reset` | method | 1465 | `(self) -> None` | — |
-| `FluidSolver.steady` | method | 1442 | `(self)` | Context for quasi-static probes (trim, lift and thrust margins). |
-| `ImplicitAeroDamping.__init__` | method | 987 | `(self, model, medium=None, half_height=None) -> None` | — |
-| `ImplicitAeroDamping.apply` | method | 1108 | `(self, data, pos: np.ndarray, body_id: np.ndarray, b, wet=None, ahead=None) -> None` | ``pos`` (n, 3) world strip positions, ``b`` (n,) N s/m per strip -- |
-| `ImplicitAeroDamping.clear` | method | 1056 | `(self, data) -> None` | The step's damping with the split off: the dry model's own.  Called |
-| `ImplicitAeroDamping.due` | method | 1028 | `(self) -> bool` | Whether this step recomputes B (callers skip forming ``b`` if not). |
-| `ImplicitAeroDamping.projected` | method | 1063 | `(self, data, pos, body_id, b) -> np.ndarray` | ``B_k = sum_i b_i \|lin_k + rot_k x r_i\|^2`` over strips on bodies dof |
-| `ImplicitAeroDamping.reset` | method | 1048 | `(self) -> None` | — |
-| `InducedFlow.__init__` | method | 878 | `(self, span: float) -> None` | — |
-| `InducedFlow.due` | method | 884 | `(self) -> bool` | — |
-| `InducedFlow.reset` | method | 890 | `(self) -> None` | — |
-| `InducedFlow.tick` | method | 887 | `(self) -> None` | — |
-| `InducedFlow.update` | method | 894 | `(self, F: np.ndarray, V: np.ndarray, rho: float, dt: float) -> np.ndarray` | — |
+| `FluidSolver.__init__` | method | 1257 | `(self, model, panels: PanelSet, medium: MediumField, *, c_rot: float \| None=None, added_mass_scale: float=1.0, cd_scale: float=1.0, lift_scale: float=1.0, disc_span: float \| None=None) -> None` | — |
+| `FluidSolver.apply` | method | 1611 | `(self, data, t: float) -> FluidDiagnostics` | Compute and accumulate fluid loads into ``data.xfrc_applied``. |
+| `FluidSolver.execution_stats` | method | 1485 | `(self) -> dict` | Cumulative dispatch counts. An optional compiled table is not a full step. |
+| `FluidSolver.instantaneous_power` | method | 2136 | `(self, data) -> float` | Mechanical power the machine is currently putting into the fluid, W. |
+| `FluidSolver.reset` | method | 1466 | `(self) -> None` | — |
+| `FluidSolver.steady` | method | 1443 | `(self)` | Context for quasi-static probes (trim, lift and thrust margins). |
+| `ImplicitAeroDamping.__init__` | method | 988 | `(self, model, medium=None, half_height=None) -> None` | — |
+| `ImplicitAeroDamping.apply` | method | 1109 | `(self, data, pos: np.ndarray, body_id: np.ndarray, b, wet=None, ahead=None) -> None` | ``pos`` (n, 3) world strip positions, ``b`` (n,) N s/m per strip -- |
+| `ImplicitAeroDamping.clear` | method | 1057 | `(self, data) -> None` | The step's damping with the split off: the dry model's own.  Called |
+| `ImplicitAeroDamping.due` | method | 1029 | `(self) -> bool` | Whether this step recomputes B (callers skip forming ``b`` if not). |
+| `ImplicitAeroDamping.projected` | method | 1064 | `(self, data, pos, body_id, b) -> np.ndarray` | ``B_k = sum_i b_i \|lin_k + rot_k x r_i\|^2`` over strips on bodies dof |
+| `ImplicitAeroDamping.reset` | method | 1049 | `(self) -> None` | — |
+| `InducedFlow.__init__` | method | 879 | `(self, span: float) -> None` | — |
+| `InducedFlow.due` | method | 885 | `(self) -> bool` | — |
+| `InducedFlow.reset` | method | 891 | `(self) -> None` | — |
+| `InducedFlow.tick` | method | 888 | `(self) -> None` | — |
+| `InducedFlow.update` | method | 895 | `(self, F: np.ndarray, V: np.ndarray, rho: float, dt: float) -> np.ndarray` | — |
 | `PanelSet.concat` | method | 213 | `(sets: list['PanelSet']) -> 'PanelSet'` | — |
 | `PanelSet.empty` | method | 191 | `() -> 'PanelSet'` | — |
 | `PanelSet.total_area` | property | 183 | `(self) -> float` | — |
@@ -1613,9 +1617,9 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 | `SectionPolar.__init__` | method | 532 | `(self, name: str, tables, lift_tables=None, drag_past: str='normal') -> None` | — |
 | `SectionPolar.coefficients` | method | 614 | `(self, alpha, re, ar, lev, alpha_e=None)` | ``(cl, cd)`` for incidence ``alpha`` measured towards the section's |
 | `SectionPolar.table_part` | method | 584 | `(self, alpha, re, alpha_e=None)` | ``(cl, cd, w)``: the measured part of `coefficients`, two- |
-| `UnsteadyState.__init__` | method | 817 | `(self, n: int) -> None` | — |
-| `UnsteadyState.reset` | method | 823 | `(self) -> None` | — |
-| `UnsteadyState.update` | method | 829 | `(self, alpha, rev, U, chord, omega, s_hat, dt)` | — |
+| `UnsteadyState.__init__` | method | 818 | `(self, n: int) -> None` | — |
+| `UnsteadyState.reset` | method | 824 | `(self) -> None` | — |
+| `UnsteadyState.update` | method | 830 | `(self, alpha, rev, U, chord, omega, s_hat, dt)` | — |
 
 ## `physics.fluid_jit` — `dytiscidae/physics/fluid_jit.py`
 

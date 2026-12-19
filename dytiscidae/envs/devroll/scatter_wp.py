@@ -182,19 +182,27 @@ def make_kernels(T):
         k_iron: _wp.array(dtype=T), k_visc: _wp.array(dtype=T), rating: _wp.array(dtype=T),
         terms: _wp.array(dtype=T), over: _wp.array(dtype=T),
     ):
-        # BatchedPower.step's elementwise loss terms for one actuator.
+        # BatchedPower.step's elementwise loss terms for one actuator, on the
+        # signed force and velocity (2026-12-19: a back-driven shaft books the
+        # seal's friction only).
         i = _wp.tid()
-        raw = _wp.abs(force[i])
-        om = _wp.abs(velocity[i])
-        # np.sign(|om|): 0 at rest, so a still sealed shaft pays no seal power.
-        moving = T(0.0)
-        if om > T(0.0):
-            moving = T(1.0)
-        tau = raw + moving * seal[i]
+        f = force[i]
+        v = velocity[i]
+        om = _wp.abs(v)
+        # np.sign(om): 0 at rest, so a still sealed shaft pays no seal power.
+        sgn = T(0.0)
+        if v > T(0.0):
+            sgn = T(1.0)
+        if v < T(0.0):
+            sgn = T(-1.0)
+        tau = f + sgn * seal[i]
         om_m = om * ratio[i]
         cp = _wp.abs(tau) / gear[i] / km[i]
-        cr = raw / gear[i] / km[i]
-        terms[i] = _wp.abs(tau * om) + cp * cp + k_iron[i] * om_m + k_visc[i] * om_m * om_m
+        cr = _wp.abs(f) / gear[i] / km[i]
+        mech = _wp.abs(tau * om)
+        if f * v < T(0.0):
+            mech = seal[i] * om
+        terms[i] = mech + cp * cp + k_iron[i] * om_m + k_visc[i] * om_m * om_m
         over[i] = cr * cr / rating[i]
 
     @_wp.kernel
