@@ -39,6 +39,9 @@ CFD = Path("/home/hundo/Projects/Dytiscidae/.cfd")
 CHORD = 0.25757576
 # the hover plate (wing-body frame): span 0.11..0.66 along x, chord centred at y = -0.0644 (LE at larger y), 3 mm
 # thick, squared edges, 4 % circular-arc camber bulging toward the strip normal n = s x c = -z
+# 2026-12-20: this is the MuJoCo collision box's chord position, not the fluid strips'.  The strips sit at their quarter
+# chord, y = -0.0644, so their leading edge is at y = 0 and the feather axis 0.10 c behind it; here it is 0.35 c behind.
+# Kept as the stored PX runs' geometry; build with y_mid=-0.12878788 for the wing the strip solver computes.
 HOVER = dict(x0=0.11, x1=0.66, y0=-0.0644 - CHORD / 2, y1=-0.0644 + CHORD / 2, thick=0.003, camber=0.04, camber_dir=-1.0)
 # level-0 resolution of the family, lengths in metres for the 0.2576 m chord (scaled by chord for unit-chord cases)
 RES = dict(nx=36, ny=24, nt=2, ax=0.4, ay=0.5, hwall=0.0015, g1=1.2, hmid=0.030, g2=1.4, far=2.1, hfar=0.008, blend=1.5)
@@ -227,7 +230,10 @@ def build_hover(cid, **o):
     res = dict(COARSE if int(o.get("coarse", 0)) else RES)
     if "far" in o:                                      # 2026-11-30: the outer boundary moved out (hover_L0 saw 0.745 m/s on it)
         res["far"] = float(o["far"])
-    P = M.Plate(**HOVER, **res)
+    plate = dict(HOVER)
+    if "y_mid" in o:                                    # mid-chord in the wing-body frame (the fluid strips: -CHORD / 2)
+        plate.update(y0=float(o["y_mid"]) - CHORD / 2, y1=float(o["y_mid"]) + CHORD / 2)
+    P = M.Plate(**plate, **res)
     for _ in range(level):
         P = P.refined()
     info = finish_mesh(case, P, MO.pose0)
@@ -248,7 +254,7 @@ def build_hover(cid, **o):
                  film_every=every if film else 0, film_from=float(o.get("film_from", 3 * T - 0.0051)), film_plane=plane,
                  k0=1.5 * (0.001 * 10.0) ** 2, omega0=1.5 * (0.001 * 10.0) ** 2 / 1.5e-5)
     meta = dict(id=cid, kind="hover", level=level, dt=dt, t_end=t_end, closure=closure, rho=1.2, nu=1.5e-5, mesh=info,
-                plate=dict(HOVER), res={k: getattr(P, k) for k in RES}, motion=mi, cofr_hull=MO.SHOULDER.tolist(), film=film)
+                plate=plate, res={k: getattr(P, k) for k in RES}, motion=mi, cofr_hull=MO.SHOULDER.tolist(), film=film)
     (case / "px_meta.json").write_text(json.dumps(meta, indent=1))
     return meta
 
