@@ -414,3 +414,12 @@ under-counted. With a still root (a fuselage in hover) the same law reads Cv / C
 the strip solver brackets the outside solver within -6 % to +10 % in Cv, against 0.63 on the hover stroke: the
 reading (the gap is reciprocation-specific) stands; the claim of a 1 % match does not. W5's other numbers rest on the
 same rig and were not re-checked.
+
+### 2026-12-20, correction: the hover comparison was between two different wings
+
+The plate given to the outside solver was centred on the MuJoCo box (mid-chord at body y -0.0644, feather axis 0.35 c
+behind the leading edge). The strips at y -0.0644 are at their quarter chord: the strip solver's wing has its leading edge
+at y 0 and the feather axis 0.10 c behind it. Every hover ratio above (0.63 / 0.67 single, 0.50 / 0.53 pair) compares
+those two wings. With both at the strip solver's position the single-wing ratio is 0.851 (inflow on) and 0.799 (off) on
+the coarse plate; with both at the box position 0.875 and 0.835. Details and what is still running: `PREREG_R4_lift.md`,
+"隔離結果". The pair has not been repeated.
