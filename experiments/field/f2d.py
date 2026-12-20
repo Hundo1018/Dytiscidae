@@ -5,12 +5,12 @@
     python experiments/field/f2d.py check OUT.jsonl               # the best row again: still, wave reversed, twice the grid
     python experiments/field/f2d.py film OUT.jsonl best.mp4
 
-No part list, no joint, no motor.  A design is a vector ``z`` in [-1, 1]^28:
+No part list, no joint, no motor.  A design is a vector ``z`` in [-1, 1]^32:
 
 * material: 16 coefficients of a correlated field over a 48 x 12 design domain (material-field series expansion: the
-  leading eigenvectors of a squared-exponential correlation matrix), cut at zero into solid and void; only what is
+  leading eigenvectors of a squared-exponential correlation matrix), cut at CUT into solid and void; only what is
   connected to the anchor patch is kept;
-* actuation: 8 coefficients of a second field, the amplitude of an active strain along x (a muscle fibre direction,
+* actuation: 12 coefficients of a second field, the amplitude of an active strain along x (a muscle fibre direction,
   chosen here), at most EPS; a wave number along the body and 3 coefficients of a phase field.
 
 The solid is a mass-spring lattice of the kept cells, the fluid is D2Q9 with a Smagorinsky closure, coupled by direct
@@ -32,7 +32,8 @@ import torch.nn.functional as Fn
 
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 BX, BY = 48, 12
-NM, NA, NP = 16, 8, 3
+NM, NA, NP = 16, 12, 3
+CUT = -0.5                                                     # the material field's cut: about 0.69 solid before the connectivity rule
 NZ = NM + NA + 1 + NP
 EPS, K, KD, CD, RHO_S, SUB = 0.15, 2.0, 2.0, 1.0, 3.0, 4
 NU, CS2, T0, H0, NX0, NY0, X00 = 0.01, 0.02, 2400, 3, 640, 384, 200
@@ -84,7 +85,7 @@ def _basis(lc, m):
     return b / math.sqrt((b ** 2).sum(1).mean() / 3.0)          # unit variance for z uniform on [-1, 1]
 
 
-B_M, B_A, B_P = _basis(6.0, NM), _basis(8.0, NA), _basis(12.0, NP)
+B_M, B_A, B_P = _basis(6.0, NM), _basis(6.0, NA), _basis(12.0, NP)
 
 
 def decode(Z):
@@ -92,7 +93,7 @@ def decode(Z):
     from scipy import ndimage
     Z = np.atleast_2d(np.asarray(Z, float))
     n = len(Z)
-    solid = (Z[:, :NM] @ B_M.T).reshape(n, BY, BX) > 0.0
+    solid = (Z[:, :NM] @ B_M.T).reshape(n, BY, BX) > CUT
     solid[:, ANCHOR[0], ANCHOR[1]] = True
     for i in range(n):
         lab, _ = ndimage.label(solid[i])
