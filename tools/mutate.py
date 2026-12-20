@@ -2043,6 +2043,13 @@ MUTATIONS: tuple = (
         defect="a joint the fluid turns against its motor drains the pack as if the motor did that work",
         suites=("test_physics::test_a_back_driven_shaft_is_not_battery_consumption",), item="P0.10"),
     Mutation(
+        id="the-wing-box-is-a-quarter-chord-ahead",
+        path="dytiscidae/core/mjcf.py",
+        find='"pos": f"{_fmt(0.5*L)} {_fmt(-surface_mid_chord()*c_mean)} 0",',
+        replace='"pos": f"{_fmt(0.5*L)} {_fmt(-0.25*c_mean)} 0",',
+        defect="a wing's mass and contacts sit a quarter chord ahead of the wing the fluid sees",
+        suites=("test_physics::test_a_wing_box_sits_on_the_wing_the_fluid_sees",), item="R4"),
+    Mutation(
         id="a-rotor-is-not-a-propulsor",
         path="dytiscidae/core/phenotype.py",
         find="    if not surfaces and not jets and not rotors:\n",

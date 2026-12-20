@@ -315,6 +315,10 @@ then films (`dytiscidae/viz/film.py`) into `runs/<run>/media/`, embedded in
   uncompleted crossing, and a rotor is a propulsor at Tier-0. The device path's
   power kernel (`envs/devroll/scatter_wp.py`) was edited to match and has not
   been run: run `tests/test_devroll.py` on the GPU before `--evaluator device`.
+- **The wing boxes, 2026-12-20 (repair 13, `docs/REPAIRS_2612.md`).** A lifting surface's box (its mass and its
+  contacts) is centred half a chord behind the leading edge, on the wing the fluid sees; it was a quarter chord ahead
+  of it (`DYTISCIDAE_WING_BOX=0` to undo). Centre of mass, inertia and ground contact of every winged machine move, so
+  no score of a machine with a lifting surface is comparable across it.
 - `sink_rate` is the difference of two endpoints of the late airborne window, so
   it reads zero for a machine that drops and comes back. `station_keeping` sees
   the path between; where they disagree, trust `station_keeping` (arch37: 10x
