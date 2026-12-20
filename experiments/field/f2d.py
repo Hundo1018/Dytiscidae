@@ -15,9 +15,10 @@ No part list, no joint, no motor.  A design is a vector ``z`` in [-1, 1]^32:
 
 The solid is a mass-spring lattice of the kept cells, the fluid is D2Q9 with a Smagorinsky closure, coupled by direct
 forcing: the body's sample points deposit their cover and velocity on the lattice, the fluid there is set to that
-velocity, and the momentum this takes is the force on the body.  The body is pinned at its anchor in a stream of U_SWIM body
-lengths per period; the score is the mean force along -x over the last four of eight periods (thrust less drag: a
-body that does nothing scores below zero).  PREREG_F2D.md.
+velocity, and the momentum this takes is the force on the body.  The body is pinned at its anchor in three streams side by side
+(U_SWIM, body lengths per period; the first is still fluid); the score is the speed at which its thrust meets its
+drag (`swim_speed`), from the mean force along -x over the last four of eight periods.  A body that does nothing, and
+no body at all, score zero.  PREREG_F2D.md.
 """
 from __future__ import annotations
 
@@ -38,7 +39,7 @@ CUT = -0.5                                                     # the material fi
 NZ = NM + NA + 1 + NP
 EPS, K, KD, CD, RHO_S, SUB = 0.15, 2.0, 2.0, 1.0, 3.0, 4
 NU, CS2, T0, H0, NX0, NY0, X00 = 0.01, 0.02, 1800, 3, 512, 320, 150
-U_SWIM = 0.3                                                   # the stream the body is held in, body lengths per period
+U_SWIM = (0.0, 0.15, 0.4)                                      # the streams a design is held in, body lengths per period
 ANCHOR = (slice(BY // 2 - 2, BY // 2 + 2), slice(0, 3))
 _cx = torch.tensor([0, 1, 0, -1, 0, 1, -1, -1, 1])
 _cy = torch.tensor([0, 0, 1, 0, -1, 1, 1, -1, -1])
@@ -283,7 +284,7 @@ def k_deposit(X: wp.array3d(dtype=wp.vec2), V: wp.array3d(dtype=wp.vec2), d: wp.
 
 @wp.kernel
 def k_fluid(f: wp.array4d(dtype=float), g: wp.array4d(dtype=float), Wf: wp.array3d(dtype=float), Mx: wp.array3d(dtype=float), My: wp.array3d(dtype=float),
-            cx: wp.array(dtype=int), cy: wp.array(dtype=int), w: wp.array(dtype=float), ffar: wp.array(dtype=float), sponge: wp.array(dtype=float),
+            cx: wp.array(dtype=int), cy: wp.array(dtype=int), w: wp.array(dtype=float), ffar: wp.array2d(dtype=float), sponge: wp.array(dtype=float),
             tau: float, cs2: float, Hx: wp.array3d(dtype=float), Hy: wp.array3d(dtype=float)):
     """One lattice step at one cell: pull, moments, the force on the body, collide, force to the body's velocity, sponge."""
     b, j, i = wp.tid()
@@ -328,7 +329,7 @@ def k_fluid(f: wp.array4d(dtype=float), g: wp.array4d(dtype=float), Wf: wp.array
         cs_ = 3.0 * (float(cx[k]) * sx + float(cy[k]) * sy)
         es = w[k] * rho * (1.0 + cs_ + 0.5 * cs_ * cs_ - 1.5 * ssq)
         v = fl[k] - (fl[k] - fe[k]) / te + c * (es - fe[k])
-        g[b, k, j, i] = v + sp * (ffar[k] - v)
+        g[b, k, j, i] = v + sp * (ffar[b, k] - v)
 
 
 @wp.kernel
@@ -461,21 +462,22 @@ def _wp(t, dtype=None):
 def _consts(u):
     cx, cy = wp.array(_cx.numpy().astype(np.int32), dtype=int, device=WDEV), wp.array(_cy.numpy().astype(np.int32), dtype=int, device=WDEV)
     w = _w.numpy().astype(np.float32)
-    cu = 3.0 * _cx.numpy() * u
-    return cx, cy, wp.array(w, dtype=float, device=WDEV), wp.array((w * (1.0 + cu + 0.5 * cu * cu - 1.5 * u * u)).astype(np.float32), dtype=float, device=WDEV)
+    u = np.atleast_1d(np.asarray(u, float))[:, None]
+    cu = 3.0 * _cx.numpy()[None] * u
+    return cx, cy, wp.array(w, dtype=float, device=WDEV), wp.array((w[None] * (1.0 + cu + 0.5 * cu * cu - 1.5 * u * u)).astype(np.float32), dtype=float, device=WDEV)
 
 
-def simulate(solid, amp, ph, scale=1, periods=8, last=4, record=None, act=1.0, u0=U_SWIM):
-    """Run ``B`` designs side by side, held at the anchor in a stream of ``u0`` body lengths per period."""
+def simulate(solid, amp, ph, scale=1, periods=8, last=4, record=None, act=1.0, u0=0.0):
+    """Run ``B`` bodies side by side, each held at its anchor in a stream of ``u0`` (one value or one per body) body lengths per period."""
     t_wall = time.time()
     d, amp, ph = (torch.as_tensor(a, dtype=torch.float32, device=DEV).contiguous() for a in (solid, amp, ph))
     B = d.shape[0]
     h, nx, ny, T = H0 * scale, NX0 * scale, NY0 * scale, T0 * scale
     ns, tau, om, L = h, 0.5 + 3.0 * NU * scale, 2 * math.pi / T, BX * H0 * scale
-    U = u0 * L / T
+    U = np.broadcast_to(np.asarray(u0, float), (B,)) * L / T
     cx, cy, w, ffar = _consts(U)
     one = torch.ones(B, ny, nx, device=DEV)
-    ft = feq(one, U * one, 0 * one).contiguous()
+    ft = feq(one, torch.as_tensor(U, dtype=torch.float32, device=DEV).view(B, 1, 1) * one, 0 * one).contiguous()
     f_far, gt = ft.clone(), ft.clone()
     sp = _wp(sponge_of(nx, 32 * scale).reshape(nx).contiguous())
     gy, gx = torch.meshgrid(torch.arange(BY + 1, device=DEV), torch.arange(BX + 1, device=DEV), indexing="ij")
@@ -534,17 +536,40 @@ def simulate(solid, amp, ph, scale=1, periods=8, last=4, record=None, act=1.0, u
     return out
 
 
+def swim_speed(net, us=U_SWIM):
+    """The speed at which thrust meets drag, from the net force along -x at the streams ``us`` (the first is still fluid).
+    Nothing pushed forward in still fluid: that force itself (zero or below).  Forward at every stream: the last one."""
+    if net[0] <= 0.0:
+        return float(net[0])
+    for k in range(1, len(us)):
+        if net[k] <= 0.0:
+            return float(us[k - 1] + (us[k] - us[k - 1]) * net[k - 1] / (net[k - 1] - net[k]))
+    return float(us[-1])
+
+
+def score_of(solid, amp, ph, **kw):
+    """Each body in every stream of U_SWIM, side by side: rows of (score, nets, the run's other numbers at the middle stream)."""
+    n, m = len(solid), len(U_SWIM)
+    rep = lambda a: np.repeat(np.asarray(a), m, 0)
+    r = simulate(rep(solid), rep(amp), rep(ph), u0=np.tile(U_SWIM, n), **kw)
+    rows = []
+    for j in range(n):
+        k = slice(j * m, (j + 1) * m)
+        bad = bool(r["failed"][k].any())
+        net = [float(v) for v in r["thrust"][k]]
+        rows.append(dict(score=0.0 if bad else swim_speed(net), net=[round(v, 5) for v in net], noise=[round(float(v), 5) for v in r["noise"][k]],
+                         power=float(r["power"][k][1]), p_fluid=float(r["p_fluid"][k][1]), strain=float(r["strain"][k].max()), ymax=float(r["ymax"][k].max()),
+                         side=float(r["side"][k][1]), failed=bad, area=float(r["area"][k][0]), wall_s=round(r["wall_s"] / n, 2)))
+    return rows
+
+
 def evaluate(Z, batch=8, **kw):
     Z = np.atleast_2d(Z)
     rows = []
     for i in range(0, len(Z), batch):
         zz = Z[i:i + batch]
-        pad = np.concatenate([zz, np.repeat(zz[-1:], batch - len(zz), 0)]) if len(zz) < batch and kw.get("scale", 1) == 1 else zz
-        r = simulate(*decode(pad), **kw)
-        for j in range(len(zz)):
-            rows.append(dict(z=[round(float(v), 5) for v in zz[j]], thrust=float(r["thrust"][j]), side=float(r["side"][j]), power=float(r["power"][j]),
-                             p_fluid=float(r["p_fluid"][j]), strain=float(r["strain"][j]), noise=float(r["noise"][j]), ymax=float(r["ymax"][j]), failed=bool(r["failed"][j]), area=float(r["area"][j]),
-                             per=[round(float(v), 4) for v in r["per"][j]], wall_s=round(r["wall_s"] / len(pad), 2)))
+        for z, r in zip(zz, score_of(*decode(zz), **kw)):
+            rows.append(dict(z=[round(float(v), 5) for v in z], **r))
     return rows
 
 
@@ -597,15 +622,14 @@ def run(out, arm, seed, evals, batch, n_init=56):
         if arm == "rand" or len(rows) < n_init:
             Z = rng.uniform(-1, 1, (batch, NZ))
         else:
-            Z = propose(rng, np.array([r["z"] for r in rows]), np.array([0.0 if r["failed"] else r["thrust"] for r in rows]), batch)
+            Z = propose(rng, np.array([r["z"] for r in rows]), np.array([r["score"] for r in rows]), batch)
         new = evaluate(Z, batch)
         with open(out, "a") as fh:
             for r in new:
                 r.update(arm=arm, seed=seed, i=len(rows))
                 rows.append(r)
                 fh.write(json.dumps(r) + "\n")
-        ok = [r["thrust"] for r in rows if not r["failed"]]
-        print(arm, seed, len(rows), "best %.3f" % max(ok), "batch best %.3f" % max(r["thrust"] for r in new), "failed", sum(r["failed"] for r in rows), "s/eval %.1f" % new[0]["wall_s"], flush=True)
+        print(arm, seed, len(rows), "best %.4f" % max(r["score"] for r in rows), "batch best %.4f" % max(r["score"] for r in new), "above zero", sum(r["score"] > 0 for r in rows), "failed", sum(r["failed"] for r in rows), "s/eval %.1f" % new[0]["wall_s"], flush=True)
 
 
 # ------------------------------------------------------------------ the fluid alone: two cylinders
@@ -661,7 +685,7 @@ def bench_osc(D=32, U=0.05, re=100.0, kc=5.0, nx=768, ny=512, periods=6):
 
 def _best(d):
     rows = [json.loads(l) for f in sorted(Path(d).glob("*.jsonl")) for l in open(f)]
-    return max((r for r in rows if r["arm"] == "kg" and not r["failed"]), key=lambda r: r["thrust"]), rows
+    return max((r for r in rows if r["arm"] == "kg"), key=lambda r: r["score"]), rows
 
 
 def check(d):
@@ -669,23 +693,23 @@ def check(d):
     b, rows = _best(d)
     z = np.array(b["z"])
     s_, a_, p_ = decode(z[None])
-    out = dict(best=dict(arm=b["arm"], seed=b["seed"], i=b["i"], thrust=b["thrust"], noise=b["noise"], power=b["power"], strain=b["strain"], area=b["area"], ymax=b["ymax"]))
-    g = lambda r, k="thrust": float(r[k][0])
-    out["again"] = g(simulate(s_, a_, p_))
-    out["still"] = g(simulate(s_, a_, p_, act=0.0))
-    out["reversed"] = g(simulate(s_, a_, -p_))
-    r16 = simulate(s_, a_, p_, periods=16, last=8)
-    out["periods_16"], out["per_16"] = g(r16), [round(float(v), 4) for v in r16["per"][0]]
+    out = dict(best={k: b[k] for k in ("arm", "seed", "i", "score", "net", "noise", "power", "p_fluid", "strain", "area", "ymax")})
+    g = lambda r: dict(score=round(r[0]["score"], 5), net=r[0]["net"])
+    out["again"] = g(score_of(s_, a_, p_))
+    out["still"] = g(score_of(s_, a_, p_, act=0.0))
+    out["reversed"] = g(score_of(s_, a_, -p_))
+    out["periods_16"] = g(score_of(s_, a_, p_, periods=16, last=8))
     rng = np.random.default_rng(7)
     zz = np.clip(z[None] + rng.choice([-0.01, 0.01], (4, NZ)), -1, 1)
-    out["perturbed"] = [round(float(v), 4) for v in simulate(*decode(zz))["thrust"]]
-    out["scale_2"] = g(simulate(s_, a_, p_, scale=2))
-    rnd = np.array([0.0 if r["failed"] else r["thrust"] for r in rows if r["arm"] == "rand"])
+    out["perturbed"] = [round(r["score"], 5) for r in score_of(*decode(zz))]
+    out["scale_2"] = g(score_of(s_, a_, p_, scale=2))
+    rnd = np.array([r["score"] for r in rows if r["arm"] == "rand"])
     out["rand_median"], out["rand_p90"], out["rand_best"] = float(np.median(rnd)), float(np.quantile(rnd, 0.9)), float(rnd.max())
     for seed in sorted({r["seed"] for r in rows}):
-        kg = np.array([0.0 if r["failed"] else r["thrust"] for r in rows if r["arm"] == "kg" and r["seed"] == seed])
-        rd = np.array([0.0 if r["failed"] else r["thrust"] for r in rows if r["arm"] == "rand" and r["seed"] == seed])
+        kg = np.array([r["score"] for r in rows if r["arm"] == "kg" and r["seed"] == seed])
+        rd = np.array([r["score"] for r in rows if r["arm"] == "rand" and r["seed"] == seed])
         out[f"seed_{seed}"] = dict(kg_best=float(kg.max()), rand_best=float(rd.max()), kg_last80_median=float(np.median(kg[-80:])), n=[len(kg), len(rd)],
+                                   above_zero=[int((kg > 0).sum()), int((rd > 0).sum())],
                                    failed=[int(sum(r["failed"] for r in rows if r["arm"] == a and r["seed"] == seed)) for a in ("kg", "rand")])
     print(json.dumps(out, indent=1))
     Path(d, "check.json").write_text(json.dumps(out, indent=1))
@@ -699,7 +723,7 @@ def film(d, out, periods=8):
     from matplotlib import cm
     b, _ = _best(d)
     rec = dict(every=T0 // 30, frames=[])
-    simulate(*decode(np.array(b["z"])[None]), periods=periods, last=4, record=rec)
+    simulate(*decode(np.array(b["z"])[None]), periods=periods, last=4, record=rec, u0=max(b["score"], 0.0))
     wr = imageio.get_writer(out, fps=30, quality=7, macro_block_size=16)
     for t, cur, chi in rec["frames"]:
         im = cm.RdBu_r(np.clip(0.5 + cur / 0.02, 0, 1))[..., :3]
@@ -718,8 +742,8 @@ if __name__ == "__main__":
         bench_osc()
     elif sys.argv[1] == "time":
         for b in (1, 8, 16):
-            r = evaluate(np.random.default_rng(0).uniform(-1, 1, (b, NZ)), b, periods=2, last=1)
-            print(b, "designs: s per design per period %.2f" % r[0]["wall_s"], "thrust", [round(x["thrust"], 3) for x in r][:8], "failed", sum(x["failed"] for x in r), flush=True)
+            r = evaluate(np.random.default_rng(0).uniform(-1, 1, (b, NZ)), b)
+            print(b, "designs: %.2f s per design" % r[0]["wall_s"], "score", [round(x["score"], 4) for x in r][:8], "failed", sum(x["failed"] for x in r), flush=True)
     elif sys.argv[1] == "check":
         check(sys.argv[2])
     elif sys.argv[1] == "film":
