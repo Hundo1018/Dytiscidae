@@ -217,6 +217,9 @@ def free_surface_bound(mc):
 def calibrate(g=None, force=False) -> dict:
     g = dict(GEOM_A, **(g or {}))
     key = json.dumps(g, sort_keys=True)
+    from dytiscidae.core.mjcf import surface_mid_chord
+    if surface_mid_chord() != 0.25:                          # the wings' mass moved on 2026-12-20: not the stored trims' machine
+        key += f"|wing_box={surface_mid_chord()}"
     store = json.loads(CALIB.read_text()) if CALIB.exists() else {}
     if key in store and not force:
         return store[key]
