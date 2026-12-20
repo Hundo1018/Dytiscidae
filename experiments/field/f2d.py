@@ -659,6 +659,57 @@ def bench_osc(D=32, U=0.05, re=100.0, kc=5.0, nx=768, ny=512, periods=6):
     return out
 
 
+def _best(d):
+    rows = [json.loads(l) for f in sorted(Path(d).glob("*.jsonl")) for l in open(f)]
+    return max((r for r in rows if r["arm"] == "kg" and not r["failed"]), key=lambda r: r["thrust"]), rows
+
+
+def check(d):
+    """The pre-registered reads of the best design (PREREG_F2D.md, criteria 2, 3, 4, 7)."""
+    b, rows = _best(d)
+    z = np.array(b["z"])
+    s_, a_, p_ = decode(z[None])
+    out = dict(best=dict(arm=b["arm"], seed=b["seed"], i=b["i"], thrust=b["thrust"], noise=b["noise"], power=b["power"], strain=b["strain"], area=b["area"], ymax=b["ymax"]))
+    g = lambda r, k="thrust": float(r[k][0])
+    out["again"] = g(simulate(s_, a_, p_))
+    out["still"] = g(simulate(s_, a_, p_, act=0.0))
+    out["reversed"] = g(simulate(s_, a_, -p_))
+    r16 = simulate(s_, a_, p_, periods=16, last=8)
+    out["periods_16"], out["per_16"] = g(r16), [round(float(v), 4) for v in r16["per"][0]]
+    rng = np.random.default_rng(7)
+    zz = np.clip(z[None] + rng.choice([-0.01, 0.01], (4, NZ)), -1, 1)
+    out["perturbed"] = [round(float(v), 4) for v in simulate(*decode(zz))["thrust"]]
+    out["scale_2"] = g(simulate(s_, a_, p_, scale=2))
+    rnd = np.array([0.0 if r["failed"] else r["thrust"] for r in rows if r["arm"] == "rand"])
+    out["rand_median"], out["rand_p90"], out["rand_best"] = float(np.median(rnd)), float(np.quantile(rnd, 0.9)), float(rnd.max())
+    for seed in sorted({r["seed"] for r in rows}):
+        kg = np.array([0.0 if r["failed"] else r["thrust"] for r in rows if r["arm"] == "kg" and r["seed"] == seed])
+        rd = np.array([0.0 if r["failed"] else r["thrust"] for r in rows if r["arm"] == "rand" and r["seed"] == seed])
+        out[f"seed_{seed}"] = dict(kg_best=float(kg.max()), rand_best=float(rd.max()), kg_last80_median=float(np.median(kg[-80:])), n=[len(kg), len(rd)],
+                                   failed=[int(sum(r["failed"] for r in rows if r["arm"] == a and r["seed"] == seed)) for a in ("kg", "rand")])
+    print(json.dumps(out, indent=1))
+    Path(d, "check.json").write_text(json.dumps(out, indent=1))
+    return out
+
+
+def film(d, out, periods=8):
+    import imageio
+    import matplotlib
+    matplotlib.use("Agg")
+    from matplotlib import cm
+    b, _ = _best(d)
+    rec = dict(every=T0 // 30, frames=[])
+    simulate(*decode(np.array(b["z"])[None]), periods=periods, last=4, record=rec)
+    wr = imageio.get_writer(out, fps=30, quality=7, macro_block_size=16)
+    for t, cur, chi in rec["frames"]:
+        im = cm.RdBu_r(np.clip(0.5 + cur / 0.02, 0, 1))[..., :3]
+        im = im * (1 - chi[..., None]) + np.array([0.1, 0.1, 0.1]) * chi[..., None]
+        wr.append_data((np.kron(im[::-1], np.ones((2, 2, 1))) * 255).astype(np.uint8))
+    wr.close()
+    s_, a_, p_ = decode(np.array(b["z"])[None])
+    np.savez(Path(out).with_suffix(".npz"), solid=s_[0], amp=a_[0], phase=p_[0])
+
+
 if __name__ == "__main__":
     a = sys.argv[3:]
     o = {a[i][2:]: a[i + 1] for i in range(0, len(a) - 1, 2)}
@@ -669,6 +720,10 @@ if __name__ == "__main__":
         for b in (1, 8, 16):
             r = evaluate(np.random.default_rng(0).uniform(-1, 1, (b, NZ)), b, periods=2, last=1)
             print(b, "designs: s per design per period %.2f" % r[0]["wall_s"], "thrust", [round(x["thrust"], 3) for x in r][:8], "failed", sum(x["failed"] for x in r), flush=True)
+    elif sys.argv[1] == "check":
+        check(sys.argv[2])
+    elif sys.argv[1] == "film":
+        film(sys.argv[2], sys.argv[3])
     elif sys.argv[1] == "arms":                                  # both arms, two seeds, in turn, so a stop leaves them level
         n = 56
         while n <= int(o.get("evals", 240)):
