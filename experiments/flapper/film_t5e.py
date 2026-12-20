@@ -2,7 +2,7 @@
 is read by `p4_read` (K0 to K5) at the end and written next to the film.
 
     PYTHONPATH=. MUJOCO_GL=osmesa python experiments/flapper/film_t5e.py OUT.mp4 [--lift 0.676] [--hz 6.0] [--dt 5e-4]
-                                          [--slow 1]      # slow motion of the two take-offs and landings
+                                          [--slow 1]      # the first take-off alone at 1/10 speed, with the strips' forces
 """
 import json
 import sys
@@ -45,8 +45,11 @@ def main(path, lift=0.676, hz=6.0, dt=5e-4, slow=False):
 
     speed = dict(settle=2.0, pose=3.0, crawl=2.0, up=1.0, hold=2.0, go=4.0, down=2.0, out=0.5, catch=0.5, ballast=8.0, swim=2.0, surface=8.0)
     if slow:
-        speed.update(up=0.1, down=0.2, go=40.0, hold=20.0, ballast=80.0, surface=80.0, pose=40.0, settle=40.0, swim=20.0, out=0.1, catch=0.1)
+        speed.update(up=0.1, hold=0.1, pose=60.0, settle=20.0)
+        job["T"] = 35.5
     job["film"] = dict(path=str(path), size=(1280, 720), distance=3.4, azimuth=120.0, elevation=-12.0, speed=speed, caption=caption)
+    if slow:
+        job["film"].update(forces=True, particles=1, force_scale=0.12, distance=2.6)
     job["n1"] = dict(depth=0, steps=[])
     r = NB._one(job)
     if isinstance(r.get("film"), dict):
