@@ -36,7 +36,7 @@ NM, NA, NP = 16, 12, 3
 CUT = -0.5                                                     # the material field's cut: about 0.69 solid before the connectivity rule
 NZ = NM + NA + 1 + NP
 EPS, K, KD, CD, RHO_S, SUB = 0.15, 2.0, 2.0, 1.0, 3.0, 4
-NU, CS2, T0, H0, NX0, NY0, X00 = 0.01, 0.02, 2400, 3, 640, 384, 200
+NU, CS2, T0, H0, NX0, NY0, X00 = 0.01, 0.02, 1800, 3, 512, 320, 150
 ANCHOR = (slice(BY // 2 - 2, BY // 2 + 2), slice(0, 3))
 _cx = torch.tensor([0, 1, 0, -1, 0, 1, -1, -1, 1])
 _cy = torch.tensor([0, 0, 1, 0, -1, 1, 1, -1, -1])
@@ -341,5 +341,12 @@ if __name__ == "__main__":
         for b in (1, 8, 16):
             r = evaluate(np.random.default_rng(0).uniform(-1, 1, (b, NZ)), b, periods=1, last=1)
             print(b, "designs: s per design per period %.2f" % r[0]["wall_s"], "thrust", [round(x["thrust"], 3) for x in r][:8], "failed", sum(x["failed"] for x in r), flush=True)
+    elif sys.argv[1] == "arms":                                  # both arms, two seeds, in turn, so a stop leaves them level
+        n = 56
+        while n <= int(o.get("evals", 240)):
+            for seed in (1, 2):
+                for arm in ("kg", "rand"):
+                    run(f"{sys.argv[2]}/{arm}_{seed}.jsonl", arm, seed, n, 8)
+            n += 8 if n >= 56 else 56
     elif sys.argv[1] == "run":
         run(sys.argv[2], o.get("arm", "kg"), int(o.get("seed", 1)), int(o.get("evals", 240)), int(o.get("batch", 8)))
