@@ -186,6 +186,7 @@ def mission4(job) -> dict:
     clamped_total = 0
     t_end = job.get("T", 200.0)
     spike_thr, spikes, at_prev = job.get("spike_thr", 40.0), [], np.zeros(len(mc.aid))
+    E_prev = mc.E_elec.copy()
     abort = None
     q_prev = q_now.copy()
     _ft = np.zeros(6)
@@ -218,7 +219,7 @@ def mission4(job) -> dict:
     for pi, ph in enumerate(job["phases"]):
         kind = ph["kind"]
         t0 = mc.t
-        st = dict(i=pi, kind=kind, t0=t0, clamped=0, tq={r: 0.0 for r in roles}, contact=0.0, contact_wing=0.0,
+        st = dict(i=pi, kind=kind, t0=t0, clamped=0, E_net=0.0, E_draw=0.0, tq={r: 0.0 for r in roles}, contact=0.0, contact_wing=0.0,
                   contact_float=0.0, contact_other=0.0, wet_main_max=0, com0=mc.com().tolist(), att0=list(att()),
                   fill0=mc.fill)
         q_from = q_prev.copy()
@@ -855,6 +856,10 @@ def mission4(job) -> dict:
                                    q=float(d.qpos[mc.qad][n_]), qd=float(d.qvel[mc.dof][n_]), q_target=float(q[n_]),
                                    at_limit=bool(mc.at_limit[n_] > at_prev[n_]), sub=sub if kind == "fly" else None))
             at_prev = mc.at_limit.copy()
+            dE_ = mc.E_elec - E_prev                           # electrical, copper loss in it (mission.step)
+            E_prev = mc.E_elec.copy()
+            st["E_net"] += float(dE_.sum())
+            st["E_draw"] += float(dE_[dE_ > 0.0].sum())        # nothing given back by a motor that is driven
             for r_ in roles:
                 st["tq"][r_] = max(st["tq"][r_], float(af[mc.role == r_].max()))
             if s.diag.clamped:

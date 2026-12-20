@@ -6,7 +6,7 @@
 Two arms take evaluations in turn, from the same start (T5e at 6.0 Hz) and with the same variation (`vary`):
 
 * ``evo``: MAP-Elites.  A parent is drawn from the archive's elites; a child enters its cell if it meets more gates,
-  or as many with more stroke amplitude to spare.
+  or as many for less electrical energy per kilogram over the chain.
 * ``blind``: a parent is drawn from everything the arm has made, whatever it scored, so nothing is selected.
 
 An evaluation is the 412 s chain at ``--lift`` of the strips' lift (PREREG_N2_lift_margin.md).  Success is `p4_read`'s K0
@@ -85,6 +85,10 @@ def evaluate(t):
             fly = np.isin(tr[:, 9], [i for i, p in enumerate(r["phases"]) if p["kind"] == "fly"])
             out["amp_p95"] = float(np.nanpercentile(tr[fly, 13], 95)) if fly.any() else None
             out["mass"] = float(r["mass_dry"])
+            out["E_draw"], out["E_net"] = (sum(p[k] for p in r["phases_out"]) for k in ("E_draw", "E_net"))
+            out["energy"] = out["E_draw"] / out["mass"]                        # J/kg over the chain, nothing regenerated
+            f = [p for p in r["phases_out"] if p["kind"] == "fly"]
+            out["fly_W_per_kg"] = sum(p["E_draw"] for p in f) / max(sum(p["t1"] - p["t0"] for p in f), 1e-9) / out["mass"] if f else None
             out["tq_peak"] = {str(k): float(v) for k, v in (r.get("tq_peak") or {}).items()}
             out["cell"], out["wing_area"] = cell(t["x"], out["mass"])
     except Exception as exc:
@@ -94,9 +98,9 @@ def evaluate(t):
 
 
 def better(new, old):
-    """More gates, or as many with more amplitude left (the stroke's clip is 0.9)."""
-    a, b = (new["score"], -(new.get("amp_p95") or 9.0)), (old["score"], -(old.get("amp_p95") or 9.0))
-    return a > b
+    """More gates; at all of them, less energy; short of that, more amplitude left (a chain cut short is cheap)."""
+    key = lambda r: (r["score"], -r["energy"] if r["kept"] else -(r.get("amp_p95") or 9.0))
+    return key(new) > key(old)
 
 
 def archive(rows):
@@ -153,7 +157,7 @@ def run(out, budget, procs, lift=0.676, dt=5e-4, seed=20261222):
 def read(path, at=None):
     rows = [json.loads(l) for l in open(path)]
     res = {}
-    print("| arm | evaluated | built | K0-K5 met | share | cells filled | cells met | mass range met (kg) | wing area met (m2) |\n|---|---|---|---|---|---|---|---|---|")
+    print("| arm | evaluated | built | K0-K5 met | share | cells filled | cells met | mass range met (kg) | wing area met (m2) | energy met (kJ/kg): least, median | in flight, least (W/kg) |\n|---|---|---|---|---|---|---|---|---|---|---|")
     for arm in ("evo", "blind"):
         rs = [r for r in rows if r["arm"] == arm][:at]
         ok = [r for r in rs if r.get("kept")]
@@ -161,7 +165,8 @@ def read(path, at=None):
         res[arm] = dict(n=len(rs), kept=len(ok), cells=len(cells))
         rg = lambda k: f"{min(r[k] for r in ok):.2f}-{max(r[k] for r in ok):.2f}" if ok else "-"
         print(f"| {arm} | {len(rs)} | {sum(bool(r.get('built')) for r in rs)} | {len(ok)} | {len(ok) / max(len(rs), 1):.2f} | "
-              f"{len({tuple(r['cell']) for r in rs if r.get('cell')})} | {len(cells)} | {rg('mass')} | {rg('wing_area')} |")
+              f"{len({tuple(r['cell']) for r in rs if r.get('cell')})} | {len(cells)} | {rg('mass')} | {rg('wing_area')} | "
+              + (f"{min(r['energy'] for r in ok) / 1e3:.1f}, {np.median([r['energy'] for r in ok]) / 1e3:.1f} | {min(r['fly_W_per_kg'] for r in ok):.0f} |" if ok else "- | - |"))
     return res
 
 
