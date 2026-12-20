@@ -86,6 +86,8 @@ def evaluate(t):
             out["amp_p95"] = float(np.nanpercentile(tr[fly, 13], 95)) if fly.any() else None
             out["mass"] = float(r["mass_dry"])
             out["E_draw"], out["E_net"] = (sum(p[k] for p in r["phases_out"]) for k in ("E_draw", "E_net"))
+            out["phases"] = [dict(k=p["kind"], T=round(p["t1"] - p["t0"], 2), E=round(p["E_draw"], 1), Cu=round(p["E_copper"], 1),
+                                  tq={a: round(b, 2) for a, b in p["tq"].items()}) for p in r["phases_out"] if "t1" in p]
             out["energy"] = out["E_draw"] / out["mass"]                        # J/kg over the chain, nothing regenerated
             f = [p for p in r["phases_out"] if p["kind"] == "fly"]
             out["fly_W_per_kg"] = sum(p["E_draw"] for p in f) / max(sum(p["t1"] - p["t0"] for p in f), 1e-9) / out["mass"] if f else None
@@ -157,7 +159,7 @@ def run(out, budget, procs, lift=0.676, dt=5e-4, seed=20261222):
 def read(path, at=None):
     rows = [json.loads(l) for l in open(path)]
     res = {}
-    print("| arm | evaluated | built | K0-K5 met | share | cells filled | cells met | mass range met (kg) | wing area met (m2) | energy met (kJ/kg): least, median | in flight, least (W/kg) |\n|---|---|---|---|---|---|---|---|---|---|---|")
+    print("| arm | evaluated | built | K0-K5 met | share | cells filled | cells met | mass range met (kg) | wing area met (m2) | energy met (kJ/kg): least, median | in flight, least (W/kg) | Li-Po share of mass, least |\n|---|---|---|---|---|---|---|---|---|---|---|---|")
     for arm in ("evo", "blind"):
         rs = [r for r in rows if r["arm"] == arm][:at]
         ok = [r for r in rs if r.get("kept")]
@@ -166,7 +168,7 @@ def read(path, at=None):
         rg = lambda k: f"{min(r[k] for r in ok):.2f}-{max(r[k] for r in ok):.2f}" if ok else "-"
         print(f"| {arm} | {len(rs)} | {sum(bool(r.get('built')) for r in rs)} | {len(ok)} | {len(ok) / max(len(rs), 1):.2f} | "
               f"{len({tuple(r['cell']) for r in rs if r.get('cell')})} | {len(cells)} | {rg('mass')} | {rg('wing_area')} | "
-              + (f"{min(r['energy'] for r in ok) / 1e3:.1f}, {np.median([r['energy'] for r in ok]) / 1e3:.1f} | {min(r['fly_W_per_kg'] for r in ok):.0f} |" if ok else "- | - |"))
+              + (f"{min(r['energy'] for r in ok) / 1e3:.1f}, {np.median([r['energy'] for r in ok]) / 1e3:.1f} | {min(r['fly_W_per_kg'] for r in ok):.0f} | {min(r['energy'] for r in ok) / 468e3:.2f} |" if ok else "- | - | - |"))
     return res
 
 
