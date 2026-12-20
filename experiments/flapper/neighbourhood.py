@@ -127,8 +127,11 @@ def verdict(r):
     if not r.get("built"):
         return False, {}
     import p4_read
-    with contextlib.redirect_stdout(io.StringIO()):
-        ok = p4_read.read(r, r)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            ok = p4_read.read(r, r)
+    except (ValueError, KeyError, IndexError, TypeError, StopIteration):      # it ended before the chain did: no gate is met
+        ok = {}
     keys = [f"K{i}" for i in range(6)]
     return all(ok.get(k, False) for k in keys), {k: bool(ok.get(k, False)) for k in keys}
 

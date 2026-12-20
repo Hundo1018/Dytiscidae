@@ -842,6 +842,8 @@ def mission4(job) -> dict:
                 im_ = Image.fromarray(f_r.render())
                 ImageDraw.Draw(im_).text((14, 12), f"{job['id']}   t {mc.t:6.1f} s   {key_ if kind != 'fly' else 'fly: ' + key_}   speed x{sp_:g}   "
                                                    f"CoM x {c_[0]:.1f} y {c_[1]:.1f} z {c_[2]:.2f} m", fill=(255, 255, 255))
+                if callable(film.get("caption")):               # film_t5e.py: its own text under the same frame
+                    im_ = film["caption"](im_, dict(phase=pi, kind=kind, sub=sub if kind == "fly" else None, t=mc.t, speed=sp_, com=c_))
                 f_w.append_data(np.asarray(im_))
                 f_n += 1
             q_prev = q
