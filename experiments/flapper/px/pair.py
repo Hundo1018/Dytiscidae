@@ -294,7 +294,10 @@ def build(cid, **o):
     level, coarse = int(o.get("level", 0)), int(o.get("coarse", 0))
     res = dict(CA.COARSE if coarse else CA.RES)
     res["far"] = float(o.get("far", 0.19))       # mesh.outward stops at the first node >= far: 0.20-0.25 m, rim cells <= 1.5 hmid
-    P = M.Plate(**CA.HOVER, **res)
+    plate = dict(CA.HOVER)
+    if "y_mid" in o:                                    # as case.build_hover: the fluid strips' mid-chord is -CHORD / 2
+        plate.update(y0=float(o["y_mid"]) - CA.CHORD / 2, y1=float(o["y_mid"]) + CA.CHORD / 2)
+    P = M.Plate(**plate, **res)
     for _ in range(level):
         P = P.refined()
     h = float(o.get("bg_h", P.hmid))
@@ -374,7 +377,7 @@ def build(cid, **o):
     meta = dict(id=cid, kind="pair", wings=list(wings), level=level, coarse=coarse, voxel=voxel, dt=dt, t_end=t_end, closure="laminar", rho=1.2, nu=1.5e-5,
                 mesh=dict(cells=cells, mesh_ok="Mesh OK" in ck, max_non_ortho=float(nonorth.group(1)) if nonorth else None,
                           background=bg, components=comps, ranges=rng, patches=bd),
-                plate=dict(CA.HOVER), res={k: getattr(P, k) for k in CA.RES}, motion=mot,
+                plate=plate, res={k: getattr(P, k) for k in CA.RES}, motion=mot,
                 shoulder_hull={w: series(w)[3].tolist() for w in wings}, app=APP)
     (case / "px_meta.json").write_text(json.dumps(meta, indent=1, default=str))
     if "types_every" in o:
