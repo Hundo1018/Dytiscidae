@@ -186,6 +186,7 @@ def mission4(job) -> dict:
     clamped_total = 0
     t_end = job.get("T", 200.0)
     spike_thr, spikes, at_prev = job.get("spike_thr", 40.0), [], np.zeros(len(mc.aid))
+    E_prev, Es_prev = mc.E_elec.copy(), mc.E_shaft.copy()
     abort = None
     q_prev = q_now.copy()
     _ft = np.zeros(6)
@@ -218,7 +219,7 @@ def mission4(job) -> dict:
     for pi, ph in enumerate(job["phases"]):
         kind = ph["kind"]
         t0 = mc.t
-        st = dict(i=pi, kind=kind, t0=t0, clamped=0, tq={r: 0.0 for r in roles}, contact=0.0, contact_wing=0.0,
+        st = dict(i=pi, kind=kind, t0=t0, clamped=0, E_net=0.0, E_draw=0.0, E_copper=0.0, tq={r: 0.0 for r in roles}, contact=0.0, contact_wing=0.0,
                   contact_float=0.0, contact_other=0.0, wet_main_max=0, com0=mc.com().tolist(), att0=list(att()),
                   fill0=mc.fill)
         q_from = q_prev.copy()
@@ -842,6 +843,8 @@ def mission4(job) -> dict:
                 im_ = Image.fromarray(f_r.render())
                 ImageDraw.Draw(im_).text((14, 12), f"{job['id']}   t {mc.t:6.1f} s   {key_ if kind != 'fly' else 'fly: ' + key_}   speed x{sp_:g}   "
                                                    f"CoM x {c_[0]:.1f} y {c_[1]:.1f} z {c_[2]:.2f} m", fill=(255, 255, 255))
+                if callable(film.get("caption")):               # film_t5e.py: its own text under the same frame
+                    im_ = film["caption"](im_, dict(phase=pi, kind=kind, sub=sub if kind == "fly" else None, t=mc.t, speed=sp_, com=c_))
                 f_w.append_data(np.asarray(im_))
                 f_n += 1
             q_prev = q
@@ -853,6 +856,12 @@ def mission4(job) -> dict:
                                    q=float(d.qpos[mc.qad][n_]), qd=float(d.qvel[mc.dof][n_]), q_target=float(q[n_]),
                                    at_limit=bool(mc.at_limit[n_] > at_prev[n_]), sub=sub if kind == "fly" else None))
             at_prev = mc.at_limit.copy()
+            dE_ = mc.E_elec - E_prev                           # electrical, copper loss in it (mission.step)
+            dS_ = mc.E_shaft - Es_prev
+            E_prev, Es_prev = mc.E_elec.copy(), mc.E_shaft.copy()
+            st["E_net"] += float(dE_.sum())
+            st["E_copper"] += float((dE_ - dS_).sum())
+            st["E_draw"] += float(dE_[dE_ > 0.0].sum())        # nothing given back by a motor that is driven
             for r_ in roles:
                 st["tq"][r_] = max(st["tq"][r_], float(af[mc.role == r_].max()))
             if s.diag.clamped:
