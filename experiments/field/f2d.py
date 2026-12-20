@@ -15,8 +15,9 @@ No part list, no joint, no motor.  A design is a vector ``z`` in [-1, 1]^32:
 
 The solid is a mass-spring lattice of the kept cells, the fluid is D2Q9 with a Smagorinsky closure, coupled by direct
 forcing: the body's sample points deposit their cover and velocity on the lattice, the fluid there is set to that
-velocity, and the momentum this takes is the force on the body.  The body is pinned at its anchor in still fluid; the
-score is the mean force along -x over the last three of five periods (a bollard pull).  PREREG_F2D.md.
+velocity, and the momentum this takes is the force on the body.  The body is pinned at its anchor in a stream of U_SWIM body
+lengths per period; the score is the mean force along -x over the last four of eight periods (thrust less drag: a
+body that does nothing scores below zero).  PREREG_F2D.md.
 """
 from __future__ import annotations
 
