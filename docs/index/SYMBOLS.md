@@ -516,13 +516,14 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 
 | symbol | kind | line | signature | summary |
 |---|---|---:|---|---|
-| `beach_extent` | function | 86 | `() -> tuple[float, float]` | The world x range over which the beach ramp actually exists. |
-| `beach_surface_z` | function | 95 | `(x: float) -> float` | World height of the top of the beach ramp at ``x``. |
-| `build_model_xml` | function | 564 | `(p: Phenotype, *, spawn: tuple[float, float, float]=(-6.0, 0.0, 1.5), scene: ET.Element \| None=None, detail: bool=False) -> tuple[str, list[str]]` | Compile a phenotype into MJCF. |
-| `compile_phenotype` | function | 843 | `(p: Phenotype, **kw)` | Build and compile.  Returns ``(model, data, actuator_names, panels)``. |
-| `mat2quat` | function | 28 | `(R: np.ndarray) -> tuple[float, float, float, float]` | Rotation matrix to (w, x, y, z), MuJoCo's convention. |
-| `passive_pitch_spring` | function | 506 | `(s: Segment, weight_share: float, timestep: float) -> dict \| None` | Stiffness, damping and armature of a surface's passive pitch hinge. |
-| `scene_xml` | function | 116 | `(*, seabed_depth: float=18.0, beach_slope: float=0.12, shore_x: float=12.0, timestep: float=0.002, bare: bool=False) -> ET.Element` | Root ``<mujoco>`` element with the triphibian world already in it. |
+| `beach_extent` | function | 87 | `() -> tuple[float, float]` | The world x range over which the beach ramp actually exists. |
+| `beach_surface_z` | function | 96 | `(x: float) -> float` | World height of the top of the beach ramp at ``x``. |
+| `build_model_xml` | function | 581 | `(p: Phenotype, *, spawn: tuple[float, float, float]=(-6.0, 0.0, 1.5), scene: ET.Element \| None=None, detail: bool=False) -> tuple[str, list[str]]` | Compile a phenotype into MJCF. |
+| `compile_phenotype` | function | 860 | `(p: Phenotype, **kw)` | Build and compile.  Returns ``(model, data, actuator_names, panels)``. |
+| `mat2quat` | function | 29 | `(R: np.ndarray) -> tuple[float, float, float, float]` | Rotation matrix to (w, x, y, z), MuJoCo's convention. |
+| `passive_pitch_spring` | function | 523 | `(s: Segment, weight_share: float, timestep: float) -> dict \| None` | Stiffness, damping and armature of a surface's passive pitch hinge. |
+| `scene_xml` | function | 117 | `(*, seabed_depth: float=18.0, beach_slope: float=0.12, shore_x: float=12.0, timestep: float=0.002, bare: bool=False) -> ET.Element` | Root ``<mujoco>`` element with the triphibian world already in it. |
+| `surface_mid_chord` | function | 357 | `() -> float` | Where a lifting surface's box is centred, in chords behind its leading edge. |
 
 ## `core.phenotype` — `dytiscidae/core/phenotype.py`
 

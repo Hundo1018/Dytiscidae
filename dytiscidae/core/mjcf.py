@@ -15,6 +15,7 @@ machine can be scored on crossing it.
 from __future__ import annotations
 
 import math
+import os
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -353,6 +354,22 @@ def _fmt_rgba_hidden(rgba: str) -> str:
     return " ".join(rgba.split()[:3] + ["0"])
 
 
+def surface_mid_chord() -> float:
+    """Where a lifting surface's box is centred, in chords behind its leading edge.
+
+    A surface's leading edge is its body's local X axis (y = 0) and the chord
+    runs along -Y: ``build_panels`` puts the strips at the quarter chord,
+    y = -0.25 c, and ``passive_pitch_spring`` takes the inertia about y = 0 as
+    c^3 / 3.  The box that carries the mass and the contacts is therefore
+    centred at -0.5 c.  Until 2026-12-20 it was centred at -0.25 c, the strips'
+    point, so it reached a quarter chord ahead of the wing the fluid saw and
+    stopped a quarter chord short of its trailing edge.
+    ``DYTISCIDAE_WING_BOX=0`` restores that (an environment variable because
+    the search's workers are spawned and inherit it).
+    """
+    return 0.25 if os.environ.get("DYTISCIDAE_WING_BOX", "1") == "0" else 0.5
+
+
 def _add_surface_visual(body: ET.Element, s: Segment, rgba: str) -> None:
     """Draw a lifting surface as the shape the fluid solver actually sees.
 
@@ -396,7 +413,7 @@ def _add_surface_visual(body: ET.Element, s: Segment, rgba: str) -> None:
             {
                 "name": f"{s.name}_v{i}",
                 "type": "box",
-                "pos": f"{_fmt(u[i])} {_fmt(-0.25*chord[i])} {_fmt(rise[i])}",
+                "pos": f"{_fmt(u[i])} {_fmt(-surface_mid_chord()*chord[i])} {_fmt(rise[i])}",
                 "quat": f"{_fmt(math.cos(half))} {_fmt(math.sin(half))} 0 0",
                 "size": f"{_fmt(0.5*dr[i])} {_fmt(0.5*chord[i])} "
                         f"{_fmt(max(0.5*thick[i], 0.0015))}",
@@ -434,7 +451,7 @@ def _add_geoms(
             {
                 "name": f"{s.name}_g",
                 "type": "box",
-                "pos": f"{_fmt(0.5*L)} {_fmt(-0.25*c_mean)} 0",
+                "pos": f"{_fmt(0.5*L)} {_fmt(-surface_mid_chord()*c_mean)} 0",
                 "size": f"{_fmt(0.5*L)} {_fmt(0.5*c_mean)} {_fmt(max(0.5*t_mean, 0.002))}",
                 "mass": _fmt(mass),
                 "rgba": _fmt_rgba_hidden(rgba)

@@ -2,7 +2,7 @@
 
 # Modules
 
-116 modules, 46,878 lines, 1,279 indexed symbols.
+116 modules, 46,895 lines, 1,280 indexed symbols.
 
 `depends on` lists modules of this project only; `third party` is
 the outside world.  The three packages named **inner** are the
@@ -76,7 +76,7 @@ is what makes a violation visible while reading.
 | `core.bodyplans` | Body-plan archetypes: the seeds the search starts from. | 803 | — | `numpy` | `core.cppn`, `core.genome`, `core.mjcf`, `core.phenotype`, `core.sdf`, `physics.medium`, `physics.rotor` |
 | `core.cppn` | Compositional Pattern Producing Networks -- the implicit shape representation. | 435 | — | `numpy` | — |
 | `core.genome` | The morphology genome: a recursive module graph plus implicit surface fields. | 1300 | — | `numpy` | `core.cppn`, `core.sdf` |
-| `core.mjcf` | Phenotype -> MJCF.  Builds the MuJoCo model and the triphibian scene. | 853 | — | `mujoco`, `numpy` | `core.genome`, `core.phenotype`, `physics.medium` |
+| `core.mjcf` | Phenotype -> MJCF.  Builds the MuJoCo model and the triphibian scene. | 870 | — | `mujoco`, `numpy` | `core.genome`, `core.phenotype`, `physics.medium` |
 | `core.phenotype` | Genome -> phenotype: expand the module graph, size everything, weigh it. | 1248 | — | `mujoco`, `numpy` | `core.cppn`, `core.genome`, `core.sdf`, `physics`, `physics.energy`, `physics.fluid`, `physics.jet`, `physics.materials`, `physics.medium`, `physics.rotor`, `physics.structure` |
 | `core.reference` | A hand-designed reference machine. | 208 | — | `numpy` | `core.cppn`, `core.genome` |
 | `core.sdf` | Free-form body volumes from an implicit occupancy field. | 324 | — | `numpy`, `scipy` | `core.cppn` |
