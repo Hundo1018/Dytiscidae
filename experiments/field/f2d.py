@@ -37,6 +37,7 @@ CUT = -0.5                                                     # the material fi
 NZ = NM + NA + 1 + NP
 EPS, K, KD, CD, RHO_S, SUB = 0.15, 2.0, 2.0, 1.0, 3.0, 4
 NU, CS2, T0, H0, NX0, NY0, X00 = 0.01, 0.02, 1800, 3, 512, 320, 150
+U_SWIM = 0.3                                                   # the stream the body is held in, body lengths per period
 ANCHOR = (slice(BY // 2 - 2, BY // 2 + 2), slice(0, 3))
 _cx = torch.tensor([0, 1, 0, -1, 0, 1, -1, -1, 1])
 _cy = torch.tensor([0, 0, 1, 0, -1, 1, 1, -1, -1])
@@ -105,8 +106,8 @@ def decode(Z):
 
 
 # ------------------------------------------------------------------ the coupled run
-def simulate(solid, amp, ph, scale=1, periods=5, last=3, record=None, act=1.0):
-    """Run ``B`` designs side by side.  Returns a dict of per-design numbers (numpy)."""
+def simulate_ref(solid, amp, ph, scale=1, periods=5, last=3, record=None, act=1.0, u0=0.0):
+    """The first, op-by-op torch version (63 M cell updates/s on an RTX 3060): kept as the reference `simulate` is tested against."""
     t_wall = time.time()
     d, amp, ph = (torch.as_tensor(a, dtype=torch.float32, device=DEV) for a in (solid, amp, ph))
     B = d.shape[0]
@@ -114,7 +115,7 @@ def simulate(solid, amp, ph, scale=1, periods=5, last=3, record=None, act=1.0):
     ns, tau, om = h, 0.5 + 3.0 * NU * scale, 2 * math.pi / T
     sp = sponge_of(nx, 32 * scale)
     one = torch.ones(B, ny, nx, device=DEV)
-    f_far = feq(one, 0 * one, 0 * one)
+    f_far = feq(one, u0 * (BX * h / T) * one, 0 * one)
     f = f_far.clone()
     gy, gx = torch.meshgrid(torch.arange(BY + 1, device=DEV), torch.arange(BX + 1, device=DEV), indexing="ij")
     X0 = torch.stack([X00 * scale + gx * h, ny / 2 + (gy - BY / 2) * h], -1).float()
@@ -235,6 +236,303 @@ def simulate(solid, amp, ph, scale=1, periods=5, last=3, record=None, act=1.0):
     return out
 
 
+# ------------------------------------------------------------------ the coupled run, as four GPU kernels (warp)
+import warp as wp
+
+wp.config.quiet = True
+vec9 = wp.types.vector(length=9, dtype=wp.float32)
+WDEV = "cuda:0" if DEV == "cuda" else "cpu"
+
+
+@wp.kernel
+def k_deposit(X: wp.array3d(dtype=wp.vec2), V: wp.array3d(dtype=wp.vec2), d: wp.array3d(dtype=float), ns: int, area: float,
+              Wf: wp.array3d(dtype=float), Mx: wp.array3d(dtype=float), My: wp.array3d(dtype=float)):
+    b, c, s = wp.tid()
+    bx = d.shape[2]
+    cj = c // bx
+    ci = c % bx
+    dd = d[b, cj, ci]
+    if dd <= 0.0:
+        return
+    fx = (float(s % ns) + 0.5) / float(ns)
+    fy = (float(s // ns) + 0.5) / float(ns)
+    w00 = (1.0 - fx) * (1.0 - fy)
+    w10 = fx * (1.0 - fy)
+    w01 = (1.0 - fx) * fy
+    w11 = fx * fy
+    p = w00 * X[b, cj, ci] + w10 * X[b, cj, ci + 1] + w01 * X[b, cj + 1, ci] + w11 * X[b, cj + 1, ci + 1]
+    v = w00 * V[b, cj, ci] + w10 * V[b, cj, ci + 1] + w01 * V[b, cj + 1, ci] + w11 * V[b, cj + 1, ci + 1]
+    gx = p[0] - 0.5
+    gy = p[1] - 0.5
+    i0 = int(wp.floor(gx))
+    j0 = int(wp.floor(gy))
+    ax = gx - float(i0)
+    ay = gy - float(j0)
+    ny = Wf.shape[1]
+    nx = Wf.shape[2]
+    for oy in range(2):
+        for ox in range(2):
+            w = ((1.0 - ax) + float(ox) * (2.0 * ax - 1.0)) * ((1.0 - ay) + float(oy) * (2.0 * ay - 1.0)) * dd * area
+            jj = ((j0 + oy) % ny + ny) % ny
+            ii = ((i0 + ox) % nx + nx) % nx
+            wp.atomic_add(Wf, b, jj, ii, w)
+            wp.atomic_add(Mx, b, jj, ii, w * v[0])
+            wp.atomic_add(My, b, jj, ii, w * v[1])
+
+
+@wp.kernel
+def k_fluid(f: wp.array4d(dtype=float), g: wp.array4d(dtype=float), Wf: wp.array3d(dtype=float), Mx: wp.array3d(dtype=float), My: wp.array3d(dtype=float),
+            cx: wp.array(dtype=int), cy: wp.array(dtype=int), w: wp.array(dtype=float), ffar: wp.array(dtype=float), sponge: wp.array(dtype=float),
+            tau: float, cs2: float, Hx: wp.array3d(dtype=float), Hy: wp.array3d(dtype=float)):
+    """One lattice step at one cell: pull, moments, the force on the body, collide, force to the body's velocity, sponge."""
+    b, j, i = wp.tid()
+    ny = f.shape[2]
+    nx = f.shape[3]
+    fl = vec9()
+    rho = float(0.0)
+    mx = float(0.0)
+    my = float(0.0)
+    for k in range(9):
+        v = f[b, k, (j - cy[k] + ny) % ny, (i - cx[k] + nx) % nx]
+        fl[k] = v
+        rho += v
+        mx += v * float(cx[k])
+        my += v * float(cy[k])
+    ux = mx / rho
+    uy = my / rho
+    W = Wf[b, j, i]
+    Wc = wp.max(W, 1.0e-6)
+    c = wp.min(W, 1.0)
+    sx = Mx[b, j, i] / Wc
+    sy = My[b, j, i] / Wc
+    Hx[b, j, i] = -rho * c * (sx - ux) / Wc
+    Hy[b, j, i] = -rho * c * (sy - uy) / Wc
+    usq = ux * ux + uy * uy
+    ssq = sx * sx + sy * sy
+    fe = vec9()
+    pxx = float(0.0)
+    pyy = float(0.0)
+    pxy = float(0.0)
+    for k in range(9):
+        cu = 3.0 * (float(cx[k]) * ux + float(cy[k]) * uy)
+        e = w[k] * rho * (1.0 + cu + 0.5 * cu * cu - 1.5 * usq)
+        fe[k] = e
+        fn = fl[k] - e
+        pxx += fn * float(cx[k] * cx[k])
+        pyy += fn * float(cy[k] * cy[k])
+        pxy += fn * float(cx[k] * cy[k])
+    te = 0.5 * (tau + wp.sqrt(tau * tau + 18.0 * 1.4142135 * cs2 * wp.sqrt(pxx * pxx + pyy * pyy + 2.0 * pxy * pxy) / rho))
+    sp = sponge[i]
+    for k in range(9):
+        cs_ = 3.0 * (float(cx[k]) * sx + float(cy[k]) * sy)
+        es = w[k] * rho * (1.0 + cs_ + 0.5 * cs_ * cs_ - 1.5 * ssq)
+        v = fl[k] - (fl[k] - fe[k]) / te + c * (es - fe[k])
+        g[b, k, j, i] = v + sp * (ffar[k] - v)
+
+
+@wp.kernel
+def k_gather(X: wp.array3d(dtype=wp.vec2), d: wp.array3d(dtype=float), ns: int, area: float, Hx: wp.array3d(dtype=float), Hy: wp.array3d(dtype=float),
+             Ff: wp.array3d(dtype=wp.vec2), Facc: wp.array3d(dtype=float), per: int):
+    b, c, s = wp.tid()
+    bx = d.shape[2]
+    cj = c // bx
+    ci = c % bx
+    dd = d[b, cj, ci]
+    if dd <= 0.0:
+        return
+    fx = (float(s % ns) + 0.5) / float(ns)
+    fy = (float(s // ns) + 0.5) / float(ns)
+    w00 = (1.0 - fx) * (1.0 - fy)
+    w10 = fx * (1.0 - fy)
+    w01 = (1.0 - fx) * fy
+    w11 = fx * fy
+    p = w00 * X[b, cj, ci] + w10 * X[b, cj, ci + 1] + w01 * X[b, cj + 1, ci] + w11 * X[b, cj + 1, ci + 1]
+    gx = p[0] - 0.5
+    gy = p[1] - 0.5
+    i0 = int(wp.floor(gx))
+    j0 = int(wp.floor(gy))
+    ax = gx - float(i0)
+    ay = gy - float(j0)
+    ny = Hx.shape[1]
+    nx = Hx.shape[2]
+    F = wp.vec2(0.0, 0.0)
+    for oy in range(2):
+        for ox in range(2):
+            w = ((1.0 - ax) + float(ox) * (2.0 * ax - 1.0)) * ((1.0 - ay) + float(oy) * (2.0 * ay - 1.0)) * dd * area
+            jj = ((j0 + oy) % ny + ny) % ny
+            ii = ((i0 + ox) % nx + nx) % nx
+            F += w * wp.vec2(Hx[b, jj, ii], Hy[b, jj, ii])
+    wp.atomic_add(Ff, b, cj, ci, w00 * F)
+    wp.atomic_add(Ff, b, cj, ci + 1, w10 * F)
+    wp.atomic_add(Ff, b, cj + 1, ci, w01 * F)
+    wp.atomic_add(Ff, b, cj + 1, ci + 1, w11 * F)
+    wp.atomic_add(Facc, b, per, 0, F[0])
+    wp.atomic_add(Facc, b, per, 1, F[1])
+
+
+@wp.func
+def cell_d(d: wp.array3d(dtype=float), b: int, j: int, i: int):
+    if j < 0 or i < 0 or j >= d.shape[1] or i >= d.shape[2]:
+        return 0.0
+    return d[b, j, i]
+
+
+@wp.func
+def cell_e(d: wp.array3d(dtype=float), amp: wp.array3d(dtype=float), ph: wp.array3d(dtype=float), b: int, j: int, i: int, wt: float):
+    if j < 0 or i < 0 or j >= d.shape[1] or i >= d.shape[2]:
+        return 0.0
+    return amp[b, j, i] * wp.sin(wt - ph[b, j, i])
+
+
+@wp.func
+def spring(xa: wp.vec2, xb: wp.vec2, va: wp.vec2, vb: wp.vec2, k: float, l0: float, cdamp: float):
+    """(force on a: x, y; damping loss rate; elastic strain) of one spring."""
+    dv = xb - xa
+    ln = wp.max(wp.length(dv), 1.0e-6)
+    dr = dv / ln
+    rate = wp.dot(vb - va, dr)
+    fm = k * (ln - l0) + cdamp * k * rate
+    return wp.vec4(fm * dr[0], fm * dr[1], cdamp * k * rate * rate, wp.abs(ln - l0) / l0)
+
+
+@wp.kernel
+def k_solid(X: wp.array3d(dtype=wp.vec2), V: wp.array3d(dtype=wp.vec2), Xn: wp.array3d(dtype=wp.vec2), Vn: wp.array3d(dtype=wp.vec2),
+            Ff: wp.array3d(dtype=wp.vec2), inv_m: wp.array3d(dtype=float), d: wp.array3d(dtype=float), amp: wp.array3d(dtype=float), ph: wp.array3d(dtype=float),
+            wt: float, h: float, dt: float, kk: float, kd: float, cdamp: float, book: int, acc: wp.array2d(dtype=float)):
+    """One explicit step of a node under the fluid's load and its springs; every spring is met from both ends."""
+    b, j, i = wp.tid()
+    by = d.shape[1]
+    bx = d.shape[2]
+    x = X[b, j, i]
+    v = V[b, j, i]
+    F = Ff[b, j, i]
+    loss = float(0.0)
+    smax = float(0.0)
+    for sg in range(2):
+        # along x: the edge in column ic, between the cells of rows j-1 and j
+        ic = i - sg
+        nb = i + 1 - 2 * sg
+        if nb >= 0 and nb <= bx:
+            d1 = cell_d(d, b, j - 1, ic)
+            d2 = cell_d(d, b, j, ic)
+            if d1 + d2 > 0.0:
+                e = (d1 * cell_e(d, amp, ph, b, j - 1, ic, wt) + d2 * cell_e(d, amp, ph, b, j, ic, wt)) / (d1 + d2)
+                r = spring(x, X[b, j, nb], v, V[b, j, nb], kk * 0.5 * (d1 + d2), h * (1.0 + e), cdamp)
+                F += wp.vec2(r[0], r[1])
+                loss += r[2]
+                smax = wp.max(smax, r[3])
+        # along y: the edge in row jr, between the cells of columns i-1 and i
+        jr = j - sg
+        nb = j + 1 - 2 * sg
+        if nb >= 0 and nb <= by:
+            d1 = cell_d(d, b, jr, i - 1)
+            d2 = cell_d(d, b, jr, i)
+            if d1 + d2 > 0.0:
+                r = spring(x, X[b, nb, i], v, V[b, nb, i], kk * 0.5 * (d1 + d2), h, cdamp)
+                F += wp.vec2(r[0], r[1])
+                loss += r[2]
+                smax = wp.max(smax, r[3])
+        for sh in range(2):                                    # the four diagonals, each through one cell
+            cj = j - sg
+            ci = i - sh
+            dc = cell_d(d, b, cj, ci)
+            if dc > 0.0:
+                e = cell_e(d, amp, ph, b, cj, ci, wt)
+                jn = j + 1 - 2 * sg
+                im = i + 1 - 2 * sh
+                r = spring(x, X[b, jn, im], v, V[b, jn, im], kd * dc, h * wp.sqrt((1.0 + e) * (1.0 + e) + 1.0), cdamp)
+                F += wp.vec2(r[0], r[1])
+                loss += r[2]
+                smax = wp.max(smax, r[3])
+    vn = v + dt * inv_m[b, j, i] * F
+    Vn[b, j, i] = vn
+    Xn[b, j, i] = x + dt * vn
+    if book == 1:
+        wp.atomic_add(acc, b, 0, -wp.dot(Ff[b, j, i], v))      # work on the fluid
+        wp.atomic_add(acc, b, 1, 0.5 * loss)                   # lost in the material
+        wp.atomic_max(acc, b, 2, smax)
+
+
+def _wp(t, dtype=None):
+    return wp.from_torch(t, dtype=dtype) if dtype is not None else wp.from_torch(t)
+
+
+def _consts(u):
+    cx, cy = wp.array(_cx.numpy().astype(np.int32), dtype=int, device=WDEV), wp.array(_cy.numpy().astype(np.int32), dtype=int, device=WDEV)
+    w = _w.numpy().astype(np.float32)
+    cu = 3.0 * _cx.numpy() * u
+    return cx, cy, wp.array(w, dtype=float, device=WDEV), wp.array((w * (1.0 + cu + 0.5 * cu * cu - 1.5 * u * u)).astype(np.float32), dtype=float, device=WDEV)
+
+
+def simulate(solid, amp, ph, scale=1, periods=8, last=4, record=None, act=1.0, u0=U_SWIM):
+    """Run ``B`` designs side by side, held at the anchor in a stream of ``u0`` body lengths per period."""
+    t_wall = time.time()
+    d, amp, ph = (torch.as_tensor(a, dtype=torch.float32, device=DEV).contiguous() for a in (solid, amp, ph))
+    B = d.shape[0]
+    h, nx, ny, T = H0 * scale, NX0 * scale, NY0 * scale, T0 * scale
+    ns, tau, om, L = h, 0.5 + 3.0 * NU * scale, 2 * math.pi / T, BX * H0 * scale
+    U = u0 * L / T
+    cx, cy, w, ffar = _consts(U)
+    one = torch.ones(B, ny, nx, device=DEV)
+    ft = feq(one, U * one, 0 * one).contiguous()
+    f_far, gt = ft.clone(), ft.clone()
+    sp = _wp(sponge_of(nx, 32 * scale).reshape(nx).contiguous())
+    gy, gx = torch.meshgrid(torch.arange(BY + 1, device=DEV), torch.arange(BX + 1, device=DEV), indexing="ij")
+    X0 = torch.stack([X00 * scale + gx * h, ny / 2 + (gy - BY / 2) * h], -1).float()
+    Xa, Va = X0.expand(B, -1, -1, -1).clone().contiguous(), torch.zeros(B, BY + 1, BX + 1, 2, device=DEV)
+    Xb, Vb, Ff = Xa.clone(), Va.clone(), Va.clone()
+    dp = Fn.pad(d, (1, 1, 1, 1))
+    mn = RHO_S * h * h * 0.25 * (dp[:, :-1, :-1] + dp[:, :-1, 1:] + dp[:, 1:, :-1] + dp[:, 1:, 1:])
+    live = (mn > 0).float()
+    pin = torch.zeros(BY + 1, BX + 1, device=DEV)
+    pin[ANCHOR[0].start:ANCHOR[0].stop + 1, ANCHOR[1].start:ANCHOR[1].stop + 1] = 1.0
+    inv_m = (live * (1.0 - pin)[None] / mn.clamp(min=1e-6)).contiguous()
+    Wf, Mx, My, Hx, Hy = (torch.zeros(B, ny, nx, device=DEV) for _ in range(5))
+    Facc, acc = torch.zeros(B, periods, 2, device=DEV), torch.zeros(B, 3, device=DEV)
+    fw, gw, Xaw, Vaw, Xbw, Vbw, Ffw = _wp(ft), _wp(gt), _wp(Xa, wp.vec2), _wp(Va, wp.vec2), _wp(Xb, wp.vec2), _wp(Vb, wp.vec2), _wp(Ff, wp.vec2)
+    dw, ampw, phw, imw, Wfw, Mxw, Myw, Hxw, Hyw, Faccw, accw = (_wp(a) for a in (d, amp, ph, inv_m, Wf, Mx, My, Hx, Hy, Facc, acc))
+    failed = torch.zeros(B, dtype=torch.bool, device=DEV)
+    ymax = torch.zeros(B, device=DEV)
+    steps, n0, area = periods * T, (periods - last) * T, (h / ns) ** 2
+    for n in range(steps):
+        Wf.zero_(), Mx.zero_(), My.zero_(), Ff.zero_()
+        wp.launch(k_deposit, dim=(B, BY * BX, ns * ns), inputs=[Xaw, Vaw, dw, ns, area, Wfw, Mxw, Myw], device=WDEV)
+        wp.launch(k_fluid, dim=(B, ny, nx), inputs=[fw, gw, Wfw, Mxw, Myw, cx, cy, w, ffar, sp, tau, CS2, Hxw, Hyw], device=WDEV)
+        fw, gw, ft, gt = gw, fw, gt, ft
+        wp.launch(k_gather, dim=(B, BY * BX, ns * ns), inputs=[Xaw, dw, ns, area, Hxw, Hyw, Ffw, Faccw, n // T], device=WDEV)
+        if n < T:                                               # the actuation comes up over the first period
+            ampw = _wp((amp * (act * n / T)).contiguous())
+        elif n == T:
+            ampw = _wp((amp * act).contiguous())
+        for k_ in range(SUB):
+            a_, b_ = ((Xaw, Vaw), (Xbw, Vbw)) if k_ % 2 == 0 else ((Xbw, Vbw), (Xaw, Vaw))
+            wp.launch(k_solid, dim=(B, BY + 1, BX + 1), inputs=[a_[0], a_[1], b_[0], b_[1], Ffw, imw, dw, ampw, phw, om * (n + k_ / SUB), float(h), 1.0 / SUB,
+                                                              K, KD, CD, int(k_ == 0 and n >= n0), accw], device=WDEV)
+        if n % 100 == 99:
+            if n >= n0:
+                ymax = torch.maximum(ymax, ((Xa - X0)[..., 1].abs() * live).amax((1, 2)))
+            bad = ~torch.isfinite(Xa).reshape(B, -1).all(1) | (Va.abs().reshape(B, -1).amax(1) > 1.0) | ~torch.isfinite(ft).reshape(B, -1).all(1)
+            if bad.any():
+                failed |= bad
+                ft[bad], gt[bad], Xa[bad], Va[bad] = f_far[bad], f_far[bad], X0, 0.0
+                amp[bad] = 0.0
+        if record is not None and n % record["every"] == 0:
+            rho, ux, uy = macros(ft[:1])
+            cur = (torch.roll(uy, -1, 2) - torch.roll(uy, 1, 2) - torch.roll(ux, -1, 1) + torch.roll(ux, 1, 1))[0] * 0.5
+            record["frames"].append((n / T, cur.cpu().numpy(), Wf[0].clamp(max=1.0).cpu().numpy()))
+    wp.synchronize()
+    nl = last * T
+    q = 0.5 * (L / T) ** 2 * L                                  # rho 1, reference speed one body length per period
+    per = -Facc[:, :, 0] / T / q
+    Fm = Facc[:, periods - last:].sum(1) / nl / q
+    pw = q * L / T
+    out = dict(thrust=-Fm[:, 0], side=Fm[:, 1], p_fluid=acc[:, 0] / nl / pw, p_loss=acc[:, 1] / nl / pw, power=(acc[:, 0] + acc[:, 1]) / nl / pw,
+               strain=acc[:, 2], ymax=ymax / L, failed=failed.float(), area=d.mean((1, 2)), per=per, noise=per[:, periods - last:].std(1))
+    out = {k: torch.where(failed.view(B, *([1] * (v.dim() - 1))), torch.zeros_like(v), v).cpu().numpy() if k != "failed" else v.cpu().numpy() for k, v in out.items()}
+    out["wall_s"], out["cells_steps"] = time.time() - t_wall, B * nx * ny * steps
+    return out
+
+
 def evaluate(Z, batch=8, **kw):
     Z = np.atleast_2d(Z)
     rows = []
@@ -244,7 +542,7 @@ def evaluate(Z, batch=8, **kw):
         r = simulate(*decode(pad), **kw)
         for j in range(len(zz)):
             rows.append(dict(z=[round(float(v), 5) for v in zz[j]], thrust=float(r["thrust"][j]), side=float(r["side"][j]), power=float(r["power"][j]),
-                             power_pos=float(r["power_pos"][j]), ymax=float(r["ymax"][j]), failed=bool(r["failed"][j]), area=float(r["area"][j]),
+                             p_fluid=float(r["p_fluid"][j]), strain=float(r["strain"][j]), noise=float(r["noise"][j]), ymax=float(r["ymax"][j]), failed=bool(r["failed"][j]), area=float(r["area"][j]),
                              per=[round(float(v), 4) for v in r["per"][j]], wall_s=round(r["wall_s"] / len(pad), 2)))
     return rows
 
@@ -309,27 +607,55 @@ def run(out, arm, seed, evals, batch, n_init=56):
         print(arm, seed, len(rows), "best %.3f" % max(ok), "batch best %.3f" % max(r["thrust"] for r in new), "failed", sum(r["failed"] for r in rows), "s/eval %.1f" % new[0]["wall_s"], flush=True)
 
 
-# ------------------------------------------------------------------ the fluid alone: a cylinder
-def bench(D=32, U=0.05, re=100.0, nx=1024, ny=640, steps=90000):
-    tau = 0.5 + 3.0 * U * D / re
-    yy, xx = torch.meshgrid(torch.arange(ny, device=DEV) + 0.5, torch.arange(nx, device=DEV) + 0.5, indexing="ij")
-    chi = torch.clamp(D / 2 + 0.5 - torch.sqrt((xx - 320) ** 2 + (yy - ny / 2 - 0.3) ** 2), 0, 1)[None]
+# ------------------------------------------------------------------ the fluid alone: two cylinders
+def _fluid_only(chi_of, us_of, U, tau, nx, ny, steps, every=10):
+    cx, cy, w, ffar = _consts(U)
     one = torch.ones(1, ny, nx, device=DEV)
-    f_far = feq(one, U * one, 0 * one)
-    f, sp, z = f_far.clone(), sponge_of(nx, 48), 0 * one
+    ft = feq(one, U * one, 0 * one).contiguous()
+    gt, Mx, My, Hx, Hy = ft.clone(), 0 * one, 0 * one, 0 * one, 0 * one
+    fw, gw, sp = _wp(ft), _wp(gt), _wp(sponge_of(nx, 48).reshape(nx).contiguous())
     Fx, Fy, t0 = [], [], time.time()
     for n in range(steps):
-        rho, ux, uy = macros(f)
-        if n % 10 == 0:
-            Fx.append(float((rho * chi * ux).sum()))
-            Fy.append(float((rho * chi * uy).sum()))
-        f = collide_stream(f, rho, ux, uy, tau, sp, f_far, chi, z, z)
-    wall = time.time() - t0
-    Fx, Fy = np.array(Fx[len(Fx) // 2:]), np.array(Fy[len(Fy) // 2:])
-    sg = np.fft.rfft(Fy - Fy.mean())
-    fq = np.fft.rfftfreq(len(Fy), 10.0)[np.argmax(np.abs(sg))]
-    print(json.dumps(dict(Cd=Fx.mean() / (0.5 * U * U * D), Cl_amp=(Fy.max() - Fy.min()) / 2 / (0.5 * U * U * D), St=fq * D / U, tau=tau, blockage=D / ny,
-                          mlups=nx * ny * steps / wall / 1e6, device=DEV)))
+        Wt = chi_of(n).contiguous()
+        ux_, uy_ = us_of(n)
+        Mx.copy_(Wt * ux_), My.copy_(Wt * uy_)
+        wp.launch(k_fluid, dim=(1, ny, nx), inputs=[fw, gw, _wp(Wt), _wp(Mx), _wp(My), cx, cy, w, ffar, sp, tau, CS2, _wp(Hx), _wp(Hy)], device=WDEV)
+        fw, gw = gw, fw
+        if n % every == 0:
+            Fx.append(float((Hx * Wt).sum()))
+            Fy.append(float((Hy * Wt).sum()))
+    wp.synchronize()
+    return np.array(Fx), np.array(Fy), nx * ny * steps / (time.time() - t0) / 1e6
+
+
+def bench(D=24, U=0.05, re=100.0, nx=768, ny=480, steps=60000):
+    """A fixed cylinder in a stream at Re 100 (Cd 1.33 to 1.40, St 0.164 to 0.166 in the literature)."""
+    yy, xx = torch.meshgrid(torch.arange(ny, device=DEV) + 0.5, torch.arange(nx, device=DEV) + 0.5, indexing="ij")
+    chi = torch.clamp(D / 2 + 0.5 - torch.sqrt((xx - 240) ** 2 + (yy - ny / 2 - 0.3) ** 2), 0, 1)[None]
+    Fx, Fy, mlups = _fluid_only(lambda n: chi, lambda n: (0.0, 0.0), U, 0.5 + 3.0 * U * D / re, nx, ny, steps)
+    Fx, Fy = Fx[len(Fx) // 2:], Fy[len(Fy) // 2:]
+    fq = np.fft.rfftfreq(len(Fy), 10.0)[np.argmax(np.abs(np.fft.rfft(Fy - Fy.mean())))]
+    out = dict(case="fixed cylinder, Re 100", Cd=Fx.mean() / (0.5 * U * U * D), St=fq * D / U, blockage=D / ny, mlups=mlups, device=DEV)
+    print(json.dumps(out))
+    return out
+
+
+def bench_osc(D=32, U=0.05, re=100.0, kc=5.0, nx=768, ny=512, periods=6):
+    """A cylinder oscillating in line in still fluid (Dutsch et al. 1998: Re 100, KC 5, Cd 2.09): the moving-body path.
+    The force is fitted as -Cd 0.5 rho D |u| u - Ci rho (pi D^2 / 4) du/dt; the forcing also carries the fluid inside
+    the cylinder, so Ci here is the reference's inertia coefficient plus 1 if theirs is the added mass alone."""
+    Tp = int(round(kc * D / U))
+    A, om = U * Tp / (2 * math.pi), 2 * math.pi / Tp
+    yy, xx = torch.meshgrid(torch.arange(ny, device=DEV) + 0.5, torch.arange(nx, device=DEV) + 0.5, indexing="ij")
+    chi_of = lambda n: torch.clamp(D / 2 + 0.5 - torch.sqrt((xx - nx / 2 + A * math.sin(om * n)) ** 2 + (yy - ny / 2 - 0.3) ** 2), 0, 1)[None]
+    Fx, _, mlups = _fluid_only(chi_of, lambda n: (-A * om * math.cos(om * n), 0.0), 0.0, 0.5 + 3.0 * U * D / re, nx, ny, periods * Tp, every=1)
+    t = np.arange(len(Fx))[-3 * Tp:]
+    u, a = -A * om * np.cos(om * t), A * om * om * np.sin(om * t)
+    M = np.stack([-0.5 * D * np.abs(u) * u, -(math.pi * D * D / 4) * a], 1)
+    (cd, ci), *_ = np.linalg.lstsq(M, Fx[-3 * Tp:], rcond=None)
+    out = dict(case="oscillating cylinder, Re 100, KC 5", Cd=float(cd), Ci=float(ci), residual=float(np.std(Fx[-3 * Tp:] - M @ [cd, ci]) / np.std(Fx[-3 * Tp:])), mlups=mlups)
+    print(json.dumps(out))
+    return out
 
 
 if __name__ == "__main__":
@@ -337,9 +663,10 @@ if __name__ == "__main__":
     o = {a[i][2:]: a[i + 1] for i in range(0, len(a) - 1, 2)}
     if sys.argv[1] == "bench":
         bench()
+        bench_osc()
     elif sys.argv[1] == "time":
         for b in (1, 8, 16):
-            r = evaluate(np.random.default_rng(0).uniform(-1, 1, (b, NZ)), b, periods=1, last=1)
+            r = evaluate(np.random.default_rng(0).uniform(-1, 1, (b, NZ)), b, periods=2, last=1)
             print(b, "designs: s per design per period %.2f" % r[0]["wall_s"], "thrust", [round(x["thrust"], 3) for x in r][:8], "failed", sum(x["failed"] for x in r), flush=True)
     elif sys.argv[1] == "arms":                                  # both arms, two seeds, in turn, so a stop leaves them level
         n = 56
