@@ -128,6 +128,16 @@ def k_strain(d: wp.array3d(dtype=float), wetc: wp.array3d(dtype=float), tot: wp.
 
 
 @wp.kernel
+def k_mean_vel(X: wp.array3d(dtype=wp.vec2), Xp: wp.array3d(dtype=wp.vec2), Vm: wp.array3d(dtype=wp.vec2)):
+    """What the fluid meets is the node's displacement over the fluid's step, not its velocity at one instant: the solid takes SUB
+    steps to the fluid's one, and a spring ringing faster than the fluid steps would reach the fluid as noise (2026-12-21: actuated
+    bodies at the surface diverged that way, two random designs in three)."""
+    b, j, i = wp.tid()
+    Vm[b, j, i] = X[b, j, i] - Xp[b, j, i]
+    Xp[b, j, i] = X[b, j, i]
+
+
+@wp.kernel
 def k_filter(Ff: wp.array3d(dtype=wp.vec2), F1: wp.array3d(dtype=wp.vec2), F2: wp.array3d(dtype=wp.vec2), Fs: wp.array3d(dtype=wp.vec2)):
     """Three steps of the fluid's force weighed 0.75, 0.5, -0.25: what alternates step to step cancels, a trend is not delayed."""
     b, j, i = wp.tid()
@@ -215,7 +225,7 @@ class World:
     """``B`` tanks, one free body in each.  ``solid`` [B, BY, BX] 0/1; ``stiff`` [B, BY, BX] in 0..1 (soft..stiff);
     ``amp``, ``ph`` [B, MODES, BY, BX]; ``origin`` (x, y) of the lattice's lower-left node on the fluid grid."""
 
-    def __init__(self, tanks, solid, stiff, amp, ph, origin, density=0.5, period=1800, soft=0.02, cdamp=0.1, kdiag=1.0, device=None):
+    def __init__(self, tanks, solid, stiff, amp, ph, origin, density=0.5, period=1800, soft=0.02, cdamp=0.4, kdiag=1.0, device=None):
         self.tank = t = fw.TankW(tanks, device)
         dev = t.dev
         self.B, (self.by, self.bx) = t.B, solid.shape[1:]
@@ -238,6 +248,7 @@ class World:
         Zc = lambda: wp.zeros((B, by, bx), dtype=float, device=dev)
         self.X, self.V, self.Xb, self.Vb = A(X0, wp.vec2), Zn(), A(X0, wp.vec2), Zn()
         self.Ff, self.F1, self.F2, self.Fs, self.Kn, self.V0 = Zn(), Zn(), Zn(), Zn(), Zn(), Zn()
+        self.Xp = A(X0, wp.vec2)
         self.Kacc = wp.zeros((B, 1, 2), dtype=float, device=dev)
         self.d, self.kc, self.inv_m = A(solid), A(kc.astype(np.float32)), A(np.where(mn > 0, 1.0 / np.maximum(mn, 1e-9), 0.0).astype(np.float32))
         self.amp, self.ph = A(np.asarray(amp, np.float32)), A(np.asarray(ph, np.float32))
@@ -262,14 +273,14 @@ class World:
         nodes, cells, grid = (B, self.by + 1, self.bx + 1), (B, self.by, self.bx), (B, t.ny, t.nx)
         for a in (self.Wf, self.Mx, self.My, self.Ff, self.Kn, self.tot):
             a.zero_()
-        wp.launch(k_deposit, dim=(B, self.by * self.bx, self.ns * self.ns), inputs=[self.X, self.V, self.d, self.ns, self.area, self.Wf, self.Mx, self.My], device=d)
+        wp.launch(k_mean_vel, dim=nodes, inputs=[self.X, self.Xp, self.V0], device=d)
+        wp.launch(k_deposit, dim=(B, self.by * self.bx, self.ns * self.ns), inputs=[self.X, self.V0, self.d, self.ns, self.area, self.Wf, self.Mx, self.My], device=d)
         wp.launch(k_fields, dim=grid, inputs=[self.Wf, self.Mx, self.My, t.share, t.bvx, t.bvy], device=d)
         t.has_body = True
         t.step()
         wp.launch(k_per_weight, dim=grid, inputs=[self.Wf, t.Hx, t.Hy, t.Kx, t.Ky, t.typ, t.eps, self.wetg, t.cx, t.cy], device=d)
         wp.launch(k_gather, dim=(B, self.by * self.bx, self.ns * self.ns), inputs=[self.X, self.d, self.ns, self.area, t.Hx, t.Hy, self.Ff, self.Facc, 0], device=d)
         wp.launch(k_gather, dim=(B, self.by * self.bx, self.ns * self.ns), inputs=[self.X, self.d, self.ns, self.area, t.Kx, t.Ky, self.Kn, self.Kacc, 0], device=d)
-        wp.copy(self.V0, self.V)
         wp.launch(k_filter, dim=nodes, inputs=[self.Ff, self.F1, self.F2, self.Fs], device=d)
         wp.launch(k_wet, dim=cells, inputs=[self.X, self.d, self.wetg, self.h, self.wetc, self.tot], device=d)
         wp.launch(k_strain, dim=cells, inputs=[self.d, self.wetc, self.tot, self.amp, self.ph, self.om * self.n, self.gainw, self.strain], device=d)
