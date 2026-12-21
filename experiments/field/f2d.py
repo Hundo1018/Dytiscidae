@@ -837,6 +837,17 @@ def film(d, out, periods=12, pick=None):
 
 if __name__ == "__main__":
     o = {sys.argv[i][2:]: sys.argv[i + 1] for i in range(2, len(sys.argv) - 1) if sys.argv[i].startswith("--")}
+    # 2026-12-21: three jobs in one day ran on a file or on rows other than the ones meant, and nothing stopped them.
+    # A job names the code it expects (--code, first 12 of the sha256) and the rows it expects (--rows); a mismatch stops it.
+    import hashlib
+    _code = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12]
+    print("code", _code, flush=True)
+    if o.get("code", _code) != _code:
+        sys.exit(f"this file is {_code}, the job expects {o['code']}: not run")
+    if "rows" in o:
+        _n = sum(1 for f in Path(sys.argv[2]).glob("*.jsonl") for _ in open(f))
+        if _n != int(o["rows"]):
+            sys.exit(f"{sys.argv[2]} holds {_n} rows, the job expects {o['rows']}: not run")
     if sys.argv[1] == "bench":
         bench()
         bench_osc()
@@ -861,3 +872,5 @@ if __name__ == "__main__":
         run_many(sys.argv[2], [int(v) for v in o.get("seeds", "1,2,3,4").split(",")], int(o.get("evals", 240)), int(o.get("batch", 8)), int(o.get("init", 96)))
     elif sys.argv[1] == "run":
         run(sys.argv[2], o.get("arm", "kg"), int(o.get("seed", 1)), int(o.get("evals", 240)), int(o.get("batch", 8)))
+    else:                                                       # an older file took "hold" for nothing to do and left with status 0
+        sys.exit(f"unknown command {sys.argv[1]}")
