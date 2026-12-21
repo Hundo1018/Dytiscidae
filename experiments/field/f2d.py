@@ -40,6 +40,7 @@ CUT = -0.5                                                     # the material fi
 NZ = NM + NA + 1 + NP
 EPS, K, KD, CD, RHO_S, SUB = 0.15, 2.0, 2.0, 1.0, 3.0, 4
 NU, CS2, T0, H0, NX0, NY0, X00 = 0.01, 0.02, 1800, 3, 512, 480, 150
+THREADS = int(__import__("os").environ.get("F2D_THREADS", "1"))   # Kriging proposals side by side
 PERIODS, LAST, BLOCK = 20, 12, 2                               # run, scored window, and the block its spread is read over (periods)
 U_SWIM = (0.0, 0.15, 0.4, 0.8, 1.2)                            # the streams a design is held in, body lengths per period
 STAGES = ((0,), (1, 2), (3, 4))                                # run in turn; a design goes on only while it still pushes forward
@@ -691,8 +692,11 @@ def run_many(outdir, seeds, evals, batch, n_init=96):
         if not todo:
             break
         t1 = time.time()
-        with ThreadPoolExecutor(len(todo)) as ex:
-            Zs = list(ex.map(prop, todo))
+        if THREADS > 1:
+            with ThreadPoolExecutor(THREADS) as ex:
+                Zs = list(ex.map(prop, todo))
+        else:                                                   # 2026-12-21: on Modal the threaded round failed twice in ways not reproduced on the laptop
+            Zs = [prop(k) for k in todo]
         t2 = time.time()
         new = evaluate(np.concatenate(Zs), batch=len(todo) * batch)
         sims += sum(r["sims"] for r in new)
