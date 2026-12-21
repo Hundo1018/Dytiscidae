@@ -38,10 +38,19 @@ def load(path):
     return [json.loads(l) for l in open(path)] if Path(path).exists() else []
 
 
+def at_level(rows, ladder):
+    """Rows as a search at the time resolutions ``ladder`` has them: with one resolution, a design computed only at another
+    is a design not computed (PREREG_CROSS2D.md 修訂二: scores of two resolutions did not pass the bar for being mixed)."""
+    if not ladder or len(ladder) != 1:
+        return rows
+    L = float(ladder[0])
+    return [r if r["failed"] or float(r.get("slow", L)) == L else dict(r, failed=True, not_at_level=True) for r in rows]
+
+
 def norms(pilot, still, out=None, ladder=None):
     """Scales, thresholds and the cells' edges from a pilot's rows and its still-body rows."""
-    P = [r for r in load(pilot) if not r["failed"]]
-    S = [r for r in load(still) if not r["failed"]]
+    P = [r for r in at_level(load(pilot), ladder) if not r["failed"]]
+    S = [r for r in at_level(load(still), ladder) if not r["failed"]]
     n = dict(pilot=len(P), still=len(S), stages={}, dropped=[], code=code_sha())
     for st, q in STAGES.items():
         v = np.array([r[q] for r in P if r.get(q) is not None], float)
@@ -122,7 +131,7 @@ class Search:
             from f2d import propose
         self.evaluate, self.propose, self.nz = evaluate, propose, nz
         self.path = {a: self.out / f"{a}_{self.seed}.jsonl" for a in self.arms}
-        self.base = load(pilot)                                 # both arms begin from the pilot's random designs
+        self.base = at_level(load(pilot), self.n.get("ladder"))  # both arms begin from the pilot's random designs
         self.reload()
 
     def reload(self):
@@ -187,7 +196,7 @@ def run(outdir, norms_file, pilot, seed, evals, batch, minutes=None):
 def show(outdir, norms_file, pilot=None, seed=0):
     n = json.loads(Path(norms_file).read_text())
     for a in ("qd", "rand"):
-        rows = (load(pilot) if pilot else []) + load(Path(outdir) / f"{a}_{seed}.jsonl")
+        rows = (at_level(load(pilot), n.get("ladder")) if pilot else []) + load(Path(outdir) / f"{a}_{seed}.jsonl")
         print(a, summary(rows, n))
         for k, v in sorted(archive(rows, n).items()):
             print("  cell", k, "row", v["row"], "combined", round(v["combined"], 3), "reached", v["reached"], {q: (None if v.get(q) is None else round(v[q], 4)) for q in STAGES.values()},
@@ -203,7 +212,7 @@ def check(outdir, norms_file, pilot, seed=0, arm="qd", out=None):
     (``slower``: at least 0.7 of the score) and from four design vectors a little off (``near``: their median at least half)."""
     import cross2d
     n = json.loads(Path(norms_file).read_text())
-    a = sorted(archive(load(pilot) + load(Path(outdir) / f"{arm}_{seed}.jsonl"), n).items())
+    a = sorted(archive(at_level(load(pilot), n.get("ladder")) + load(Path(outdir) / f"{arm}_{seed}.jsonl"), n).items())
     Z = np.array([v["z"] for _, v in a])
     lv = [float(v.get("slow", 1.0)) for _, v in a]
     by = lambda rows: [combined(r, n) for r in rows]
@@ -243,7 +252,7 @@ def film(outdir, norms_file, pilot, dest, seed=0, arm="qd", rows_at=None):
     import cross2d
     import imageio
     n = json.loads(Path(norms_file).read_text())
-    rows = load(pilot) + load(Path(outdir) / f"{arm}_{seed}.jsonl")
+    rows = at_level(load(pilot), n.get("ladder")) + load(Path(outdir) / f"{arm}_{seed}.jsonl")
     pick = [(k, v) for k, v in sorted(archive(rows, n).items()) if rows_at is None or v["row"] in rows_at]
     Path(dest).mkdir(parents=True, exist_ok=True)
     for k, v in pick:

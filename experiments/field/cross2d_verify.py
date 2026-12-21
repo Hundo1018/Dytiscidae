@@ -72,7 +72,7 @@ def mechanics(outdir, norms_file, pilot, result=None, seed=0, rows_at=None, arm=
     import cross2d
     import cross2d_search as cs
     n = json.loads(Path(norms_file).read_text())
-    rows = cs.load(pilot) + cs.load(Path(outdir) / f"{arm}_{seed}.jsonl")
+    rows = cs.at_level(cs.load(pilot), n.get("ladder")) + cs.load(Path(outdir) / f"{arm}_{seed}.jsonl")
     pick = [(k, v) for k, v in sorted(cs.archive(rows, n).items()) if rows_at is None or v["row"] in rows_at]
     out = []
     for k, v in pick:
