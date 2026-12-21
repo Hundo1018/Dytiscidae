@@ -1,0 +1,30 @@
+4
+bash: line 1: free: command not found
+3ca28de5b32d
+code 3ca28de5b32d device cuda
+Warp 1.20.1 initialized:
+   CUDA Toolkit 13.4, Driver 13.5
+   Devices:
+     "cpu"      : "CPU"
+     "cuda:0"   : "NVIDIA RTX PRO 6000 Blackwell Server Edition" (95 GiB, sm_120, mempool enabled)
+   Kernel cache:
+     /root/.cache/warp/1.20.1
+Module __main__ c7ac83c load on device 'cuda:0' took 2650.27 ms  (compiled)
+round 112 propose 2.6 s, fluid 82.3 s, 112 sims so far, 85 s in all | best {'kg1': 0.218, 'rand1': 0.252, 'kg2': 0.265, 'rand2': 0.167, 'kg3': 0.172, 'rand3': 0.163, 'kg4': 0.2, 'rand4': 0.305}
+round 120 propose 1.9 s, fluid 79.7 s, 224 sims so far, 167 s in all | best {'kg1': 0.261, 'rand1': 0.252, 'kg2': 0.265, 'rand2': 0.167, 'kg3': 0.172, 'rand3': 0.163, 'kg4': 0.231, 'rand4': 0.305}
+round 128 propose 2.1 s, fluid 75.2 s, 330 sims so far, 244 s in all | best {'kg1': 0.261, 'rand1': 0.252, 'kg2': 0.265, 'rand2': 0.167, 'kg3': 0.176, 'rand3': 0.163, 'kg4': 0.241, 'rand4': 0.305}
+round 136 propose 2.3 s, fluid 79.2 s, 442 sims so far, 325 s in all | best {'kg1': 0.261, 'rand1': 0.252, 'kg2': 0.265, 'rand2': 0.167, 'kg3': 0.203, 'rand3': 0.163, 'kg4': 0.265, 'rand4': 0.305}
+round 144 propose 2.5 s, fluid 76.3 s, 550 sims so far, 404 s in all | best {'kg1': 0.261, 'rand1': 0.252, 'kg2': 0.265, 'rand2': 0.167, 'kg3': 0.204, 'rand3': 0.163, 'kg4': 0.29, 'rand4': 0.305}
+round 152 propose 2.7 s, fluid 83.1 s, 668 sims so far, 490 s in all | best {'kg1': 0.261, 'rand1': 0.252, 'kg2': 0.265, 'rand2': 0.167, 'kg3': 0.204, 'rand3': 0.163, 'kg4': 0.296, 'rand4': 0.305}
+round 160 propose 2.9 s, fluid 87.2 s, 792 sims so far, 580 s in all | best {'kg1': 0.261, 'rand1': 0.252, 'kg2': 0.265, 'rand2': 0.167, 'kg3': 0.209, 'rand3': 0.163, 'kg4': 0.37, 'rand4': 0.305}
+round 168 propose 3.1 s, fluid 88.3 s, 914 sims so far, 672 s in all | best {'kg1': 0.261, 'rand1': 0.252, 'kg2': 0.265, 'rand2': 0.167, 'kg3': 0.215, 'rand3': 0.163, 'kg4': 0.438, 'rand4': 0.305}
+round 176 propose 3.2 s, fluid 77.8 s, 1024 sims so far, 753 s in all | best {'kg1': 0.261, 'rand1': 0.252, 'kg2': 0.265, 'rand2': 0.167, 'kg3': 0.221, 'rand3': 0.163, 'kg4': 0.438, 'rand4': 0.305}
+round 184 propose 3.2 s, fluid 79.4 s, 1136 sims so far, 835 s in all | best {'kg1': 0.261, 'rand1': 0.252, 'kg2': 0.265, 'rand2': 0.167, 'kg3': 0.224, 'rand3': 0.163, 'kg4': 0.438, 'rand4': 0.305}
+round 192 propose 3.4 s, fluid 88.1 s, 1258 sims so far, 927 s in all | best {'kg1': 0.431, 'rand1': 0.252, 'kg2': 0.294, 'rand2': 0.167, 'kg3': 0.224, 'rand3': 0.272, 'kg4': 0.438, 'rand4': 0.305}
+round 200 propose 3.6 s, fluid 107.0 s, 1410 sims so far, 1037 s in all | best {'kg1': 0.431, 'rand1': 0.252, 'kg2': 0.294, 'rand2': 0.167, 'kg3': 0.224, 'rand3': 0.272, 'kg4': 0.47, 'rand4': 0.305}
+round 208 propose 3.8 s, fluid 109.9 s, 1566 sims so far, 1151 s in all | best {'kg1': 0.431, 'rand1': 0.252, 'kg2': 0.298, 'rand2': 0.167, 'kg3': 0.23, 'rand3': 0.272, 'kg4': 0.47, 'rand4': 0.305}
+round 216 propose 3.8 s, fluid 116.2 s, 1732 sims so far, 1271 s in all | best {'kg1': 0.431, 'rand1': 0.252, 'kg2': 0.298, 'rand2': 0.167, 'kg3': 0.23, 'rand3': 0.272, 'kg4': 0.474, 'rand4': 0.305}
+round 224 propose 4.1 s, fluid 105.9 s, 1882 sims so far, 1381 s in all | best {'kg1': 0.431, 'rand1': 0.252, 'kg2': 0.307, 'rand2': 0.167, 'kg3': 0.23, 'rand3': 0.272, 'kg4': 0.474, 'rand4': 0.305}
+round 232 propose 4.3 s, fluid 115.7 s, 2046 sims so far, 1501 s in all | best {'kg1': 0.46, 'rand1': 0.252, 'kg2': 0.307, 'rand2': 0.167, 'kg3': 0.244, 'rand3': 0.272, 'kg4': 0.474, 'rand4': 0.305}
+round 240 propose 4.5 s, fluid 109.7 s, 2202 sims so far, 1615 s in all | best {'kg1': 0.46, 'rand1': 0.252, 'kg2': 0.307, 'rand2': 0.167, 'kg3': 0.244, 'rand3': 0.272, 'kg4': 0.474, 'rand4': 0.305}
+python exit 0
