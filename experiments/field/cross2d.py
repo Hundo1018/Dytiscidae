@@ -393,10 +393,11 @@ def film(out, steps=18000, every=45, density=0.5):
 
 
 # ------------------------------------------------------------------ PREREG_CROSS2D.md: design vector, episodes, scores
-BX, BY, EPS = 28, 14, 0.15
+BX, BY, EPS = 28, 14, 0.10
 NM, NS, NA = 12, 6, 5
 NZ = NM + NS + MODES * (NA + 2) + 1
-NX, NY, DEPTH, DROP, PERIOD = 322, 202, 80, 50, 1500
+NX, NY, DEPTH, DROP, PERIOD = 322, 202, 80, 50, 3000
+FROUDE = 0.025                                                  # sqrt(g x 40 cells): half of the benchmarks' 0.05, with the period doubled
 SCORES = ("swim", "rise", "air", "dive")
 
 
@@ -450,7 +451,7 @@ def _run(D, start, periods, schedule, book=None, period=PERIOD, record=None):
     else:
         bottom = surface + DROP + 0.0 * D["density"]
     origin = np.stack([np.full(n, NX / 2 - BX * H0 / 2), bottom - D["low"] * H0], 1)
-    tank = still_tank(NX, NY, DEPTH)
+    tank = still_tank(NX, NY, DEPTH, froude_speed=FROUDE)
     w = World([tank] * n, D["solid"], D["stiff"], D["amp"], D["ph"], origin, density=D["density"], period=period)
     m = w.node_mass
     M = np.maximum(m.sum((1, 2)), 1e-9)
