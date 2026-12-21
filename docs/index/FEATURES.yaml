@@ -841,6 +841,13 @@ SearchTrainer:
     - tests.test_search_adapter
     - tests.test_search_adapter::test_the_plan_translates_into_a_search_config
 
+FieldSearchTrainer:
+  implementation:
+    - adapters.trainers.field.FieldSearchTrainer
+  tests:
+    - tests.test_field
+    - tests.test_field::test_the_trainer_checkpoints_every_round_and_its_checkpoint_carries_the_search
+
 Storage:
   implementation:
     - adapters.filesystem.job_store.FileJobStore
