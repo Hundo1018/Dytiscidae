@@ -641,8 +641,9 @@ def propose(rng, X, y, batch):
     top = X[np.argsort(-y)[:5]]
     for _ in range(batch):
         g = gp_fit(X, y)
-        cand = np.concatenate([rng.uniform(-1, 1, (3000, NZ)),
-                               np.clip(top[rng.integers(len(top), size=3000)] + rng.normal(0, 0.15, (3000, NZ)) * (rng.random((3000, NZ)) < 0.3), -1, 1)])
+        nz = X.shape[1]                                         # the design's own length: f3d_search.py proposes with this too
+        cand = np.concatenate([rng.uniform(-1, 1, (3000, nz)),
+                               np.clip(top[rng.integers(len(top), size=3000)] + rng.normal(0, 0.15, (3000, nz)) * (rng.random((3000, nz)) < 0.3), -1, 1)])
         m, s = gp_predict(g, cand)
         u = (m - y.max()) / s
         i = int(np.argmax(s * (u * norm.cdf(u) + norm.pdf(u))))

@@ -405,6 +405,7 @@ NZ = NM + NS + MODES * (NA + 2) + 1
 NX, NY, DEPTH, DROP, PERIOD = 322, 202, 80, 50, 3000
 FROUDE = 0.025                                                  # sqrt(g x 40 cells): half of the benchmarks' 0.05, with the period doubled
 SCORES = ("swim", "rise", "air", "dive")
+STAGES = dict(water="swim", exit="exit", air="hold", entry="dive")     # PREREG_CROSS2D.md 修訂三: one continuous score a stage
 
 
 def _basis(lc, m):
@@ -524,13 +525,26 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD, slow=
         first = np.where(wet.any(0), wet.argmax(0), len(R["t"]) - 1)
         air_t = R["t"][first]
         depth = np.array([max(0.0, float((surface - R["y"][first[i]:, i]).max())) for i in range(n)])
-        return air_t, depth, wet.any(0)
-    (ab, db, lb), (ac, dc, lc) = fall(Bq), fall(C)
+        return air_t, depth, wet.any(0), first
+    (ab, db, lb, _), (ac, dc, lc, kc) = fall(Bq), fall(C)
+    # Dense readings (修訂三).  Air: at the moment the still body first touches the water, how much of that fall the moving body
+    # has not fallen (``hold``; below zero when it drove itself down) and how far it has gone sideways (``glide``), both over the
+    # still body's drop.  Exit: how much less wet the floating body gets than it floats (``exit``, 0..1), and for how long it is
+    # out of the water altogether (``out_time``, periods).  With the actuation off every one of them is zero.
+    ar = np.arange(n)
+    drop = np.maximum(C["y"][0] - C["y"][kc, ar], 1e-6)
+    hold = (Bq["y"][kc, ar] - C["y"][kc, ar]) / drop
+    glide = np.abs(Bq["x"][kc, ar] - Bq["x"][0]) / drop
+    w0 = A["wet"][at(1.0):at(2.0) + 1].mean(0)
+    exit_ = np.clip(w0 - A["wet"][at(4.0):].min(0), 0.0, None)
+    out_time = (A["wet"][at(4.0):] < 0.05).mean(0) * span
     failed = A["failed"] | Bq["failed"] | C["failed"]
     rows = []
     for i in range(n):
         z = failed[i]
         rows.append(dict(swim=None if z else float(swim[i]), rise=None if z else float(rise[i]), air=None if z or not lc[i] else float(ab[i] - ac[i]), dive=None if z or not (lb[i] and lc[i]) else float((db[i] - dc[i]) / BL[i]),
+                         hold=None if z or not lc[i] else float(hold[i]), glide=None if z or not lc[i] else float(glide[i]),
+                         exit=None if z else float(exit_[i]), out_time=None if z or w0[i] < 0.05 else float(out_time[i]), wet_float=float(w0[i]),
                          cot=None if z or not np.isfinite(cot[i]) else float(cot[i]), dx=float(dx[i]), pitch_range=float(np.ptp(A["pitch"][at(4.0):, i])),
                          air_time=float(ab[i]), air_time_still=float(ac[i]), landed=bool(lb[i]), landed_still=bool(lc[i]), depth=float(db[i]), depth_still=float(dc[i]),
                          strain=float(max(A["strain"][i], Bq["strain"][i])), failed=bool(z), failed_in="".join(q for q, R in (("A", A), ("B", Bq), ("C", C)) if R["failed"][i]),
@@ -560,7 +574,7 @@ def evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD, ladder
     return rows
 
 
-def pilot(out, n=48, seed=0, period=PERIOD, ladder=LADDER, only=None):
+def pilot(out, n=48, seed=0, period=PERIOD, ladder=LADDER, only=None, still=False):
     """Random designs through the whole evaluation: does it run, and how are the four scores spread before any search?"""
     import json
     import time
@@ -568,17 +582,24 @@ def pilot(out, n=48, seed=0, period=PERIOD, ladder=LADDER, only=None):
     Z = rng.uniform(-1.0, 1.0, (n, NZ))
     t = time.time()
     idx = np.arange(n) if only is None else np.asarray(only, int)     # ``only``: these of the seed's designs, by their number
-    rows = evaluate(Z[idx], period=period, ladder=ladder)
+    rows = evaluate(Z[idx], period=period, ladder=ladder, still=still)
     with open(out, "w") as fh:
         for i, r in zip(idx, rows):
             fh.write(json.dumps(dict(r, i=int(i), z=[round(float(v), 5) for v in Z[i]])) + "\n")
     ok = [r for r in rows if not r["failed"]]
     print(dict(n=len(idx), wall_s=round(time.time() - t, 1), failed=len(rows) - len(ok), empty=int(sum(r["empty"] for r in rows)),
                computed_at={str(s): int(sum(r["slow"] == s for r in ok)) for s in ladder},
-               **{q: [round(float(v), 4) for v in np.quantile([r[q] for r in ok if r[q] is not None] or [np.nan], [0.0, 0.5, 0.9, 1.0])] for q in SCORES}), flush=True)
+               **{q: [round(float(v), 4) for v in np.quantile([r[q] for r in ok if r[q] is not None] or [np.nan], [0.0, 0.5, 0.9, 1.0])] for q in SCORES + ("exit", "out_time", "hold", "glide")}), flush=True)
 
 
 if __name__ == "__main__":
+    import hashlib
+    print("code", hashlib.sha256(open(__file__, "rb").read()).hexdigest()[:12], flush=True)
+    if "--code" in sys.argv:                                    # a job states the file it means to run; any other file does not run
+        k = sys.argv.index("--code")
+        if hashlib.sha256(open(__file__, "rb").read()).hexdigest()[:12] != sys.argv[k + 1]:
+            sys.exit("cross2d.py is not the file asked for: not run")
+        del sys.argv[k:k + 2]
     if sys.argv[1] == "float":
         for rho in (float(v) for v in (sys.argv[2:] or ["0.5"])):
             print(check_float(rho), flush=True)
@@ -586,7 +607,9 @@ if __name__ == "__main__":
         film(sys.argv[2], *(int(v) for v in sys.argv[3:4]))
     elif sys.argv[1] == "pilot":
         # pilot OUT N SEED [LADDER like 0.5,1,2] [ONLY like 3,7,12]
-        pilot(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]) if len(sys.argv) > 4 else 0,
+        still = "--still" in sys.argv                          # the same designs with the actuation off: what every score reads for a still body
+        sys.argv = [v for v in sys.argv if v != "--still"]
+        pilot(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]) if len(sys.argv) > 4 else 0, still=still,
               ladder=tuple(float(v) for v in sys.argv[5].split(",")) if len(sys.argv) > 5 else LADDER,
               only=[int(v) for v in sys.argv[6].split(",")] if len(sys.argv) > 6 else None)
     else:
