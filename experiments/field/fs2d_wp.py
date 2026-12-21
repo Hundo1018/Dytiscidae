@@ -170,13 +170,18 @@ def k_collide(typ: wp.array3d(dtype=int), f: wp.array4d(dtype=float), g: wp.arra
 def k_stream(typ: wp.array3d(dtype=int), g: wp.array4d(dtype=float), f: wp.array4d(dtype=float), m: wp.array3d(dtype=float), m2: wp.array3d(dtype=float),
              rho_: wp.array3d(dtype=float), ux_: wp.array3d(dtype=float), uy_: wp.array3d(dtype=float), eps_: wp.array3d(dtype=float),
              a: wp.array4d(dtype=float), share: wp.array3d(dtype=float), bvx: wp.array3d(dtype=float), bvy: wp.array3d(dtype=float),
-             Hx: wp.array3d(dtype=float), Hy: wp.array3d(dtype=float),
+             Hx: wp.array3d(dtype=float), Hy: wp.array3d(dtype=float), Kx: wp.array3d(dtype=float), Ky: wp.array3d(dtype=float),
              cx: wp.array(dtype=int), cy: wp.array(dtype=int), w: wp.array(dtype=float), opp: wp.array(dtype=int), grav: float, r: float):
-    """Streaming with the wall, body and air-side rules, the mass an interface cell exchanges, and the force on each body cell."""
+    """Streaming with the wall, body and air-side rules, the mass an interface cell exchanges, and the force on each body cell.
+    ``Kx``, ``Ky``: how much that force falls for each unit the body cell's velocity rises within the step (the moving-wall term)."""
     b, j, i = wp.tid()
     t = typ[b, j, i]
     hx = float(0.0)
     hy = float(0.0)
+    kx = float(0.0)
+    ky = float(0.0)
+    Kx[b, j, i] = 0.0
+    Ky[b, j, i] = 0.0
     sh = share[b, j, i]
     if t == T_BODY:
         ubx = bvx[b, j, i]
@@ -199,6 +204,10 @@ def k_stream(typ: wp.array3d(dtype=int), g: wp.array4d(dtype=float), f: wp.array
                 give = (2.0 * back + push - 2.0 * w[k]) * part
                 hx -= float(cx[k]) * give
                 hy -= float(cy[k]) * give
+                kx += 6.0 * w[k] * rho_[b, jj, ii] * part * float(cx[k] * cx[k])
+                ky += 6.0 * w[k] * rho_[b, jj, ii] * part * float(cy[k] * cy[k])
+        Kx[b, j, i] = kx
+        Ky[b, j, i] = ky
         if n > 0.0:                                             # the sliver its whole cell overstates
             wet_here = wsum / n
             hy += grav * (sh - 1.0) * (wet_here + r * (1.0 - wet_here))
@@ -537,7 +546,7 @@ class TankW:
         self.a, self.ab = A(air), wp.zeros((self.B, 9, self.ny, self.nx), dtype=float, device=dev)
         self.rho, self.ux, self.uy, self.eps, self.ra, self.over, self.give = Z(), Z(), Z(), Z(), Z(), Z(), Z()
         self.flag, self.flag2, self.fresh = Z(int), Z(int), Z(int)
-        self.share, self.bvx, self.bvy, self.wvx, self.wvy, self.Hx, self.Hy = Z(), Z(), Z(), Z(), Z(), Z(), Z()
+        self.share, self.bvx, self.bvy, self.wvx, self.wvy, self.Hx, self.Hy, self.Kx, self.Ky = Z(), Z(), Z(), Z(), Z(), Z(), Z(), Z(), Z()
         self.lost, self.nface, self.pool = (wp.zeros(self.B, dtype=float, device=dev) for _ in range(3))
         self.cx, self.cy = A(fs2d.CX.astype(np.int32), int), A(fs2d.CY.astype(np.int32), int)
         self.w, self.opp = A(fs2d.WQ.astype(np.float32)), A(fs2d.OPP.astype(np.int32), int)
@@ -561,7 +570,7 @@ class TankW:
             wp.launch(k_expose, dim=dim, inputs=[self.typ2, self.typ, self.cx, self.cy], device=d)
         wp.launch(k_collide, dim=dim, inputs=[self.typ, self.f, self.fb, self.m, self.rho, self.ux, self.uy, self.eps, *c, self.g, self.tau, fs2d.CS2], device=d)
         wp.launch(k_stream, dim=dim, inputs=[self.typ, self.fb, self.f, self.m, self.m2, self.rho, self.ux, self.uy, self.eps, self.a, self.share, self.bvx, self.bvy,
-                                             self.Hx, self.Hy, *c, self.opp, self.g, self.r], device=d)
+                                             self.Hx, self.Hy, self.Kx, self.Ky, *c, self.opp, self.g, self.r], device=d)
         wp.launch(k_flag, dim=dim, inputs=[self.typ, self.f, self.m2, self.rho, self.ux, self.uy, self.flag, self.cx, self.cy], device=d)
         wp.launch(k_flag2, dim=dim, inputs=[self.flag, self.flag2, self.cx, self.cy], device=d)
         wp.launch(k_convert, dim=dim, inputs=[self.typ, self.typ2, self.flag2, self.f, self.m2, self.rho, self.ux, self.uy, self.over, *c], device=d)
