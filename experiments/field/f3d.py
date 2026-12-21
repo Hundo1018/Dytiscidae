@@ -339,11 +339,11 @@ def simulate(solid, amp, ph, fib, scale=1, periods=4, last=2, act=1.0, u0=0.0, g
     return out
 
 
-def bench(D=16, U=0.05, re=100.0, grid=(160, 96, 96), steps=6000):
+def bench(D=16, U=0.05, re=100.0, grid=(160, 96, 96), steps=6000, retract=0.0, x_at=0.3):
     """A fixed sphere in a stream at Re 100: Cd 1.09 (Clift, Grace and Weber 1978)."""
     nx, ny, nz = grid
     zz, yy, xx = torch.meshgrid(torch.arange(nz, device=DEV) + 0.5, torch.arange(ny, device=DEV) + 0.5, torch.arange(nx, device=DEV) + 0.5, indexing="ij")
-    Wf = torch.clamp(D / 2 + 0.5 - torch.sqrt((xx - nx * 0.3) ** 2 + (yy - ny / 2 - 0.3) ** 2 + (zz - nz / 2 - 0.2) ** 2), 0, 1).contiguous()
+    Wf = torch.clamp(D / 2 + 0.5 - retract - torch.sqrt((xx - nx * x_at) ** 2 + (yy - ny / 2 - 0.3) ** 2 + (zz - nz / 2 - 0.2) ** 2), 0, 1).contiguous()
     fq = _feq_np([[U, 0, 0]])
     ft = torch.as_tensor(fq, device=DEV).T.reshape(19, 1, 1, 1).expand(19, nz, ny, nx).contiguous()
     gt, M, H = ft.clone(), torch.zeros(nz, ny, nx, 3, device=DEV), torch.zeros(nz, ny, nx, 3, device=DEV)
@@ -359,7 +359,7 @@ def bench(D=16, U=0.05, re=100.0, grid=(160, 96, 96), steps=6000):
     wp.synchronize()
     Fx = np.array(Fx)
     out = dict(case="fixed sphere, Re 100", Cd=float(Fx[-len(Fx) // 4:].mean() / (0.5 * U * U * math.pi * D * D / 4)), Cd_half=float(Fx[len(Fx) // 2:len(Fx) * 3 // 4].mean() / (0.5 * U * U * math.pi * D * D / 4)),
-               blockage=math.pi * D * D / 4 / (ny * nz), D=D, grid=list(grid), steps=steps, mlups=nx * ny * nz * steps / (time.time() - t0) / 1e6, device=DEV)
+               blockage=math.pi * D * D / 4 / (ny * nz), D=D, retract=retract, upstream_D=nx * x_at / D, grid=list(grid), steps=steps, mlups=nx * ny * nz * steps / (time.time() - t0) / 1e6, device=DEV)
     print(json.dumps(out))
     return out
 
