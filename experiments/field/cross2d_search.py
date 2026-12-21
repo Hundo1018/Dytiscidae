@@ -47,7 +47,7 @@ def at_level(rows, ladder):
     return [r if r["failed"] or float(r.get("slow", L)) == L else dict(r, failed=True, not_at_level=True) for r in rows]
 
 
-def norms(pilot, still, out=None, ladder=None):
+def norms(pilot, still, out=None, ladder=None, draws=None):
     """Scales, thresholds and the cells' edges from a pilot's rows and its still-body rows."""
     P = [r for r in at_level(load(pilot), ladder) if not r["failed"]]
     S = [r for r in at_level(load(still), ladder) if not r["failed"]]
@@ -67,6 +67,8 @@ def norms(pilot, still, out=None, ladder=None):
     n["edges"] = dict(slender=[float(x) for x in np.quantile(sl, [1 / 3, 2 / 3])], density=[float(x) for x in np.quantile([r["density"] for r in P], [1 / 3, 2 / 3])])
     if ladder:
         n["ladder"] = [float(v) for v in ladder]             # the time resolutions the search tries, in turn
+    if draws:
+        n["draws"] = [float(v) for v in draws]              # the starts a design is computed from; the search uses the pilot's
     if out:
         Path(out).write_text(json.dumps(n, indent=1))
     return n
@@ -125,8 +127,8 @@ class Search:
         if evaluate is None:
             import cross2d
             assert cross2d.STAGES == STAGES
-            ladder = tuple(self.n.get("ladder", cross2d.LADDER))
-            evaluate, nz = (lambda Z: cross2d.evaluate(Z, ladder=ladder)), cross2d.NZ
+            ladder, draws = tuple(self.n.get("ladder", cross2d.LADDER)), tuple(self.n.get("draws", cross2d.DRAWS))
+            evaluate, nz = (lambda Z: cross2d.evaluate(Z, ladder=ladder, draws=draws)), cross2d.NZ
         if propose is None:
             from f2d import propose
         self.evaluate, self.propose, self.nz = evaluate, propose, nz
@@ -279,7 +281,7 @@ if __name__ == "__main__":
         minutes = float(a[k + 1])
         del a[k:k + 2]
     if a[1] == "norms":
-        print(json.dumps(norms(a[2], a[3], a[4] if len(a) > 4 else None, a[5].split(",") if len(a) > 5 else None), indent=1))
+        print(json.dumps(norms(a[2], a[3], a[4] if len(a) > 4 else None, a[5].split(",") if len(a) > 5 else None, a[6].split(",") if len(a) > 6 else None), indent=1))
     elif a[1] == "run":
         run(a[2], a[3], a[4], int(a[5]), int(a[6]), int(a[7]), minutes)
     elif a[1] == "check":                                        # check OUT NORMS PILOT SEED RESULT.json

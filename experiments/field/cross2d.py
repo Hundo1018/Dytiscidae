@@ -568,7 +568,7 @@ def _draught(solid, density):
     return out
 
 
-def _run(D, start, periods, schedule, book=None, period=PERIOD, record=None, slow=1.0, control=None, decide=15):
+def _run(D, start, periods, schedule, book=None, period=PERIOD, record=None, slow=1.0, control=None, decide=15, shift=0.0):
     """One kind of episode for every design in ``D``; returns the traces read 120 times a period.
 
     ``slow`` is the time resolution: the same motion in ``slow`` times as many steps.  A period has ``slow`` x ``period`` steps,
@@ -586,7 +586,7 @@ def _run(D, start, periods, schedule, book=None, period=PERIOD, record=None, slo
         oy = surface - _draught(D["solid"], D["density"]) * H0
     else:
         oy = surface + DROP - D["low"] * H0
-    origin = np.stack([np.full(n, NX / 2 - BX * H0 / 2), oy], 1)
+    origin = np.stack([np.full(n, NX / 2 - BX * H0 / 2 + shift), oy], 1)    # ``shift``: the start, this many cells to the side
     tank = still_tank(NX, NY, DEPTH, froude_speed=FROUDE / slow, nu=0.01 / slow)
     # The solid's step count is that of the lightest body a design may have, not of the lightest in this batch: with the
     # batch's own, a design's result moved with its batch-mates (0.869 in one batch, 0.439 in another, RESULT_CROSS2D.md).
@@ -648,7 +648,7 @@ def read_afloat(A, T, BL, swim_periods):
     return dx, swim, rise, w0, exit_, out_time
 
 
-def _evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD, slow=1.0):
+def _evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD, slow=1.0, shift=0.0):
     """The three episodes and four scores of PREREG_CROSS2D.md for design vectors ``Z`` at one time resolution; one dict a design.
     A design that could not be computed has ``failed`` set and no score (None): not computed is not a measured zero.
     ``air`` is None when the still body did not reach the water within its episode (there is no still time to compare with),
@@ -656,10 +656,10 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD, slow=
     D = decode(Z)
     n = len(D["density"])
     on = 0.0 if still else 1.0
-    A = _run(D, "afloat", swim_periods, lambda t: on * float(np.clip(t - 2.0, 0.0, 1.0)), book=(4.0, swim_periods), period=period, record=record and record.get("A"), slow=slow)
-    Bq = _run(D, "aloft", 8, lambda t: on * float(np.clip(t / 0.1, 0.0, 1.0)), period=period, record=record and record.get("B"), slow=slow)
-    C = _run(D, "aloft", 3, lambda t: 0.0, period=period, slow=slow)
-    T = _run(D, "afloat", swim_periods, lambda t: 0.0, period=period, slow=slow)       # the afloat episode's still twin
+    A = _run(D, "afloat", swim_periods, lambda t: on * float(np.clip(t - 2.0, 0.0, 1.0)), book=(4.0, swim_periods), period=period, record=record and record.get("A"), slow=slow, shift=shift)
+    Bq = _run(D, "aloft", 8, lambda t: on * float(np.clip(t / 0.1, 0.0, 1.0)), period=period, record=record and record.get("B"), slow=slow, shift=shift)
+    C = _run(D, "aloft", 3, lambda t: 0.0, period=period, slow=slow, shift=shift)
+    T = _run(D, "afloat", swim_periods, lambda t: 0.0, period=period, slow=slow, shift=shift)       # the afloat episode's still twin
     BL = D["long"] * H0
     t = A["t"]
     at = lambda tt: int(np.argmin(np.abs(t - tt)))
@@ -703,9 +703,38 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD, slow=
 
 
 LADDER = (1.0,)
+DRAWS = (0.0,)                                                  # starts a design is computed from, cells to the side of the middle
+MEDIAN_OF = ("swim", "rise", "air", "dive", "hold", "glide", "exit", "out_time", "cot")
 
 
-def evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD, ladder=LADDER):
+def evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD, ladder=LADDER, draws=DRAWS):
+    """``_ladder`` from each start of ``draws``; a design's scores are the medians over the starts it could be computed from.
+
+    One start is not a measurement: with the body a tenth of a cell to the side, a swim of 0.20 read 0.10, 0.34 and 0.17
+    (2026-12-22, RESULT_CROSS2D.md), though the same start now gives the same number every time.  A row keeps each start's
+    scores (``by_draw``) and their spread (``spread``: largest less smallest); a design not computed from half its starts or
+    more has no score."""
+    Z = np.atleast_2d(np.asarray(Z, float))
+    if len(draws) == 1:
+        return _ladder(Z, record, still, swim_periods, period, ladder, float(draws[0]))
+    per = [_ladder(Z, None, still, swim_periods, period, ladder, float(sh)) for sh in draws]
+    rows = []
+    for i in range(len(Z)):
+        got = [p[i] for p in per if not p[i]["failed"]]
+        base = dict(per[0][i])
+        ok = 2 * len(got) > len(draws)
+        base.update(failed=not ok, computed_draws=len(got), draws=[float(v) for v in draws], failed_in="".join(sorted(set("".join(p[i]["failed_in"] for p in per)))),
+                    by_draw={q: [p[i].get(q) for p in per] for q in MEDIAN_OF}, spread={})
+        for q in MEDIAN_OF:
+            v = [g[q] for g in got if g.get(q) is not None]
+            base[q] = float(np.median(v)) if ok and 2 * len(v) > len(draws) else None
+            if len(v) > 1:
+                base["spread"][q] = float(max(v) - min(v))
+        rows.append(base)
+    return rows
+
+
+def _ladder(Z, record=None, still=False, swim_periods=14, period=PERIOD, ladder=LADDER, shift=0.0):
     """``_evaluate`` at the first time resolution of ``ladder``; a design that could not be computed there (a node past 0.2 cells
     a step, or not finite) is run again at the next one, and only that design.  A row says at which resolution it was computed
     (``slow``) and what happened at each one tried (``tried``: resolution, the episodes that failed)."""
@@ -713,7 +742,7 @@ def evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD, ladder
     rows, todo = [None] * len(Z), np.arange(len(Z))
     tried = [[] for _ in Z]
     for s in ladder:
-        got = _evaluate(Z[todo], record if len(ladder) == 1 else None, still, swim_periods, period, slow=float(s))
+        got = _evaluate(Z[todo], record if len(ladder) == 1 else None, still, swim_periods, period, slow=float(s), shift=shift)
         for i, r in zip(todo, got):
             tried[i].append([float(s), r["failed_in"]])
             rows[i] = dict(r, tried=list(tried[i]))
@@ -723,7 +752,7 @@ def evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD, ladder
     return rows
 
 
-def pilot(out, n=48, seed=0, period=PERIOD, ladder=LADDER, only=None, still=False):
+def pilot(out, n=48, seed=0, period=PERIOD, ladder=LADDER, only=None, still=False, draws=DRAWS):
     """Random designs through the whole evaluation: does it run, and how are the four scores spread before any search?"""
     import json
     import time
@@ -731,7 +760,7 @@ def pilot(out, n=48, seed=0, period=PERIOD, ladder=LADDER, only=None, still=Fals
     Z = rng.uniform(-1.0, 1.0, (n, NZ))
     t = time.time()
     idx = np.arange(n) if only is None else np.asarray(only, int)     # ``only``: these of the seed's designs, by their number
-    rows = evaluate(Z[idx], period=period, ladder=ladder, still=still)
+    rows = evaluate(Z[idx], period=period, ladder=ladder, still=still, draws=draws)
     with open(out, "w") as fh:
         for i, r in zip(idx, rows):
             fh.write(json.dumps(dict(r, i=int(i), z=[round(float(v), 5) for v in Z[i]])) + "\n")
@@ -756,9 +785,14 @@ if __name__ == "__main__":
         film(sys.argv[2], *(int(v) for v in sys.argv[3:4]))
     elif sys.argv[1] == "pilot":
         # pilot OUT N SEED [LADDER like 0.5,1,2] [ONLY like 3,7,12]
+        draws = DRAWS
+        if "--draws" in sys.argv:                               # --draws 0,0.1,0.2,0.3: starts, cells to the side
+            k = sys.argv.index("--draws")
+            draws = tuple(float(v) for v in sys.argv[k + 1].split(","))
+            del sys.argv[k:k + 2]
         still = "--still" in sys.argv                          # the same designs with the actuation off: what every score reads for a still body
         sys.argv = [v for v in sys.argv if v != "--still"]
-        pilot(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]) if len(sys.argv) > 4 else 0, still=still,
+        pilot(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]) if len(sys.argv) > 4 else 0, still=still, draws=draws,
               ladder=tuple(float(v) for v in sys.argv[5].split(",")) if len(sys.argv) > 5 else LADDER,
               only=[int(v) for v in sys.argv[6].split(",")] if len(sys.argv) > 6 else None)
     else:
