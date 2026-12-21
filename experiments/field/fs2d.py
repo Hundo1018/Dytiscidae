@@ -5,6 +5,7 @@
     python experiments/field/fs2d.py wave         # benchmark 2: a standing wave against the dispersion relation
     python experiments/field/fs2d.py dam          # benchmark 3: a collapsing column, two resolutions
     python experiments/field/fs2d.py all OUTDIR   # all four, one json each
+    python experiments/field/fs2d.py air OUTDIR   # the amendment's 6, 7, 8: the air as a second fluid (about 15 minutes)
     python experiments/field/fs2d.py film dam|wave|wave_big OUT.mp4
 
 The numpy reference of PREREG_FS2D.md, double precision, CPU.  Every cell is GAS, FLUID, IFACE or WALL.  An interface
@@ -54,7 +55,7 @@ def macros(f, wet):
 class Tank:
     """A box of ny x nx cells with a wall all round; ``fill`` is the share of each cell that starts as water."""
 
-    def __init__(self, fill, g, nu, depth=None):
+    def __init__(self, fill, g, nu, depth=None, air=None, air_nu=15.0):
         fill = np.clip(np.asarray(fill, float), 0.0, 1.0)
         ny, nx = fill.shape
         fill[0], fill[-1], fill[:, 0], fill[:, -1] = 0.0, 0.0, 0.0, 0.0
@@ -68,8 +69,41 @@ class Tank:
         if depth is not None:                                   # start at the isothermal hydrostatic density under ``depth`` [ny, nx]
             rho = np.exp(3.0 * g * np.maximum(depth, 0.0))
         self.f = feq(rho, np.zeros((ny, nx)), np.zeros((ny, nx)))
-        self.typ, self.g, self.tau, self.lost, self.moved, self.t = typ, g, 3.0 * nu + 0.5, 0.0, 0.0, 0
+        self.typ, self.g, self.tau, self.lost, self.moved, self.t, self.air_lost = typ, g, 3.0 * nu + 0.5, 0.0, 0.0, 0, 0.0
         self.m = np.where(typ == FLUID, rho, np.where(typ == IFACE, fill * rho, 0.0))
+        self.r = air                                            # air over water, by density; None: the air is a space at constant pressure
+        if air is not None:                                     # the air's own lattice, in its own density units, on gas and interface cells
+            self.a = feq(np.ones((ny, nx)), np.zeros((ny, nx)), np.zeros((ny, nx)))
+            self.tau_a = 3.0 * air_nu * nu + 0.5                    # the air's kinematic viscosity, in units of the water's
+
+    def air_mass(self):
+        return float(self.a.sum(0)[(self.typ == GAS) | (self.typ == IFACE)].sum())
+
+    def _air(self, was, ux, uy):
+        """One step of the air: cells come and go with the water, then collide and stream against walls and moving water."""
+        a, typ, g = self.a, self.typ, self.g
+        had, has = (was == GAS) | (was == IFACE), (typ == GAS) | (typ == IFACE)
+        gone, new = had & ~has, has & ~had
+        if new.any():                                           # a cell the water left starts at its air neighbours' mean density, at the
+            ra = a.sum(0)                                       # water's velocity.  A cell the water took is dropped: the moving-wall term
+            mean, cnt = np.zeros(typ.shape), np.zeros(typ.shape)   # below has already pushed out what the water displaced (2026-12-21: handing
+            for i in range(1, 9):                               # the dropped air to the neighbours as well counted it twice and blew up)
+                w = at((has & ~new).astype(float), i)
+                mean, cnt = mean + w * at(ra, i), cnt + w
+            mean = np.where(cnt > 0, mean / np.maximum(cnt, 1.0), 1.0)
+            a = np.where(new[None], feq(mean, ux, uy), a)
+        rho = np.where(has, a.sum(0), 1.0)
+        vx = np.where(has, (a * CX[:, None, None]).sum(0) / rho, 0.0)
+        vy = np.where(has, (a * CY[:, None, None]).sum(0) / rho, 0.0)
+        fe = feq(rho, vx, vy)
+        s = a - (a - fe) / self.tau_a + feq(rho, vx, vy - g) - fe
+        new_a = np.empty_like(a)
+        new_a[0] = s[0]
+        for i in range(1, 9):
+            src = at(typ, OPP[i])
+            push = 6.0 * WQ[i] * rho * (CX[i] * at(ux, OPP[i]) + CY[i] * at(uy, OPP[i]))   # the water cell behind the link moves
+            new_a[i] = np.where(src == WALL, s[OPP[i]], np.where(src == FLUID, s[OPP[i]] + push, at(s[i], OPP[i])))
+        self.a = np.where(has[None], new_a, feq(np.ones_like(rho), np.zeros_like(rho), np.zeros_like(rho)))
 
     def fill(self):
         """The share of each cell that is water."""
@@ -105,7 +139,8 @@ class Tank:
             dm += share * (at(fs[OPP[i]], i) - fs[i])
         m = np.where(typ == IFACE, m + dm, m)
 
-        fa = feq(np.ones_like(rho), ux, uy - 0.5 * gy)          # the air side: atmospheric density at the cell's own velocity
+        over_it = np.ones_like(rho) if self.r is None else 1.0 + self.r * (np.where(typ == IFACE, self.a.sum(0), 1.0) - 1.0)
+        fa = feq(over_it, ux, uy - 0.5 * gy)                    # the air side: the air's pressure at the cell's own velocity
         fnew = np.empty_like(f)
         fnew[0] = fs[0]
         for i in range(1, 9):
@@ -155,7 +190,10 @@ class Tank:
             m = m + np.where(face, self.lost / face.sum(), 0.0)  # 3.6e-4 of the water by the end of the finer dam break)
             self.moved += abs(self.lost)
             self.lost = 0.0
+        was = self.typ
         self.f, self.m, self.typ = f, m, typ
+        if self.r is not None:
+            self._air(was, ux, uy)
         self.t += 1
 
 
@@ -198,7 +236,7 @@ def bench_rest(depth=48, nx=64, steps=20000):
     return out
 
 
-def wave_tank(L, swing=0.04):
+def wave_tank(L, swing=0.04, air=None, air_nu=15.0):
     """A tank L long and L/2 deep whose surface starts as the first standing wave; returns it with x, k and the period of theory."""
     h = L // 2
     g = 0.05 ** 2 / h
@@ -208,17 +246,17 @@ def wave_tank(L, swing=0.04):
     y = np.arange(ny)[:, None] + np.zeros((1, nx))
     x = np.arange(nx)[None] - 0.5                               # distance from the left wall's face, in cells
     eta = h + swing * h * np.cos(k * x)
-    return Tank(eta + 1.0 - y, g, 0.005, depth=eta + 0.5 - y), x, k, period
+    return Tank(eta + 1.0 - y, g, 0.005, depth=eta + 0.5 - y, air=air, air_nu=air_nu), x, k, period
 
 
-def dam_tank(a):
+def dam_tank(a, air=None):
     """A column a wide and 2a tall against the left wall of a dry tank; sqrt(g h0) = 0.075."""
     g = 0.075 ** 2 / (2 * a)
     ny, nx = int(2.6 * a) + 2, int(5.4 * a) + 2
     y = np.arange(ny)[:, None] + np.zeros((1, nx))
     x = np.arange(nx)[None] + np.zeros((ny, 1))
     water = ((x >= 1) & (x <= a) & (y >= 1) & (y <= 2 * a)).astype(float)
-    return Tank(water, g, 0.005, depth=2 * a + 0.5 - y)
+    return Tank(water, g, 0.005, depth=2 * a + 0.5 - y, air=air)
 
 
 def _wave(L, periods=4.0):
@@ -319,13 +357,57 @@ def film(what, out, zoom=None):
     wr.close()
 
 
-BENCH = dict(block=bench_block, rest=bench_rest, wave=bench_wave, dam=bench_dam)
+def _mode_period(L, air, air_nu, periods=3.0):
+    s, x, k, period = wave_tank(L, air=air, air_nu=air_nu)
+    c, q, a0, dens = np.cos(k * x[0, 1:-1]), [], s.air_mass() if air is not None else 0.0, []
+    for _ in range(int(periods * period)):
+        s.step()
+        q.append(2.0 / L * float((s.fill()[1:-1, 1:-1].sum(0) * c).sum()))
+    q = np.array(q)
+    z = [i + q[i] / (q[i] - q[i + 1]) for i in range(len(q) - 1) if (q[i] < 0) != (q[i + 1] < 0)]
+    out = dict(L=L, air=air, air_nu=air_nu, ratio=float(2.0 * np.mean(np.diff(z)) / period), crossings=len(z), last_peak=float(np.abs(q[-int(period / 2):]).max()))
+    if air is not None:
+        has = (s.typ == GAS) | (s.typ == IFACE)
+        out |= dict(air_mass_change=s.air_mass() / a0 - 1.0, air_mean_density=float(s.a.sum(0)[has].mean()))
+    return out
+
+
+def bench_air():
+    """6, 7, 8 of the amendment: the air as a second fluid.  6 is run with the air as thin as the water (see RESULT_FS2D.md)."""
+    kh1, kh2 = math.pi / 2.0, math.pi / 4.0
+    two = lambda r: math.sqrt((1.0 / math.tanh(kh1) + r / math.tanh(kh2)) / ((1.0 - r) / math.tanh(kh1)))   # period over the water-only period
+    none = {L: _mode_period(L, None, 1.0) for L in (64, 128)}
+    heavy = {L: _mode_period(L, 0.1, 1.0) for L in (64, 128)}
+    thick = _mode_period(64, 0.1, 15.0)
+    real = _mode_period(64, 1.0 / 800.0, 15.0)
+    grow = {L: heavy[L]["ratio"] / none[L]["ratio"] - 1.0 for L in (64, 128)}
+    six = dict(theory_ratio=two(0.1), none=none, heavy=heavy, heavy_with_air_15_times_as_viscous=thick, growth=grow,
+               passed=bool(all(abs(heavy[L]["ratio"] / two(0.1) - 1.0) <= 0.03 and abs(grow[L] / (two(0.1) - 1.0) - 1.0) <= 0.30 for L in (64, 128))))
+    seven = dict(real=real, period_gap=abs(real["ratio"] / none[64]["ratio"] - 1.0))
+    seven["passed"] = bool(seven["period_gap"] <= 0.005 and abs(real["air_mass_change"]) <= 1e-9 and abs(real["air_mean_density"] - 1.0) <= 1e-3)
+    fronts = []
+    for air in (None, 1.0 / 800.0):
+        s, T, Z = dam_tank(40, air=air), [], []
+        unit = math.sqrt(2.0 * s.g / 40)
+        while s.t * unit < 3.2:
+            s.step()
+            if s.t % 10 == 0:
+                cols = np.where(s.fill()[1:4].max(0) > 0.5)[0]
+                T.append(s.t * unit)
+                Z.append(cols.max() / 40)
+        fronts.append(np.interp(np.linspace(1.0, 3.0, 21), T, Z))
+    eight = dict(Z_no_air=[round(float(v), 3) for v in fronts[0][::5]], Z_air=[round(float(v), 3) for v in fronts[1][::5]], gap=float(np.max(np.abs(fronts[1] / fronts[0] - 1.0))))
+    eight["passed"] = bool(eight["gap"] <= 0.02)
+    return dict(six=six, seven=seven, eight=eight, passed=bool(six["passed"] and seven["passed"] and eight["passed"]))
+
+
+BENCH = dict(block=bench_block, rest=bench_rest, wave=bench_wave, dam=bench_dam, air=bench_air)
 
 if __name__ == "__main__":
     if sys.argv[1] == "film":
         film(sys.argv[2], sys.argv[3])
         sys.exit(0)
-    which = list(BENCH) if sys.argv[1] == "all" else [sys.argv[1]]
+    which = [w for w in BENCH if w != "air"] if sys.argv[1] == "all" else [sys.argv[1]]
     if any(w not in BENCH for w in which):
         sys.exit(f"unknown command {sys.argv[1]}")
     for w in which:
