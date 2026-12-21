@@ -113,7 +113,7 @@ def k_wet(X: wp.array3d(dtype=wp.vec2), d: wp.array3d(dtype=float), wetg: wp.arr
 
 @wp.kernel
 def k_strain(d: wp.array3d(dtype=float), wetc: wp.array3d(dtype=float), tot: wp.array2d(dtype=float), amp: wp.array4d(dtype=float), ph: wp.array4d(dtype=float),
-             wt: float, gain: wp.array(dtype=float), strain: wp.array3d(dtype=float)):
+             wt: float, gain: wp.array(dtype=float), gm: wp.array2d(dtype=float), strain: wp.array3d(dtype=float)):
     """A cell's active strain now: its air, crossing and water fields, weighed (1-w)^2, 2w(1-w), w^2 by its wetness w."""
     b, j, i = wp.tid()
     strain[b, j, i] = 0.0
@@ -122,9 +122,9 @@ def k_strain(d: wp.array3d(dtype=float), wetc: wp.array3d(dtype=float), tot: wp.
     w = wetc[b, j, i]
     if w < 0.0:                                                 # a cell deep inside: the body's own mean
         w = tot[b, 0] / wp.max(tot[b, 1], 1.0)
-    e = (1.0 - w) * (1.0 - w) * amp[b, 0, j, i] * wp.sin(wt - ph[b, 0, j, i])
-    e += 2.0 * w * (1.0 - w) * amp[b, 1, j, i] * wp.sin(wt - ph[b, 1, j, i])
-    e += w * w * amp[b, 2, j, i] * wp.sin(wt - ph[b, 2, j, i])
+    e = (1.0 - w) * (1.0 - w) * gm[b, 0] * amp[b, 0, j, i] * wp.sin(wt - ph[b, 0, j, i])
+    e += 2.0 * w * (1.0 - w) * gm[b, 1] * amp[b, 1, j, i] * wp.sin(wt - ph[b, 1, j, i])
+    e += w * w * gm[b, 2] * amp[b, 2, j, i] * wp.sin(wt - ph[b, 2, j, i])
     strain[b, j, i] = gain[b] * e
 
 
@@ -270,6 +270,7 @@ class World:
         self.Facc, self.acc = wp.zeros((B, 1, 2), dtype=float, device=dev), wp.zeros((B, 3), dtype=float, device=dev)
         self.cdamp, self.kdiag, self.n, self.book = A(cdamp), kdiag, 0, 0
         self.gainw = wp.array(np.ones(B, np.float32), dtype=float, device=dev)
+        self.gm = wp.array(np.ones((B, MODES), np.float32), dtype=float, device=dev)   # a gain a field: 1 is the design's own pattern
         self.ns, self.area = int(h), 1.0
 
     @property
@@ -295,7 +296,7 @@ class World:
         wp.launch(k_gather, dim=(B, self.by * self.bx, self.ns * self.ns), inputs=[self.X, self.d, self.ns, self.area, t.Kx, t.Ky, self.Kn, self.Kacc, 0], device=d)
         wp.launch(k_filter, dim=nodes, inputs=[self.Ff, self.F1, self.F2, self.Fs], device=d)
         wp.launch(k_wet, dim=cells, inputs=[self.X, self.d, self.wetg, self.h, self.wetc, self.tot], device=d)
-        wp.launch(k_strain, dim=cells, inputs=[self.d, self.wetc, self.tot, self.amp, self.ph, self.om * self.n, self.gainw, self.strain], device=d)
+        wp.launch(k_strain, dim=cells, inputs=[self.d, self.wetc, self.tot, self.amp, self.ph, self.om * self.n, self.gainw, self.gm, self.strain], device=d)
         for k in range(self.sub):
             a, b = ((self.X, self.V), (self.Xb, self.Vb)) if k % 2 == 0 else ((self.Xb, self.Vb), (self.X, self.V))
             wp.launch(k_solid_free, dim=nodes, inputs=[a[0], a[1], b[0], b[1], self.Fs, self.Kn, self.V0, self.inv_m, self.kc, self.strain, self.h, 1.0 / self.sub,
@@ -403,8 +404,10 @@ BX, BY, EPS = 28, 14, 0.10
 NM, NS, NA = 12, 6, 5
 NZ = NM + NS + MODES * (NA + 2) + 1
 NX, NY, DEPTH, DROP, PERIOD = 322, 202, 80, 50, 3000
+RHO_MIN = 0.1                                                   # the lightest body, in the water's density (修訂四; 0.03 until then)
 FROUDE = 0.025                                                  # sqrt(g x 40 cells): half of the benchmarks' 0.05, with the period doubled
 SCORES = ("swim", "rise", "air", "dive")
+N_OBS = 7                                                       # what a controller is shown: see _run
 STAGES = dict(water="swim", exit="exit", air="hold", entry="dive")     # PREREG_CROSS2D.md 修訂三: one continuous score a stage
 
 
@@ -445,26 +448,42 @@ def decode(Z):
         z = Z[:, NM + NS + m * (NA + 2): NM + NS + (m + 1) * (NA + 2)]
         amp[:, m] = EPS * np.tanh(1.5 * (z[:, :NA] @ B_A.T)).reshape(n, BY, BX)
         ph[:, m] = 2.0 * math.pi * 1.5 * z[:, NA, None, None] * x[None, None] + math.pi * z[:, NA + 1, None, None]
-    density = 0.03 * (1.0 / 0.03) ** ((Z[:, -1] + 1.0) / 2.0)
+    density = RHO_MIN * (1.0 / RHO_MIN) ** ((Z[:, -1] + 1.0) / 2.0)
     return dict(solid=solid.astype(np.float32), stiff=stiff.astype(np.float32), amp=amp, ph=ph, density=density, ok=ok, long=long_, tall=tall, low=low)
 
 
-def _run(D, start, periods, schedule, book=None, period=PERIOD, record=None, slow=1.0):
+def _draught(solid, density):
+    """Rows of the design domain, counted from its lowest, that are under water when the body floats level: where the solid
+    cells below the waterline are ``density`` of all of them (a block's density x height, and the same rule for any shape)."""
+    out = np.zeros(len(solid))
+    for i in range(len(solid)):
+        per = solid[i].sum(1)
+        c = np.concatenate([[0.0], np.cumsum(per)])
+        need = float(density[i]) * c[-1]
+        j = int(min(max(np.searchsorted(c, need, side="left"), 1), len(per)))
+        out[i] = (j - 1) + (need - c[j - 1]) / max(float(per[j - 1]), 1e-9)
+    return out
+
+
+def _run(D, start, periods, schedule, book=None, period=PERIOD, record=None, slow=1.0, control=None, decide=15):
     """One kind of episode for every design in ``D``; returns the traces read 120 times a period.
 
     ``slow`` is the time resolution: the same motion in ``slow`` times as many steps.  A period has ``slow`` x ``period`` steps,
     and what sets the motion keeps its ratio to the period: gravity x 1/slow^2 (the Froude speed x 1/slow), viscosity x 1/slow
     (the Reynolds number), the springs x 1/slow^2 (stiffness against weight and against the actuation's inertia).  Speeds on
-    the grid are then 1/slow of what they were, which is the point: the fluid follows a wall up to about 0.2 cells a step."""
+    the grid are then 1/slow of what they were, which is the point: the fluid follows a wall up to about 0.2 cells a step.
+
+    ``control(obs [n, N_OBS], t)`` -> gains [n, MODES] in 0..1 for the air, crossing and water fields, asked every ``decide``
+    readings (8 times a period): what a learned controller does.  Without it every gain is 1, the design's own pattern."""
     period = int(round(period * slow))
     every = max(1, period // 120)
     n = len(D["density"])
     surface = 1.0 + DEPTH
-    if start == "afloat":                                       # a block of this density would sit this deep
-        bottom = surface - D["density"] * D["tall"] * H0
+    if start == "afloat":                                       # at the draught of its own shape (修訂四; a block's until then)
+        oy = surface - _draught(D["solid"], D["density"]) * H0
     else:
-        bottom = surface + DROP + 0.0 * D["density"]
-    origin = np.stack([np.full(n, NX / 2 - BX * H0 / 2), bottom - D["low"] * H0], 1)
+        oy = surface + DROP - D["low"] * H0
+    origin = np.stack([np.full(n, NX / 2 - BX * H0 / 2), oy], 1)
     tank = still_tank(NX, NY, DEPTH, froude_speed=FROUDE / slow, nu=0.01 / slow)
     w = World([tank] * n, D["solid"], D["stiff"], D["amp"], D["ph"], origin, density=D["density"], period=period, k_hard=K_HARD / slow ** 2)
     m = w.node_mass
@@ -472,6 +491,7 @@ def _run(D, start, periods, schedule, book=None, period=PERIOD, record=None, slo
     left = m * (np.arange(BX + 1)[None, None] <= (D["long"][:, None, None] / 2 + np.array([np.where(s.any(0))[0].min() if s.any() else 0 for s in D["solid"]])[:, None, None]))
     tr = dict(t=[], x=[], y=[], wet=[], pitch=[], work=[])
     failed, fast = ~D["ok"], np.zeros(n)
+    reads, y_last = 0, None
     for k in range(int(periods * period)):
         w.gain = np.where(failed, 0.0, schedule(k / period))
         w.book = int(book is not None and book[0] <= k / period < book[1])
@@ -489,6 +509,13 @@ def _run(D, start, periods, schedule, book=None, period=PERIOD, record=None, slo
             tr["t"].append((k + 1) / period)
             tr["x"].append(c[:, 0]), tr["y"].append(c[:, 1]), tr["wet"].append(w.wetness())
             tr["pitch"].append(np.arctan2(cr[:, 1] - cl[:, 1], cr[:, 0] - cl[:, 0]))
+            if control is not None and reads % decide == 0:
+                vy = np.zeros(n) if y_last is None else (c[:, 1] - y_last) / (decide * every)
+                y_last, ph_ = c[:, 1].copy(), 2.0 * math.pi * (k + 1) / period
+                obs = np.stack([tr["wet"][-1], 20.0 * vy, (c[:, 1] - surface) / (D["long"] * H0), np.sin(tr["pitch"][-1]), np.cos(tr["pitch"][-1]),
+                                np.full(n, math.sin(ph_)), np.full(n, math.cos(ph_))], 1)
+                w.gm.assign(np.clip(np.asarray(control(np.nan_to_num(obs), (k + 1) / period), np.float32), 0.0, 1.0))
+            reads += 1
             a = w.acc.numpy()
             tr["work"].append(a[:, 0] + a[:, 1])
             if record is not None and (k + 1) % max(every, int(round(record["every"] * slow))) == 0:
@@ -496,6 +523,23 @@ def _run(D, start, periods, schedule, book=None, period=PERIOD, record=None, slo
     out = {q: np.array(v) for q, v in tr.items()}
     out["failed"], out["mass"], out["strain"], out["fast"], out["sub"] = failed, M, w.acc.numpy()[:, 2], fast, w.sub
     return out
+
+
+def read_afloat(A, T, BL, swim_periods):
+    """(dx, swim, rise, wetness afloat, exit, out_time) of an afloat episode ``A`` against its still twin ``T`` (the same body,
+    the same start, the actuation off): PREREG_CROSS2D.md 修訂四.  Every reading is what the actuation added to what the body
+    does by itself (it drifts, rolls to the side it floats on, bobs), so a still body reads zero.  In one place, so that a
+    search's row and a controller's rollout are read by the same lines."""
+    t = A["t"]
+    at = lambda tt: int(np.argmin(np.abs(t - tt)))
+    span = swim_periods - 4.0
+    dx = (A["x"][at(swim_periods)] - A["x"][at(4.0)]) - (T["x"][at(swim_periods)] - T["x"][at(4.0)])
+    swim = np.abs(dx) / span / BL
+    rise = (A["y"][at(2.0):].max(0) - T["y"][at(2.0):].max(0)) / BL
+    w0 = T["wet"][at(1.0):at(2.0) + 1].mean(0)
+    exit_ = np.clip(T["wet"][at(4.0):].min(0) - A["wet"][at(4.0):].min(0), 0.0, None)
+    out_time = (A["wet"][at(4.0):] < 0.05).mean(0) * span
+    return dx, swim, rise, w0, exit_, out_time
 
 
 def _evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD, slow=1.0):
@@ -509,24 +553,25 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD, slow=
     A = _run(D, "afloat", swim_periods, lambda t: on * float(np.clip(t - 2.0, 0.0, 1.0)), book=(4.0, swim_periods), period=period, record=record and record.get("A"), slow=slow)
     Bq = _run(D, "aloft", 8, lambda t: on * float(np.clip(t / 0.1, 0.0, 1.0)), period=period, record=record and record.get("B"), slow=slow)
     C = _run(D, "aloft", 3, lambda t: 0.0, period=period, slow=slow)
+    T = _run(D, "afloat", swim_periods, lambda t: 0.0, period=period, slow=slow)       # the afloat episode's still twin
     BL = D["long"] * H0
     t = A["t"]
     at = lambda tt: int(np.argmin(np.abs(t - tt)))
     span = swim_periods - 4.0
-    dx = A["x"][at(swim_periods)] - A["x"][at(4.0)]
-    swim = np.abs(dx) / span / BL
-    rise = (A["y"][at(2.0):].max(0) - A["y"][at(2.0)]) / BL
+    dx, swim, rise, w0, exit_, out_time = read_afloat(A, T, BL, swim_periods)
     work = A["work"][-1]
     cot = np.where(swim >= 0.02, work / (A["mass"] * np.maximum(np.abs(dx), 1e-9)), np.nan)
     surface = 1.0 + DEPTH
 
-    def fall(R):
+    def fall(R, stretch=None):                                  # ``stretch``: readings after the first touch the depth is taken over
         wet = R["wet"] > 0.05
         first = np.where(wet.any(0), wet.argmax(0), len(R["t"]) - 1)
         air_t = R["t"][first]
-        depth = np.array([max(0.0, float((surface - R["y"][first[i]:, i]).max())) for i in range(n)])
+        last = np.full(n, len(R["t"])) if stretch is None else first + stretch
+        depth = np.array([max(0.0, float((surface - R["y"][first[i]:last[i], i]).max())) for i in range(n)])
         return air_t, depth, wet.any(0), first
-    (ab, db, lb, _), (ac, dc, lc, kc) = fall(Bq), fall(C)
+    ac, dc, lc, kc = fall(C)
+    ab, db, lb, _ = fall(Bq, len(C["t"]) - kc)                  # as long after its entry as the still body had after its own
     # Dense readings (修訂三).  Air: at the moment the still body first touches the water, how much of that fall the moving body
     # has not fallen (``hold``; below zero when it drove itself down) and how far it has gone sideways (``glide``), both over the
     # still body's drop.  Exit: how much less wet the floating body gets than it floats (``exit``, 0..1), and for how long it is
@@ -534,11 +579,9 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD, slow=
     ar = np.arange(n)
     drop = np.maximum(C["y"][0] - C["y"][kc, ar], 1e-6)
     hold = (Bq["y"][kc, ar] - C["y"][kc, ar]) / drop
-    glide = np.abs(Bq["x"][kc, ar] - Bq["x"][0]) / drop
-    w0 = A["wet"][at(1.0):at(2.0) + 1].mean(0)
-    exit_ = np.clip(w0 - A["wet"][at(4.0):].min(0), 0.0, None)
-    out_time = (A["wet"][at(4.0):] < 0.05).mean(0) * span
-    failed = A["failed"] | Bq["failed"] | C["failed"]
+    glide = np.abs((Bq["x"][kc, ar] - Bq["x"][0]) - (C["x"][kc, ar] - C["x"][0])) / drop
+
+    failed = A["failed"] | Bq["failed"] | C["failed"] | T["failed"]
     rows = []
     for i in range(n):
         z = failed[i]
@@ -547,7 +590,7 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD, slow=
                          exit=None if z else float(exit_[i]), out_time=None if z or w0[i] < 0.05 else float(out_time[i]), wet_float=float(w0[i]),
                          cot=None if z or not np.isfinite(cot[i]) else float(cot[i]), dx=float(dx[i]), pitch_range=float(np.ptp(A["pitch"][at(4.0):, i])),
                          air_time=float(ab[i]), air_time_still=float(ac[i]), landed=bool(lb[i]), landed_still=bool(lc[i]), depth=float(db[i]), depth_still=float(dc[i]),
-                         strain=float(max(A["strain"][i], Bq["strain"][i])), failed=bool(z), failed_in="".join(q for q, R in (("A", A), ("B", Bq), ("C", C)) if R["failed"][i]),
+                         strain=float(max(A["strain"][i], Bq["strain"][i])), failed=bool(z), failed_in="".join(q for q, R in (("A", A), ("B", Bq), ("C", C), ("T", T)) if R["failed"][i]),
                          fastest=[round(float(R["fast"][i]), 3) for R in (A, Bq, C)], density=float(D["density"][i]), empty=not bool(D["ok"][i]), slow=float(slow), sub=int(A["sub"]),
                          area=float(D["solid"][i].mean()), long=int(D["long"][i]), tall=int(D["tall"][i]), stiff_mean=float((D["stiff"][i] * D["solid"][i]).sum() / max(D["solid"][i].sum(), 1.0))))
     return rows
