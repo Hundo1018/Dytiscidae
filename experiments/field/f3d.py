@@ -311,7 +311,7 @@ def simulate(solid, amp, ph, fib, scale=1, periods=4, last=2, act=1.0, u0=0.0, g
         wp.launch(k_fluid, dim=(B, nz, ny, nx), inputs=[fw, gw, Wfw, Mw, cw, ww, ffar, sp, nz, tau, CS2, Hw], device=WDEV)
         fw, gw, ft, gt = gw, fw, gt, ft
         wp.launch(k_gather, dim=(B, ncell, ns ** 3), inputs=[Xaw, dw, BX, BY, ns, vol, nz, Hw, Ffw, Faccw, n // T], device=WDEV)
-        if n == 0 and steps >= 1:                              # what the fluid lost is what the body was handed
+        if n == min(steps - 1, T // 2):                        # what the fluid lost is what the body was handed, read once the body moves
             chk = [float((H * Wf[..., None]).sum(dim=(0, 1, 2))[0]), float(Ff.sum(dim=(0, 1))[0])]
         if n <= T:
             ampw = w_((ampt * (act * min(1.0, n / T))).contiguous())
@@ -390,7 +390,7 @@ def selftest(grid=(96, 48, 48), periods=3):
     out = dict(handover=r["handover"], thrust=[round(float(v), 4) for v in r["thrust"]], side=[round(float(v), 4) for v in r["side"]],
                lift=[round(float(v), 4) for v in r["lift"]], disp=[round(float(v), 4) for v in r["disp"]], strain=[round(float(v), 3) for v in r["strain"]],
                power=[round(float(v), 4) for v in r["power"]], failed=r["failed"].tolist(), wall_s=round(r["wall_s"], 1), mlups=round(r["cells_steps"] / r["wall_s"] / 1e6, 1))
-    ok = dict(handover=abs(out["handover"][0] - out["handover"][1]) <= 1e-4 * max(1.0, abs(out["handover"][0])), still_is_still=out["disp"][2] < 1e-4 and abs(out["thrust"][2]) < 1e-6,
+    ok = dict(handover=abs(out["handover"][0]) > 1e-6 and abs(out["handover"][0] - out["handover"][1]) <= 1e-3 * abs(out["handover"][0]), still_is_still=out["disp"][2] < 1e-4 and abs(out["thrust"][2]) < 1e-6,
               moves=out["disp"][0] > 0.01, none_failed=not any(out["failed"]), power_positive=out["power"][0] > 0 and out["power"][1] > 0)
     print(json.dumps(dict(out, ok=ok), indent=1))
     return ok
