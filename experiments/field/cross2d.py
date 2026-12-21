@@ -27,7 +27,8 @@ from f2d import k_deposit, k_gather, cell_d, spring
 from fs2d import BODY, WALL
 
 MODES = 3                                                       # air, crossing, water
-H0, SUB = 3, 8                                                  # fluid cells a body cell; solid steps a fluid step
+H0, SUB = 3, 8                                                  # fluid cells a body cell; fewest solid steps a fluid step
+K_HARD = 9.0                                                    # the stiffest spring: what 8 solid steps carry at half the water's density
 T_BODY, T_WALL = wp.constant(BODY), wp.constant(WALL)
 
 
@@ -225,7 +226,7 @@ class World:
     """``B`` tanks, one free body in each.  ``solid`` [B, BY, BX] 0/1; ``stiff`` [B, BY, BX] in 0..1 (soft..stiff);
     ``amp``, ``ph`` [B, MODES, BY, BX]; ``origin`` (x, y) of the lattice's lower-left node on the fluid grid."""
 
-    def __init__(self, tanks, solid, stiff, amp, ph, origin, density=0.5, period=1800, soft=0.02, cdamp=0.4, kdiag=1.0, device=None):
+    def __init__(self, tanks, solid, stiff, amp, ph, origin, density=0.5, period=1800, soft=0.05, cdamp=0.4, kdiag=1.0, device=None):
         self.tank = t = fw.TankW(tanks, device)
         dev = t.dev
         self.B, (self.by, self.bx) = t.B, solid.shape[1:]
@@ -237,9 +238,14 @@ class World:
         dp = np.pad(solid, ((0, 0), (1, 1), (1, 1)))
         mn = rho * h * h * 0.25 * (dp[:, :-1, :-1] + dp[:, :-1, 1:] + dp[:, 1:, :-1] + dp[:, 1:, 1:])
         self.node_mass, self.density = mn, rho.reshape(B)
-        # the stiffest spring the solid's explicit step carries with a margin: 8 k / m < (0.5 SUB)^2 for an inner node (m = rho h^2)
-        self.k_hard = rho * h * h * (0.5 * SUB) ** 2 / 8.0
-        kc = solid * self.k_hard * soft ** (1.0 - np.clip(np.asarray(stiff, np.float32), 0.0, 1.0))      # log scale from soft * k_hard to k_hard
+        # Stiffness is absolute: K_HARD at stiff = 1 down to soft * K_HARD at 0, on a log scale, whatever the density.  (Until
+        # 2026-12-22 it scaled with density, so a light body could only be limp: 26 of 48 random designs ended with a thin soft
+        # limb whipping past what the fluid can follow.)  The solid's explicit step must then be short enough for the lightest
+        # body of the batch: 8 k / m < (0.5 sub)^2 for an inner node of mass rho h^2.
+        kc = solid * K_HARD * soft ** (1.0 - np.clip(np.asarray(stiff, np.float32), 0.0, 1.0))
+        need = 2.0 * math.sqrt(8.0 * K_HARD / (float(rho.min()) * h * h))
+        self.sub = int(min(max(SUB, 2 * math.ceil(need / 2.0)), 48))
+        cdamp = cdamp * SUB / self.sub                          # the same share of critical damping at the solid's top frequency
         gy, gx = np.meshgrid(np.arange(by + 1), np.arange(bx + 1), indexing="ij")
         org = np.broadcast_to(np.asarray(origin, np.float32).reshape(-1, 2), (B, 2))
         X0 = np.stack([org[:, 0, None, None] + gx[None] * h, org[:, 1, None, None] + gy[None] * h], -1).astype(np.float32)
@@ -284,9 +290,9 @@ class World:
         wp.launch(k_filter, dim=nodes, inputs=[self.Ff, self.F1, self.F2, self.Fs], device=d)
         wp.launch(k_wet, dim=cells, inputs=[self.X, self.d, self.wetg, self.h, self.wetc, self.tot], device=d)
         wp.launch(k_strain, dim=cells, inputs=[self.d, self.wetc, self.tot, self.amp, self.ph, self.om * self.n, self.gainw, self.strain], device=d)
-        for k in range(SUB):
+        for k in range(self.sub):
             a, b = ((self.X, self.V), (self.Xb, self.Vb)) if k % 2 == 0 else ((self.Xb, self.Vb), (self.X, self.V))
-            wp.launch(k_solid_free, dim=nodes, inputs=[a[0], a[1], b[0], b[1], self.Fs, self.Kn, self.V0, self.inv_m, self.kc, self.strain, self.h, 1.0 / SUB,
+            wp.launch(k_solid_free, dim=nodes, inputs=[a[0], a[1], b[0], b[1], self.Fs, self.Kn, self.V0, self.inv_m, self.kc, self.strain, self.h, 1.0 / self.sub,
                                                        self.kdiag, self.cdamp, self.g, int(k == 0 and self.book == 1), self.acc], device=d)
         self.n += 1
 
@@ -450,14 +456,16 @@ def _run(D, start, periods, schedule, book=None, period=PERIOD, record=None):
     M = np.maximum(m.sum((1, 2)), 1e-9)
     left = m * (np.arange(BX + 1)[None, None] <= (D["long"][:, None, None] / 2 + np.array([np.where(s.any(0))[0].min() if s.any() else 0 for s in D["solid"]])[:, None, None]))
     tr = dict(t=[], x=[], y=[], wet=[], pitch=[], work=[])
-    failed = ~D["ok"]
+    failed, fast = ~D["ok"], np.zeros(n)
     for k in range(int(periods * period)):
         w.gain = np.where(failed, 0.0, schedule(k / period))
         w.book = int(book is not None and book[0] <= k / period < book[1])
         w.step()
         if k % 25 == 24:
             X, V = w.X.numpy(), w.V.numpy()
-            bad = ~np.isfinite(X).reshape(n, -1).all(1) | (np.abs(V).reshape(n, -1).max(1) > 1.0)
+            Vm = w.V0.numpy()                                   # displacement a fluid step: past 0.2 cells the fluid cannot follow
+            bad = ~np.isfinite(X).reshape(n, -1).all(1) | ~(np.abs(Vm).reshape(n, -1).max(1) < 0.2)
+            fast = np.maximum(fast, np.where(np.isfinite(Vm).reshape(n, -1).all(1), np.abs(np.nan_to_num(Vm)).reshape(n, -1).max(1), 9.0))
             failed |= bad
             X = np.nan_to_num(X, nan=0.0, posinf=0.0, neginf=0.0)
             c = (X * m[..., None]).sum((1, 2)) / M[:, None]
@@ -471,7 +479,7 @@ def _run(D, start, periods, schedule, book=None, period=PERIOD, record=None):
             if record is not None and k % record["every"] == 24:
                 record["frames"].append(frame(w, zoom=record.get("zoom", 3), b=record.get("b", 0)))
     out = {q: np.array(v) for q, v in tr.items()}
-    out["failed"], out["mass"], out["strain"] = failed, M, w.acc.numpy()[:, 2]
+    out["failed"], out["mass"], out["strain"], out["fast"], out["sub"] = failed, M, w.acc.numpy()[:, 2], fast, w.sub
     return out
 
 
@@ -508,7 +516,8 @@ def evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD):
         rows.append(dict(swim=0.0 if z else float(swim[i]), rise=0.0 if z else float(rise[i]), air=0.0 if z else float(ab[i] - ac[i]), dive=0.0 if z else float((db[i] - dc[i]) / BL[i]),
                          cot=None if z or not np.isfinite(cot[i]) else float(cot[i]), dx=float(dx[i]), pitch_range=float(np.ptp(A["pitch"][at(4.0):, i])),
                          air_time=float(ab[i]), air_time_still=float(ac[i]), depth=float(db[i]), depth_still=float(dc[i]),
-                         strain=float(max(A["strain"][i], Bq["strain"][i])), failed=bool(z), density=float(D["density"][i]),
+                         strain=float(max(A["strain"][i], Bq["strain"][i])), failed=bool(z), failed_in="".join(q for q, R in (("A", A), ("B", Bq), ("C", C)) if R["failed"][i]),
+                         fastest=[round(float(R["fast"][i]), 3) for R in (A, Bq, C)], density=float(D["density"][i]),
                          area=float(D["solid"][i].mean()), long=int(D["long"][i]), tall=int(D["tall"][i]), stiff_mean=float((D["stiff"][i] * D["solid"][i]).sum() / max(D["solid"][i].sum(), 1.0))))
     return rows
 
