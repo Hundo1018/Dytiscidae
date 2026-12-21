@@ -326,7 +326,7 @@ class World:
     """``B`` tanks, one free body in each.  ``solid`` [B, BY, BX] 0/1; ``stiff`` [B, BY, BX] in 0..1 (soft..stiff);
     ``amp``, ``ph`` [B, MODES, BY, BX]; ``origin`` (x, y) of the lattice's lower-left node on the fluid grid."""
 
-    def __init__(self, tanks, solid, stiff, amp, ph, origin, density=0.5, period=1800, soft=0.05, cdamp=0.4, kdiag=1.0, device=None, k_hard=K_HARD):
+    def __init__(self, tanks, solid, stiff, amp, ph, origin, density=0.5, period=1800, soft=0.05, cdamp=0.4, kdiag=1.0, device=None, k_hard=K_HARD, sub_min=SUB):
         self.tank = t = fw.TankW(tanks, device)
         dev = t.dev
         self.B, (self.by, self.bx) = t.B, solid.shape[1:]
@@ -344,7 +344,7 @@ class World:
         # body of the batch: 8 k / m < (0.5 sub)^2 for an inner node of mass rho h^2.
         kc = solid * k_hard * soft ** (1.0 - np.clip(np.asarray(stiff, np.float32), 0.0, 1.0))
         own = np.maximum(SUB, 2 * np.ceil(np.sqrt(8.0 * k_hard / (rho.reshape(B) * h * h))))      # the steps each body needs by itself
-        self.sub = int(min(own.max(), 96))
+        self.sub = int(min(max(own.max(), sub_min), 96))       # ``sub_min``: the same count whatever the batch holds (see _run)
         # Damping is each body's own (the same share of critical damping at its own top frequency), not the batch's: until
         # 2026-12-22 it was set from the lightest body of the batch, so one design's damping moved 4x with its batch-mates.
         cdamp = (cdamp * SUB / own).astype(np.float32)
@@ -588,7 +588,10 @@ def _run(D, start, periods, schedule, book=None, period=PERIOD, record=None, slo
         oy = surface + DROP - D["low"] * H0
     origin = np.stack([np.full(n, NX / 2 - BX * H0 / 2), oy], 1)
     tank = still_tank(NX, NY, DEPTH, froude_speed=FROUDE / slow, nu=0.01 / slow)
-    w = World([tank] * n, D["solid"], D["stiff"], D["amp"], D["ph"], origin, density=D["density"], period=period, k_hard=K_HARD / slow ** 2)
+    # The solid's step count is that of the lightest body a design may have, not of the lightest in this batch: with the
+    # batch's own, a design's result moved with its batch-mates (0.869 in one batch, 0.439 in another, RESULT_CROSS2D.md).
+    sub = int(2 * math.ceil(math.sqrt(8.0 * (K_HARD / slow ** 2) / (RHO_MIN * H0 * H0))))
+    w = World([tank] * n, D["solid"], D["stiff"], D["amp"], D["ph"], origin, density=D["density"], period=period, k_hard=K_HARD / slow ** 2, sub_min=sub)
     m = w.node_mass
     M = np.maximum(m.sum((1, 2)), 1e-9)
     left = m * (np.arange(BX + 1)[None, None] <= (D["long"][:, None, None] / 2 + np.array([np.where(s.any(0))[0].min() if s.any() else 0 for s in D["solid"]])[:, None, None]))
