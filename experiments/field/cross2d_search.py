@@ -60,7 +60,6 @@ def norms(pilot, still, out=None, ladder=None):
         n["ladder"] = [float(v) for v in ladder]             # the time resolutions the search tries, in turn
     if out:
         Path(out).write_text(json.dumps(n, indent=1))
-    print(json.dumps(n, indent=1))
     return n
 
 
@@ -104,50 +103,84 @@ def summary(rows, n):
                 three_stages=sum(len(v["reached"]) >= 3 for v in a.values()), reached={st: sum(st in reached(r, n) for r in rows if not r["failed"]) for st in used(n)})
 
 
-def run(outdir, norms_file, pilot, seed, evals, batch, minutes=None):
-    import cross2d
-    from f2d import propose
-    assert cross2d.STAGES == STAGES
-    print("code", code_sha(), flush=True)
-    n = json.loads(Path(norms_file).read_text())
-    ladder = tuple(n.get("ladder", cross2d.LADDER))
-    Path(outdir).mkdir(parents=True, exist_ok=True)
-    arms = ("qd", "rand")
-    path = {a: Path(outdir) / f"{a}_{seed}.jsonl" for a in arms}
-    base = load(pilot)                                          # both arms begin from the pilot's random designs
-    rows = {a: base + load(path[a]) for a in arms}
-    t0 = time.time()
+class Search:
+    """The two arms' state on disk and one round at a time.  ``evaluate`` (design vectors -> rows), ``propose`` and ``nz`` are
+    arguments so that the search can be driven and tested without a fluid solver; by default they are cross2d's and f2d's."""
 
-    def prop(arm):
-        rng = np.random.default_rng([seed, len(rows[arm]), arm == "qd"])
-        if arm == "rand":
-            return rng.uniform(-1, 1, (batch, cross2d.NZ)), ["random"] * batch
-        have = [(r, combined(r, n)) for r in rows[arm] if not r["failed"]]
+    arms = ("qd", "rand")
+
+    def __init__(self, outdir, norms_file, pilot, seed, evals, batch, evaluate=None, propose=None, nz=None):
+        self.n = json.loads(Path(norms_file).read_text())
+        self.out, self.seed, self.evals, self.batch = Path(outdir), int(seed), int(evals), int(batch)
+        self.out.mkdir(parents=True, exist_ok=True)
+        if evaluate is None:
+            import cross2d
+            assert cross2d.STAGES == STAGES
+            ladder = tuple(self.n.get("ladder", cross2d.LADDER))
+            evaluate, nz = (lambda Z: cross2d.evaluate(Z, ladder=ladder)), cross2d.NZ
+        if propose is None:
+            from f2d import propose
+        self.evaluate, self.propose, self.nz = evaluate, propose, nz
+        self.path = {a: self.out / f"{a}_{self.seed}.jsonl" for a in self.arms}
+        self.base = load(pilot)                                 # both arms begin from the pilot's random designs
+        self.reload()
+
+    def reload(self):
+        self.rows = {a: self.base + load(self.path[a]) for a in self.arms}
+
+    def done(self):
+        return all(len(self.rows[a]) >= self.evals for a in self.arms)
+
+    def files(self):
+        """What a checkpoint holds: each arm's rows as written."""
+        return {p.name: (p.read_bytes() if p.exists() else b"") for p in self.path.values()}
+
+    def restore(self, files):
+        for p in self.path.values():
+            if p.name in files:
+                p.write_bytes(files[p.name])
+        self.reload()
+
+    def _propose(self, arm):
+        rows, n, batch = self.rows[arm], self.n, self.batch
+        rng = np.random.default_rng([self.seed, len(rows), arm == "qd"])
+        have = [(r, combined(r, n)) for r in rows if not r["failed"]]
+        if arm == "rand" or len(have) < 8:
+            return rng.uniform(-1, 1, (batch, self.nz)), ["random"] * batch
         X, y = np.array([r["z"] for r, _ in have]), np.array([c for _, c in have])
         k = batch // 2
-        Zk = propose(rng, X, y, k)
-        elites = list(archive(rows[arm], n).values())
-        Zm = np.array([np.clip(np.array(elites[rng.integers(len(elites))]["z"]) + rng.normal(0, 0.15, cross2d.NZ) * (rng.random(cross2d.NZ) < 0.3), -1, 1) for _ in range(batch - k)])
+        Zk = self.propose(rng, X, y, k)
+        elites = list(archive(rows, n).values())
+        Zm = np.array([np.clip(np.array(elites[rng.integers(len(elites))]["z"]) + rng.normal(0, 0.15, self.nz) * (rng.random(self.nz) < 0.3), -1, 1) for _ in range(batch - k)])
         return np.concatenate([Zk, Zm]), ["kriging"] * k + ["elite"] * (batch - k)
 
+    def round(self):
+        """One batch for every arm that is not full, through the fluid together, appended to disk; returns a summary."""
+        todo = [a for a in self.arms if len(self.rows[a]) < self.evals]
+        t1 = time.time()
+        props = [self._propose(a) for a in todo]
+        new = self.evaluate(np.concatenate([p[0] for p in props]))
+        for i, a in enumerate(todo):
+            got = [dict(r, z=[round(float(v), 5) for v in z], by=by) for r, z, by in zip(new[i * self.batch:(i + 1) * self.batch], props[i][0], props[i][1])]
+            self.rows[a] += got
+            with open(self.path[a], "a") as fh:
+                for r in got:
+                    fh.write(json.dumps(r) + "\n")
+        return dict(round_s=round(time.time() - t1, 1), designs=len(new), s_per_design=round((time.time() - t1) / max(len(new), 1), 2),
+                    **{a: summary(self.rows[a], self.n) for a in self.arms})
+
+
+def run(outdir, norms_file, pilot, seed, evals, batch, minutes=None):
+    print("code", code_sha(), flush=True)
+    s, t0 = Search(outdir, norms_file, pilot, seed, evals, batch), time.time()
     while True:
-        todo = [a for a in arms if len(rows[a]) < evals]
-        if not todo:
+        if s.done():
             print("done", flush=True)
             break
         if (Path(outdir) / "STOP").exists() or (minutes is not None and time.time() - t0 > 60.0 * minutes):
             print("stopped at a round's end; start again in the same folder to go on", flush=True)
             break
-        t1 = time.time()
-        props = [prop(a) for a in todo]
-        new = cross2d.evaluate(np.concatenate([p[0] for p in props]), ladder=ladder)
-        for i, a in enumerate(todo):
-            got = [dict(r, z=[round(float(v), 5) for v in z], by=by) for r, z, by in zip(new[i * batch:(i + 1) * batch], props[i][0], props[i][1])]
-            rows[a] += got
-            with open(path[a], "a") as fh:
-                for r in got:
-                    fh.write(json.dumps(r) + "\n")
-        print(dict(round_s=round(time.time() - t1, 1), s_per_design=round((time.time() - t1) / len(new), 2), **{a: summary(rows[a], n) for a in arms}), flush=True)
+        print(s.round(), flush=True)
     show(outdir, norms_file, pilot, seed)
 
 
@@ -174,7 +207,7 @@ if __name__ == "__main__":
         minutes = float(a[k + 1])
         del a[k:k + 2]
     if a[1] == "norms":
-        norms(a[2], a[3], a[4] if len(a) > 4 else None, a[5].split(",") if len(a) > 5 else None)
+        print(json.dumps(norms(a[2], a[3], a[4] if len(a) > 4 else None, a[5].split(",") if len(a) > 5 else None), indent=1))
     elif a[1] == "run":
         run(a[2], a[3], a[4], int(a[5]), int(a[6]), int(a[7]), minutes)
     elif a[1] == "show":

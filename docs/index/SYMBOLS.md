@@ -194,6 +194,17 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 | `UnknownTrainer` | class | 87 | `(KeyError)` | — |
 | `unregister` | function | 53 | `(name: str) -> None` | — |
 
+## `adapters.trainers.field` — `dytiscidae/adapters/trainers/field.py`
+
+> The material-field search (``experiments/field/cross2d_search.py``) as a ``ports.Trainer``.
+
+| symbol | kind | line | signature | summary |
+|---|---|---:|---|---|
+| `FieldSearchTrainer` | class | 29 | — | — |
+| `FieldSearchTrainer.__init__` | method | 32 | `(self, search_factory=None)` | — |
+| `FieldSearchTrainer.capabilities` | method | 36 | `(self) -> TrainerCapabilities` | — |
+| `FieldSearchTrainer.train` | method | 51 | `(self, context: TrainingContext) -> TrainingOutcome` | — |
+
 ## `adapters.trainers.search` — `dytiscidae/adapters/trainers/search.py`
 
 > The real trainer: this project's MAP-Elites design search, behind the port.

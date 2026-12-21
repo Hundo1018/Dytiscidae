@@ -1,0 +1,93 @@
+"""The material-field search (``experiments/field/cross2d_search.py``) as a ``ports.Trainer``.
+
+One step is one round: a batch of designs for each arm, through the fluid together.  The search's state is the rows it
+has written, so a checkpoint holds those files, and a resume writes them back and goes on from their length; the random
+stream of a round is seeded from (seed, rows so far, arm), so nothing else has to be carried.  A stop is honoured between
+rounds: a round takes a few minutes on a laptop GPU, which is how long a pause waits.
+
+Hyperparameters:
+``out``        folder the rows are appended to (required)
+``norms``      the scales and thresholds file written by ``cross2d_search.py norms`` (required)
+``pilot``      the pilot's rows both arms begin from (required)
+``evals``      rows an arm ends with, the pilot's included (default 200)
+``batch``      designs an arm proposes a round (default 24)
+``field_dir``  where ``cross2d_search.py`` lies (default: ``experiments/field`` beside the package)
+
+The search itself is not imported until ``train`` runs, so listing trainers imports neither warp nor torch.
+"""
+from __future__ import annotations
+
+import sys
+import time
+from pathlib import Path
+
+from ...domain.checkpoint import CheckpointKind
+from ...domain.job import StopReason
+from ...ports.trainer import TrainerCapabilities, TrainingContext, TrainingOutcome
+
+
+class FieldSearchTrainer:
+    name = "field"
+
+    def __init__(self, search_factory=None):
+        #: ``search_factory(hp, seed)`` -> an object with done(), round(), files(), restore(); tests pass a stub evaluator in.
+        self._factory = search_factory
+
+    def capabilities(self) -> TrainerCapabilities:
+        return TrainerCapabilities(
+            step_unit="round", cooperative_stop=True, checkpoints=True, resumes=True, exports=False, deterministic=False,
+            description="material-field search over soft bodies in water and air; one round is a batch of designs an arm. "
+                        "Not claimed deterministic: the GPU fluid step has not been checked bit for bit across resumes")
+
+    def _search(self, hp, seed):
+        if self._factory is not None:
+            return self._factory(hp, seed)
+        here = Path(hp.get("field_dir") or Path(__file__).resolve().parents[3] / "experiments" / "field")
+        if str(here) not in sys.path:
+            sys.path.insert(0, str(here))
+        import cross2d_search
+        return cross2d_search.Search(hp["out"], hp["norms"], hp["pilot"], seed, int(hp.get("evals", 200)), int(hp.get("batch", 24)))
+
+    def train(self, context: TrainingContext) -> TrainingOutcome:
+        plan = context.plan
+        hp, budget = plan.hyperparameters, plan.budget
+        search = self._search(hp, plan.seed)
+        step = 0
+        resumed = context.resume_from()
+        if resumed is not None:
+            record, payload = resumed
+            search.restore({k: v for k, v in payload.items()})
+            step = int(record.step)
+        deadline = time.monotonic() + budget.max_seconds if budget.max_seconds else None
+        state, last, started = context.state, None, time.monotonic()
+
+        def save(kind):
+            return context.save_checkpoint(dict(search.files()), step=step, kind=kind, metrics=dict(state.metrics))
+
+        def out(reason):
+            record = save(CheckpointKind.FINAL)
+            return TrainingOutcome(state=context.state, stop_reason=reason, final_checkpoint=record.checkpoint_id,
+                                   summary={"rounds": step, "seconds": round(time.monotonic() - started, 1)})
+
+        while not search.done() and (budget.max_steps is None or step < budget.max_steps):
+            r = search.round()
+            step += 1
+            qd = r["qd"]
+            best = qd["best"]
+            metrics = {"designs": float(qd["n"]), "computed": float(qd["computed"]), "cells": float(qd["cells"]),
+                       "three_stages": float(qd["three_stages"]), "s_per_design": float(r["s_per_design"])}
+            if best == best:                                     # no best while nothing has been computed: publish nothing
+                metrics["best"] = float(best)
+            state = state.advanced(step=step, samples_seen=state.samples_seen + int(r["designs"]), metrics=metrics, detail={"phase": "search"})
+            context.report(state, metrics=state.metrics)
+            last = save(CheckpointKind.PERIODIC)
+            state = context.state
+            stop = context.stop_requested()
+            if stop is not None:
+                if stop.is_cancel:
+                    return TrainingOutcome(state=state, stop_reason=StopReason.CANCEL_REQUESTED, final_checkpoint=last.checkpoint_id,
+                                           summary={"rounds": step, "reason": str(stop)})
+                return out(stop.reason)
+            if deadline is not None and time.monotonic() >= deadline:
+                return out(StopReason.BUDGET_SECONDS)
+        return out(StopReason.COMPLETED)
