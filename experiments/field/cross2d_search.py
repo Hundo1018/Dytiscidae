@@ -194,6 +194,69 @@ def show(outdir, norms_file, pilot=None, seed=0):
                   "density", round(v["density"], 3), "long x tall", (v["long"], v["tall"]), "slow", v.get("slow"))
 
 
+CHECKS = dict(again=0.10, still=0.01, slower=0.70, near=0.50)       # PREREG_CROSS2D.md 修訂三, written before any search
+
+
+def check(outdir, norms_file, pilot, seed=0, arm="qd", out=None):
+    """Each cell's best design computed again four ways, each way as one batch: in other company (``again``: the combined
+    score within 10%, or 0.05), with the actuation off (``still``: no stage score past 0.01), at twice the time resolution
+    (``slower``: at least 0.7 of the score) and from four design vectors a little off (``near``: their median at least half)."""
+    import cross2d
+    n = json.loads(Path(norms_file).read_text())
+    a = sorted(archive(load(pilot) + load(Path(outdir) / f"{arm}_{seed}.jsonl"), n).items())
+    Z = np.array([v["z"] for _, v in a])
+    lv = [float(v.get("slow", 1.0)) for _, v in a]
+    by = lambda rows: [combined(r, n) for r in rows]
+
+    def at_levels(Zs, levels, **kw):                             # every design at its own time resolution, a batch a level
+        rows = [None] * len(Zs)
+        for s in sorted(set(levels)):
+            idx = [i for i, l in enumerate(levels) if l == s]
+            for i, r in zip(idx, cross2d.evaluate(Zs[idx], ladder=(s,), **kw)):
+                rows[i] = r
+        return rows
+
+    again, still = at_levels(Z, lv), at_levels(Z, lv, still=True)
+    slower = at_levels(Z, [2.0 * l for l in lv])
+    rng = np.random.default_rng([seed, len(Z)])
+    Zn = np.clip(np.repeat(Z, 4, 0) + rng.normal(0, 0.05, (4 * len(Z), Z.shape[1])), -1, 1)
+    near = by(at_levels(Zn, [l for l in lv for _ in range(4)]))
+    res = []
+    for i, (k, v) in enumerate(a):
+        c0, nb = v["combined"], [c for c in near[4 * i:4 * i + 4] if c is not None]
+        st = [abs(still[i].get(q) or 0.0) for q in STAGES.values()]
+        ok = dict(again=by(again)[i] is not None and abs(by(again)[i] - c0) <= max(CHECKS["again"] * c0, 0.05),
+                  still=(not still[i]["failed"]) and max(st) <= CHECKS["still"],
+                  slower=by(slower)[i] is not None and by(slower)[i] >= CHECKS["slower"] * c0,
+                  near=len(nb) >= 2 and float(np.median(nb)) >= CHECKS["near"] * c0)
+        res.append(dict(cell=list(k), row=v["row"], combined=c0, reached=v["reached"], again=by(again)[i], still_max=max(st), slower=by(slower)[i], near=near[4 * i:4 * i + 4],
+                        scores={q: [v.get(q), again[i].get(q), still[i].get(q), slower[i].get(q)] for q in STAGES.values()}, strain=again[i].get("strain"),
+                        density=v["density"], long=v["long"], tall=v["tall"], slow=lv[i], ok=ok, passed=all(ok.values())))
+        print({q: res[-1][q] for q in ("cell", "row", "combined", "reached", "again", "still_max", "slower", "near", "ok", "passed")}, flush=True)
+    if out:
+        Path(out).write_text(json.dumps(dict(code=code_sha(), checks=CHECKS, cells=res), indent=1))
+    return res
+
+
+def film(outdir, norms_file, pilot, dest, seed=0, arm="qd", rows_at=None):
+    """A film of each cell's best design (or of the rows named): afloat and actuated, then let go above the water and actuated."""
+    import cross2d
+    import imageio
+    n = json.loads(Path(norms_file).read_text())
+    rows = load(pilot) + load(Path(outdir) / f"{arm}_{seed}.jsonl")
+    pick = [(k, v) for k, v in sorted(archive(rows, n).items()) if rows_at is None or v["row"] in rows_at]
+    Path(dest).mkdir(parents=True, exist_ok=True)
+    for k, v in pick:
+        rec = dict(A=dict(frames=[], every=75, zoom=3), B=dict(frames=[], every=75, zoom=3))
+        r = cross2d.evaluate(np.array(v["z"])[None], ladder=(float(v.get("slow", 1.0)),), record=rec)[0]
+        name = Path(dest) / f"cell{k[0]}{k[1]}_row{v['row']}.mp4"
+        wr = imageio.get_writer(name, fps=30, quality=7, macro_block_size=2)
+        for f in rec["A"]["frames"] + rec["B"]["frames"]:
+            wr.append_data(f)
+        wr.close()
+        print(str(name), {q: r.get(q) for q in STAGES.values()}, "stored", {q: v.get(q) for q in STAGES.values()}, flush=True)
+
+
 if __name__ == "__main__":
     a = sys.argv
     if "--code" in a:
@@ -210,6 +273,10 @@ if __name__ == "__main__":
         print(json.dumps(norms(a[2], a[3], a[4] if len(a) > 4 else None, a[5].split(",") if len(a) > 5 else None), indent=1))
     elif a[1] == "run":
         run(a[2], a[3], a[4], int(a[5]), int(a[6]), int(a[7]), minutes)
+    elif a[1] == "check":                                        # check OUT NORMS PILOT SEED RESULT.json
+        check(a[2], a[3], a[4], int(a[5]), out=a[6] if len(a) > 6 else None)
+    elif a[1] == "film":                                         # film OUT NORMS PILOT DEST [SEED]
+        film(a[2], a[3], a[4], a[5], *(int(v) for v in a[6:7]))
     elif a[1] == "show":
         show(a[2], a[3], *(a[4:5]))
     else:
