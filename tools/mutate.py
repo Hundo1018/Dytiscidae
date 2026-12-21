@@ -91,6 +91,28 @@ class Result:
 # --------------------------------------------------------------------------
 
 MUTATIONS: tuple = (
+    Mutation(
+        id="field-a-design-not-computed-scores-zero",
+        path="experiments/field/cross2d_search.py",
+        find="    if r[\"failed\"]:\n        return None\n    return float(np.mean(",
+        replace="    if r[\"failed\"]:\n        return 0.0\n    return float(np.mean(",
+        defect="a design the solver could not compute gets a combined score of zero, so 'not computed' "
+               "shares a value with 'measured zero' and the search fits and builds on it",
+        suites=("test_field::test_a_design_not_computed_has_no_score_and_is_not_built_on",), item="field search"),
+    Mutation(
+        id="field-threshold-ignores-the-still-body",
+        path="experiments/field/cross2d_search.py",
+        find="scale=scale, threshold=max(null, med),",
+        replace="scale=scale, threshold=med,",
+        defect="a stage counts as reached above the pilot's median even when a still body reads higher",
+        suites=("test_field::test_thresholds_come_from_the_still_body_and_the_pilot",), item="field search"),
+    Mutation(
+        id="field-resume-starts-from-the-pilot",
+        path="dytiscidae/adapters/trainers/field.py",
+        find="            search.restore({k: v for k, v in payload.items()})\n",
+        replace="            pass\n",
+        defect="a resumed job does not put the checkpoint's rows back, so on another disk it starts again from the pilot",
+        suites=("test_field::test_the_trainer_checkpoints_every_round_and_its_checkpoint_carries_the_search",), item="field search"),
 
     # --- one task draw per candidate (ROADMAP M2, 2026-10-08) --------------
     Mutation(

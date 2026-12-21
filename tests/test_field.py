@@ -23,7 +23,8 @@ import cross2d_search as cs                                        # noqa: E402
 from dytiscidae.adapters import trainers                           # noqa: E402
 from dytiscidae.adapters.composition import build                  # noqa: E402
 from dytiscidae.adapters.trainers.field import FieldSearchTrainer  # noqa: E402
-from dytiscidae.application import CreateExperimentRequest, LoadCheckpointRequest, StartTrainingRequest   # noqa: E402
+from dytiscidae.application import (CreateExperimentRequest, LoadCheckpointRequest,              # noqa: E402
+                                    ResumeTrainingRequest, StartTrainingRequest)
 from dytiscidae.domain import JobStatus, TrainingBudget, TrainingPlan              # noqa: E402
 
 FAILURES: list[str] = []
@@ -136,22 +137,29 @@ def test_the_trainer_checkpoints_every_round_and_its_checkpoint_carries_the_sear
     trainers.register("field", lambda: FieldSearchTrainer(lambda hp, seed: search(root, hp["out"], evals=int(hp["evals"]))), replace=True)
     try:
         app, lab = build(temp(), store="files")
-        plan = TrainingPlan(trainer="field", seed=3, hyperparameters={"out": str(root / "job"), "evals": 96}, budget=TrainingBudget(max_steps=2))
+        # A time budget already spent when the first round ends: the job pauses there, as it does when the laptop is wanted back.
+        plan = TrainingPlan(trainer="field", seed=3, hyperparameters={"out": str(root / "job"), "evals": 96}, budget=TrainingBudget(max_steps=3, max_seconds=1e-6))
         exp = app.create(CreateExperimentRequest(name="field", plan=plan)).experiment
         job = app.start(StartTrainingRequest(experiment_id=exp.experiment_id, inline=True)).job
         report = app.status(job.job_id)
-        check("two rounds ran and the job is recorded as done", report.job.status is JobStatus.SUCCEEDED and report.state.step == 2, f"{report.job.status} step {report.state.step}")
+        check("out of time after one round, the job is paused, not failed and not done", report.job.status is JobStatus.PAUSED and report.state.step == 1, f"{report.job.status} step {report.state.step}")
         loaded = app.load(LoadCheckpointRequest(job_id=job.job_id))
-        check("the last checkpoint is at the last round", loaded.record.step == 2, str(loaded.record.step))
-        payload = loaded.payload
+        check("its checkpoint is at that round", loaded.record.step == 1, str(loaded.record.step))
         other = search(root, root / "elsewhere", evals=96)
-        other.restore({k: bytes(v) for k, v in payload.items()})
-        check("restored on another disk, the search has the rows of both rounds", all(len(v) == 48 + 16 for v in other.rows.values()))
-        other.round()
+        other.restore({k: bytes(v) for k, v in loaded.payload.items()})
+        check("restored on another disk, the search has the pilot and that round", all(len(v) == 48 + 8 for v in other.rows.values()))
         ref = search(root, root / "ref3", evals=96)
         for _ in range(3):
             ref.round()
-        check("and its next round is the round an uninterrupted run makes", all(a.read_bytes() == b.read_bytes() for a, b in zip(other.path.values(), ref.path.values())))
+        shutil.rmtree(root / "job")                              # the folder is gone: only the checkpoint is left
+        second = app.resume(ResumeTrainingRequest(job_id=job.job_id, inline=True))
+        check("the resume starts from the checkpoint at round 1", second.resumed_from is not None and second.resumed_from.step == 1, str(second.resumed_from and second.resumed_from.step))
+        app.resume(ResumeTrainingRequest(job_id=job.job_id, inline=True))
+        report = app.status(job.job_id)
+        check("two resumes later the three rounds are done", report.job.status is JobStatus.SUCCEEDED and report.state.step == 3, f"{report.job.status} step {report.state.step}")
+        again = search(root, root / "job", evals=96)
+        check("and the rows are those of a run never stopped, though the folder was lost in between",
+              all(a.exists() and a.read_bytes() == b.read_bytes() for a, b in zip(again.path.values(), ref.path.values())), str({k: len(v) for k, v in again.rows.items()}))
         check("the trainer says what a step is and that it stops between rounds", FieldSearchTrainer().capabilities().step_unit == "round" and FieldSearchTrainer().capabilities().cooperative_stop)
     finally:
         trainers.unregister("field")

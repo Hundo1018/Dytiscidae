@@ -88,6 +88,7 @@ class FieldSearchTrainer:
                     return TrainingOutcome(state=state, stop_reason=StopReason.CANCEL_REQUESTED, final_checkpoint=last.checkpoint_id,
                                            summary={"rounds": step, "reason": str(stop)})
                 return out(stop.reason)
-            if deadline is not None and time.monotonic() >= deadline:
+            finished = search.done() or (budget.max_steps is not None and step >= budget.max_steps)
+            if deadline is not None and time.monotonic() >= deadline and not finished:   # a run that is done is done, not paused
                 return out(StopReason.BUDGET_SECONDS)
         return out(StopReason.COMPLETED)

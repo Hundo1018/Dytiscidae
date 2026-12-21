@@ -2,7 +2,7 @@
 
 # Modules
 
-117 modules, 46,996 lines, 1,284 indexed symbols.
+117 modules, 46,997 lines, 1,284 indexed symbols.
 
 `depends on` lists modules of this project only; `third party` is
 the outside world.  The three packages named **inner** are the
@@ -46,7 +46,7 @@ is what makes a violation visible while reading.
 | `adapters.sqlite` | The SQLite DB adapter from the architecture diagram. | 20 | — | — | `adapters.sqlite.store` |
 | `adapters.sqlite.store` | SQLite adapters for ``ExperimentStore`` and ``JobStore``. | 338 | — | — | `domain.errors`, `domain.experiment`, `domain.ids`, `domain.job`, `domain.state` |
 | `adapters.trainers` | The trainer registry: names in, ``Trainer`` implementations out. | 150 | — | — | `adapters.trainers.field`, `adapters.trainers.search`, `adapters.trainers.synthetic`, `ports.trainer` |
-| `adapters.trainers.field` | The material-field search (``experiments/field/cross2d_search.py``) as a ``ports.Trainer``. | 93 | — | — | `domain.checkpoint`, `domain.job`, `ports.trainer` |
+| `adapters.trainers.field` | The material-field search (``experiments/field/cross2d_search.py``) as a ``ports.Trainer``. | 94 | — | — | `domain.checkpoint`, `domain.job`, `ports.trainer` |
 | `adapters.trainers.search` | The real trainer: this project's MAP-Elites design search, behind the port. | 441 | — | `torch` | `domain.checkpoint`, `domain.job`, `envs.triphibian`, `evolution.loop`, `ops`, `ops.checkpoint`, `ops.run`, `ports.trainer` |
 | `adapters.trainers.synthetic` | A trainer that implements the whole contract and computes nothing real. | 209 | — | — | `domain.checkpoint`, `domain.job`, `ports.trainer` |
 
