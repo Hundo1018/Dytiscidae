@@ -702,8 +702,11 @@ def run_many(outdir, seeds, evals, batch, n_init=96):
                     r.update(arm=k[0], seed=k[1], i=len(rows[k]))
                     rows[k].append(r)
                     fh.write(json.dumps(r) + "\n")
-        print("round", min(len(v) for v in rows.values()), "propose %.1f s, fluid %.1f s, %d sims so far, %.0f s in all" % (t2 - t1, time.time() - t2, sims, time.time() - t0),
-              "| best", {f"{a}{s_}": round(max(r["score"] for r in rows[(a, s_)]), 3) for a, s_ in runs}, flush=True)
+        odd = [(k, j, type(r_).__name__, sorted(r_)[:6] if isinstance(r_, dict) else str(r_)[:60]) for k, v in rows.items() for j, r_ in enumerate(v) if not (isinstance(r_, dict) and "score" in r_)]
+        if odd:                                                 # 2026-12-21: a KeyError here on Modal that the written rows do not explain
+            print("rows without a score:", len(odd), odd[:4], flush=True)
+        best = {f"{k[0]}{k[1]}": round(max([r_["score"] for r_ in v if isinstance(r_, dict) and "score" in r_], default=float("nan")), 3) for k, v in rows.items()}
+        print("round", min(len(v) for v in rows.values()), "propose %.1f s, fluid %.1f s, %d sims so far, %.0f s in all" % (t2 - t1, time.time() - t2, sims, time.time() - t0), "| best", best, flush=True)
 
 
 # ------------------------------------------------------------------ the fluid alone: two cylinders
