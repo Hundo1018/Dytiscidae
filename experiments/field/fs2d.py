@@ -5,6 +5,7 @@
     python experiments/field/fs2d.py wave         # benchmark 2: a standing wave against the dispersion relation
     python experiments/field/fs2d.py dam          # benchmark 3: a collapsing column, two resolutions
     python experiments/field/fs2d.py all OUTDIR   # all four, one json each
+    python experiments/field/fs2d.py film dam|wave|wave_big OUT.mp4
 
 The numpy reference of PREREG_FS2D.md, double precision, CPU.  Every cell is GAS, FLUID, IFACE or WALL.  An interface
 cell carries a mass ``m`` beside its distributions; mass moves only between fluid and interface cells, with what the
@@ -197,7 +198,8 @@ def bench_rest(depth=48, nx=64, steps=20000):
     return out
 
 
-def _wave(L, periods=4.0):
+def wave_tank(L, swing=0.04):
+    """A tank L long and L/2 deep whose surface starts as the first standing wave; returns it with x, k and the period of theory."""
     h = L // 2
     g = 0.05 ** 2 / h
     k = math.pi / L
@@ -205,8 +207,24 @@ def _wave(L, periods=4.0):
     ny, nx = h + L // 4 + 2, L + 2
     y = np.arange(ny)[:, None] + np.zeros((1, nx))
     x = np.arange(nx)[None] - 0.5                               # distance from the left wall's face, in cells
-    eta = h + 0.04 * h * np.cos(k * x)
-    s = Tank(eta + 1.0 - y, g, 0.005, depth=eta + 0.5 - y)
+    eta = h + swing * h * np.cos(k * x)
+    return Tank(eta + 1.0 - y, g, 0.005, depth=eta + 0.5 - y), x, k, period
+
+
+def dam_tank(a):
+    """A column a wide and 2a tall against the left wall of a dry tank; sqrt(g h0) = 0.075."""
+    g = 0.075 ** 2 / (2 * a)
+    ny, nx = int(2.6 * a) + 2, int(5.4 * a) + 2
+    y = np.arange(ny)[:, None] + np.zeros((1, nx))
+    x = np.arange(nx)[None] + np.zeros((ny, 1))
+    water = ((x >= 1) & (x <= a) & (y >= 1) & (y <= 2 * a)).astype(float)
+    return Tank(water, g, 0.005, depth=2 * a + 0.5 - y)
+
+
+def _wave(L, periods=4.0):
+    h = L // 2
+    s, x, k, period = wave_tank(L)
+    g = s.g
     m0, trace, mode = s.mass(), [], []
     c = np.cos(k * x[0, 1:-1])
     for _ in range(int(periods * period)):
@@ -243,12 +261,8 @@ MM_Z = (1.11, 1.22, 1.44, 1.67, 1.89, 2.11, 2.33, 2.56, 2.78, 3.00, 3.22, 3.44, 
 
 
 def _dam(a, t_end=3.4):
-    g = 0.075 ** 2 / (2 * a)                                    # sqrt(g h0) = 0.075
-    ny, nx = int(2.6 * a) + 2, int(5.4 * a) + 2
-    y = np.arange(ny)[:, None] + np.zeros((1, nx))
-    x = np.arange(nx)[None] + np.zeros((ny, 1))
-    water = ((x >= 1) & (x <= a) & (y >= 1) & (y <= 2 * a)).astype(float)
-    s = Tank(water, g, 0.005, depth=2 * a + 0.5 - y)
+    s = dam_tank(a)
+    g = s.g
     m0, T, Z, H, Hw = s.mass(), [], [], [], []
     unit = math.sqrt(2.0 * g / a)
     while s.t * unit < t_end:
@@ -277,9 +291,40 @@ def bench_dam():
     return out
 
 
+def film(what, out, zoom=None):
+    """A film of a benchmark as it was run: water coloured by its speed, air white, walls dark.  ``what``: dam, wave or wave_big."""
+    import imageio
+    from matplotlib import cm
+    if what == "dam":
+        s = dam_tank(80)
+        steps, every, top = int(3.4 / math.sqrt(2.0 * s.g / 80)), 12, 0.15
+    else:
+        s, _, _, period = wave_tank(128, swing=0.04 if what == "wave" else 0.25)
+        steps, every, top = int(4 * period), 60, 0.02 if what == "wave" else 0.08
+    ny, nx = s.typ.shape
+    zoom = zoom or max(1, 1280 // nx)
+    wr = imageio.get_writer(out, fps=30, quality=7, macro_block_size=2)
+    for k in range(steps + 1):
+        if k % every == 0:
+            wet = (s.typ == FLUID) | (s.typ == IFACE)
+            _, ux, uy = macros(s.f, wet)
+            col = cm.viridis(np.clip(np.sqrt(ux * ux + uy * uy) / top, 0.0, 1.0))[..., :3]
+            fill = s.fill()[..., None]
+            im = col * fill + 1.0 * (1.0 - fill)
+            im[s.typ == WALL] = 0.25
+            im = np.kron(im[::-1], np.ones((zoom, zoom, 1)))
+            im = im[: im.shape[0] // 2 * 2, : im.shape[1] // 2 * 2]
+            wr.append_data((im * 255).astype(np.uint8))
+        s.step()
+    wr.close()
+
+
 BENCH = dict(block=bench_block, rest=bench_rest, wave=bench_wave, dam=bench_dam)
 
 if __name__ == "__main__":
+    if sys.argv[1] == "film":
+        film(sys.argv[2], sys.argv[3])
+        sys.exit(0)
     which = list(BENCH) if sys.argv[1] == "all" else [sys.argv[1]]
     if any(w not in BENCH for w in which):
         sys.exit(f"unknown command {sys.argv[1]}")
