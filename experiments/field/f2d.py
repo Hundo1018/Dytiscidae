@@ -545,8 +545,8 @@ def swim_speed(net, us=U_SWIM):
     """(speed at which thrust meets drag, how far between the bracketing streams it lies) from the net force along -x
     at the streams ``us`` (the first is still fluid; None where a stream was not run).  Nothing pushed forward in still
     fluid: that force itself (zero or below).  Forward at every stream that was run: the last of them."""
-    if net[0] <= 0.0:
-        return float(net[0]), 0, 0.0
+    if net[0] is None or net[0] <= 0.0:
+        return float(net[0] or 0.0), 0, 0.0
     k = 1
     while k < len(us) and net[k] is not None:
         if net[k] <= 0.0:
@@ -576,20 +576,25 @@ def score_of(solid, amp, ph, **kw):
                 q = a * len(st) + b
                 net[j][k], sure[j][k], se[j][k], pw[j][k] = (round(float(r[key][q]), 5) for key in ("thrust", "sure", "noise", "power"))
                 f = info[j]
-                f["failed"] |= bool(r["failed"][q])
+                if bool(r["failed"][q]):                         # a stream the run did not survive is a stream not held:
+                    f["failed"] |= k == 0                       # the design fails only if that was still fluid
+                    f["lost_at"] = min(f.get("lost_at", m), k)
                 f["strain"], f["ymax"] = max(f["strain"], float(r["strain"][q])), max(f["ymax"], float(r["ymax"][q]))
                 f["wall_s"] += r["wall_s"] / len(idx)
                 f["sims"] += 1
                 f["area"] = float(r["area"][q])
-        alive = [j for j in alive if sure[j][st[-1]] > 0.0 and not info[j]["failed"]]
+        for j in alive:
+            for k in range(info[j].get("lost_at", m), m):
+                net[j][k] = sure[j][k] = None
+        alive = [j for j in alive if sure[j][st[-1]] is not None and sure[j][st[-1]] > 0.0]
     rows = []
     for j in range(n):
         f = info[j]
         sc, k, t = (0.0, 0, 0.0) if f["failed"] else swim_speed(sure[j])
         scm = 0.0 if f["failed"] else swim_speed(net[j])[0]
-        p_at = pw[j][k] + t * ((pw[j][k + 1] if k + 1 < m and pw[j][k + 1] is not None else pw[j][k]) - pw[j][k])
+        p_at = (pw[j][k] or 0.0) + t * ((pw[j][k + 1] if k + 1 < m and net[j][k + 1] is not None else pw[j][k] or 0.0) - (pw[j][k] or 0.0))
         rows.append(dict(score=sc, score_mean=scm, cot=(p_at / sc if sc > 0.0 else None), net=net[j], noise=se[j], power=pw[j], strain=f["strain"], ymax=f["ymax"],
-                         failed=f["failed"], area=f["area"], sims=f["sims"], wall_s=round(f["wall_s"], 2)))
+                         failed=f["failed"], lost_at=f.get("lost_at"), area=f["area"], sims=f["sims"], wall_s=round(f["wall_s"], 2)))
     return rows
 
 
