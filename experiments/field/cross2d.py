@@ -129,12 +129,15 @@ def k_strain(d: wp.array3d(dtype=float), wetc: wp.array3d(dtype=float), tot: wp.
 
 
 @wp.kernel
-def k_mean_vel(X: wp.array3d(dtype=wp.vec2), Xp: wp.array3d(dtype=wp.vec2), Vm: wp.array3d(dtype=wp.vec2)):
-    """What the fluid meets is the node's displacement over the fluid's step, not its velocity at one instant: the solid takes SUB
-    steps to the fluid's one, and a spring ringing faster than the fluid steps would reach the fluid as noise (2026-12-21: actuated
-    bodies at the surface diverged that way, two random designs in three)."""
+def k_mean_vel(X: wp.array3d(dtype=wp.vec2), Xp: wp.array3d(dtype=wp.vec2), Xpp: wp.array3d(dtype=wp.vec2), Vm: wp.array3d(dtype=wp.vec2)):
+    """What the fluid meets is a node's displacement over the last two fluid steps, halved; not its velocity at one instant.
+    The solid takes many steps to the fluid's one, and a spring ringing faster than the fluid steps would reach the fluid as noise
+    (2026-12-21: actuated bodies at the surface diverged that way).  Two steps and not one, because the force that comes back
+    is weighed so that what alternates from step to step cancels: a node jittering at exactly that rhythm was then driven by the
+    fluid and never damped by it (2026-12-22: 0.5 cells a step back and forth on a body that hardly moved)."""
     b, j, i = wp.tid()
-    Vm[b, j, i] = X[b, j, i] - Xp[b, j, i]
+    Vm[b, j, i] = 0.5 * (X[b, j, i] - Xpp[b, j, i])
+    Xpp[b, j, i] = Xp[b, j, i]
     Xp[b, j, i] = X[b, j, i]
 
 
@@ -254,7 +257,7 @@ class World:
         Zc = lambda: wp.zeros((B, by, bx), dtype=float, device=dev)
         self.X, self.V, self.Xb, self.Vb = A(X0, wp.vec2), Zn(), A(X0, wp.vec2), Zn()
         self.Ff, self.F1, self.F2, self.Fs, self.Kn, self.V0 = Zn(), Zn(), Zn(), Zn(), Zn(), Zn()
-        self.Xp = A(X0, wp.vec2)
+        self.Xp, self.Xpp = A(X0, wp.vec2), A(X0, wp.vec2)
         self.Kacc = wp.zeros((B, 1, 2), dtype=float, device=dev)
         self.d, self.kc, self.inv_m = A(solid), A(kc.astype(np.float32)), A(np.where(mn > 0, 1.0 / np.maximum(mn, 1e-9), 0.0).astype(np.float32))
         self.amp, self.ph = A(np.asarray(amp, np.float32)), A(np.asarray(ph, np.float32))
@@ -279,7 +282,7 @@ class World:
         nodes, cells, grid = (B, self.by + 1, self.bx + 1), (B, self.by, self.bx), (B, t.ny, t.nx)
         for a in (self.Wf, self.Mx, self.My, self.Ff, self.Kn, self.tot):
             a.zero_()
-        wp.launch(k_mean_vel, dim=nodes, inputs=[self.X, self.Xp, self.V0], device=d)
+        wp.launch(k_mean_vel, dim=nodes, inputs=[self.X, self.Xp, self.Xpp, self.V0], device=d)
         wp.launch(k_deposit, dim=(B, self.by * self.bx, self.ns * self.ns), inputs=[self.X, self.V0, self.d, self.ns, self.area, self.Wf, self.Mx, self.My], device=d)
         wp.launch(k_fields, dim=grid, inputs=[self.Wf, self.Mx, self.My, t.share, t.bvx, t.bvy], device=d)
         t.has_body = True
