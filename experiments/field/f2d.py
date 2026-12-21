@@ -764,14 +764,33 @@ def bench_osc(D=32, U=0.05, re=100.0, kc=5.0, nx=768, ny=512, periods=6):
     return out
 
 
-def _best(d):
+def _best(d, pick=None):
+    """The best Kriging design of a folder, or the one named `arm` + seed + ":" + index (kg1:229)."""
     rows = [json.loads(l) for f in sorted(Path(d).glob("*.jsonl")) for l in open(f)]
+    if pick:
+        who, i = pick.split(":")
+        return next(r for r in rows if f"{r['arm']}{r['seed']}" == who and r["i"] == int(i)), rows
     return max((r for r in rows if r["arm"] == "kg"), key=lambda r: r["score"]), rows
 
 
-def check(d):
-    """The pre-registered reads of the best design (PREREG_F2D.md, criteria 2, 3, 4, 7)."""
-    b, rows = _best(d)
+def hold(d, n=16):
+    """The n fastest Kriging designs read again over 40 periods: does the speed stand outside the window that chose it?"""
+    rows = [json.loads(l) for f in sorted(Path(d).glob("*.jsonl")) for l in open(f)]
+    top = sorted((r for r in rows if r["arm"] == "kg"), key=lambda r: -r["score"])[:n]
+    out = []
+    for k in range(0, len(top), 8):
+        part = top[k:k + 8]
+        res = score_of(*decode(np.array([r["z"] for r in part])), periods=40, last=20)
+        out += [dict(who=f"{r['arm']}{r['seed']}:{r['i']}", score=round(r["score"], 4), score_40=round(q["score"], 4), cot=r["cot"], cot_40=q["cot"], area=round(r["area"], 3))
+                for r, q in zip(part, res)]
+        print(json.dumps(out[k:]), flush=True)
+    Path(d, "hold.json").write_text(json.dumps(out, indent=1))
+    return out
+
+
+def check(d, pick=None):
+    """The pre-registered reads of the best design (PREREG_F2D.md, criteria 2, 3, 4, 7), or of the design `pick` names."""
+    b, rows = _best(d, pick)
     z = np.array(b["z"])
     s_, a_, p_ = decode(z[None])
     out = dict(best={k: b[k] for k in ("arm", "seed", "i", "score", "score_mean", "cot", "net", "noise", "power", "strain", "area", "ymax")})
@@ -794,16 +813,16 @@ def check(d):
                                    above_zero=[int((kg > 0).sum()), int((rd > 0).sum())],
                                    failed=[int(sum(r["failed"] for r in rows if r["arm"] == a and r["seed"] == seed)) for a in ("kg", "rand")])
     print(json.dumps(out, indent=1))
-    Path(d, "check.json").write_text(json.dumps(out, indent=1))
+    Path(d, "check.json" if not pick else f"check_{pick.replace(':', '_')}.json").write_text(json.dumps(out, indent=1))
     return out
 
 
-def film(d, out, periods=12):
+def film(d, out, periods=12, pick=None):
     import imageio
     import matplotlib
     matplotlib.use("Agg")
     from matplotlib import cm
-    b, _ = _best(d)
+    b, _ = _best(d, pick)
     rec = dict(every=T0 // 30, frames=[])
     simulate(*decode(np.array(b["z"])[None]), periods=periods, last=4, record=rec, u0=max(b["score"], 0.0))
     wr = imageio.get_writer(out, fps=30, quality=7, macro_block_size=16)
@@ -817,8 +836,7 @@ def film(d, out, periods=12):
 
 
 if __name__ == "__main__":
-    a = sys.argv[3:]
-    o = {a[i][2:]: a[i + 1] for i in range(0, len(a) - 1, 2)}
+    o = {sys.argv[i][2:]: sys.argv[i + 1] for i in range(2, len(sys.argv) - 1) if sys.argv[i].startswith("--")}
     if sys.argv[1] == "bench":
         bench()
         bench_osc()
@@ -827,9 +845,11 @@ if __name__ == "__main__":
             r = evaluate(np.random.default_rng(0).uniform(-1, 1, (b, NZ)), b)
             print(b, "designs: %.2f s per design" % r[0]["wall_s"], "score", [round(x["score"], 4) for x in r][:8], "failed", sum(x["failed"] for x in r), flush=True)
     elif sys.argv[1] == "check":
-        check(sys.argv[2])
+        check(sys.argv[2], o.get("pick"))
+    elif sys.argv[1] == "hold":
+        hold(sys.argv[2], int(o.get("n", 16)))
     elif sys.argv[1] == "film":
-        film(sys.argv[2], sys.argv[3])
+        film(sys.argv[2], sys.argv[3], pick=o.get("pick"))
     elif sys.argv[1] == "arms":                                  # both arms, two seeds, in turn, so a stop leaves them level
         n = 96
         while n <= int(o.get("evals", 240)):
