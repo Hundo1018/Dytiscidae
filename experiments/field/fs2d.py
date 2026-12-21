@@ -599,6 +599,7 @@ def _tow(medium, D=16, U=0.04, nx=402, ny=162, travel=12.0):
     s = Tank(fill, 0.0, nu, air=None if medium == "water" else 1.0, air_nu=1.0)
     b = Rigid(lambda dx, dy: dx * dx + dy * dy <= (D / 2) ** 2, (1.5 * D + 2, (ny - 1) / 2))
     s.add_body(b)
+    m0 = s.mass()
     fx, steps = [], int(travel * D / U) + 250
     for k in range(steps):
         b.vel[0] = U * min(1.0, 0.5 - 0.5 * math.cos(math.pi * min(k, 500) / 500.0))
@@ -607,7 +608,7 @@ def _tow(medium, D=16, U=0.04, nx=402, ny=162, travel=12.0):
     cd = -2.0 * np.array(fx) / (U * U * D)
     last = cd[-steps // 3:]
     return dict(medium=medium, D=D, U=U, nu=nu, steps=steps, cd=float(last.mean()), cd_spread=float(last.std()), cd_by_sixth=[round(float(v.mean()), 3) for v in np.array_split(cd, 6)],
-                water_change=(s.mass() / (fill.sum() - 0.0) - 1.0) if medium == "water" else None)
+                water_change=(s.mass() / m0 - 1.0) if medium == "water" else None)
 
 
 def bench_drag():
