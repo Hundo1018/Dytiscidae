@@ -29,6 +29,13 @@ T_GAS, T_FLUID, T_IFACE, T_WALL, T_BODY = wp.constant(GAS), wp.constant(FLUID), 
 KAPPA = wp.constant(fs2d.KAPPA)
 
 
+# Sums that many threads add to at once (a body's cells onto the grid, the grid's force onto the nodes, mass with no
+# interface cell to go to) are kept as 64-bit integers, FIX to the unit.  A float sum on the GPU depends on the order
+# the threads arrive in, and that order is not fixed: until 2026-12-22 the same still body computed three times drifted
+# +4.4, 0.0 and -4.0 cells, and a design's swim read 0.275 and 0.016 (RESULT_CROSS2D.md).  An integer sum has no order.
+FIX = wp.constant(1099511627776.0)                              # 2^40
+
+
 @wp.func
 def feq_k(wk: float, cxk: int, cyk: int, rho: float, ux: float, uy: float):
     cu = 3.0 * (float(cxk) * ux + float(cyk) * uy)
@@ -373,7 +380,7 @@ def k_convert(typ: wp.array3d(dtype=int), typ2: wp.array3d(dtype=int), flag2: wp
 
 
 @wp.kernel
-def k_give(typ2: wp.array3d(dtype=int), over: wp.array3d(dtype=float), give: wp.array3d(dtype=float), lost: wp.array(dtype=float),
+def k_give(typ2: wp.array3d(dtype=int), over: wp.array3d(dtype=float), give: wp.array3d(dtype=float), lost: wp.array(dtype=wp.int64),
            cx: wp.array(dtype=int), cy: wp.array(dtype=int)):
     """What a converted cell has over or under, split among the interface cells beside it."""
     b, j, i = wp.tid()
@@ -388,7 +395,7 @@ def k_give(typ2: wp.array3d(dtype=int), over: wp.array3d(dtype=float), give: wp.
     if n > 0.0:
         give[b, j, i] = o / n
     else:
-        wp.atomic_add(lost, b, o)
+        wp.atomic_add(lost, b, wp.int64(o * FIX))             # in fixed point: a sum of integers does not depend on its order
 
 
 @wp.kernel
@@ -405,13 +412,13 @@ def k_take(typ2: wp.array3d(dtype=int), give: wp.array3d(dtype=float), m2: wp.ar
 
 
 @wp.kernel
-def k_pool(lost: wp.array(dtype=float), nface: wp.array(dtype=float), pool: wp.array(dtype=float)):
+def k_pool(lost: wp.array(dtype=wp.int64), nface: wp.array(dtype=float), pool: wp.array(dtype=float)):
     """Excess that found no interface cell goes to all of them alike, at the next step."""
     b = wp.tid()
     pool[b] = 0.0
     if nface[b] > 0.0:
-        pool[b] = lost[b] / nface[b]
-        lost[b] = 0.0
+        pool[b] = float(lost[b]) / FIX / nface[b]
+        lost[b] = wp.int64(0)
     nface[b] = 0.0
 
 
@@ -547,7 +554,8 @@ class TankW:
         self.rho, self.ux, self.uy, self.eps, self.ra, self.over, self.give = Z(), Z(), Z(), Z(), Z(), Z(), Z()
         self.flag, self.flag2, self.fresh = Z(int), Z(int), Z(int)
         self.share, self.bvx, self.bvy, self.wvx, self.wvy, self.Hx, self.Hy, self.Kx, self.Ky = Z(), Z(), Z(), Z(), Z(), Z(), Z(), Z(), Z()
-        self.lost, self.nface, self.pool = (wp.zeros(self.B, dtype=float, device=dev) for _ in range(3))
+        self.nface, self.pool = (wp.zeros(self.B, dtype=float, device=dev) for _ in range(2))
+        self.lost = wp.zeros(self.B, dtype=wp.int64, device=dev)
         self.cx, self.cy = A(fs2d.CX.astype(np.int32), int), A(fs2d.CY.astype(np.int32), int)
         self.w, self.opp = A(fs2d.WQ.astype(np.float32)), A(fs2d.OPP.astype(np.int32), int)
         self.has_body = False
@@ -593,7 +601,7 @@ class TankW:
 
     def mass(self):
         typ, m = self.typ.numpy(), self.m.numpy()
-        return (m * ((typ == FLUID) | (typ == IFACE))).sum((1, 2)) + self.lost.numpy()
+        return (m * ((typ == FLUID) | (typ == IFACE))).sum((1, 2)) + self.lost.numpy() / float(FIX)
 
     def force(self):
         return self.Hx.numpy().sum((1, 2)), self.Hy.numpy().sum((1, 2))

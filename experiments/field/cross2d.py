@@ -23,7 +23,8 @@ import warp as wp
 
 import fs2d
 import fs2d_wp as fw
-from f2d import k_deposit, k_gather, cell_d, spring
+from f2d import cell_d, spring
+from fs2d_wp import FIX
 from fs2d import BODY, WALL
 
 MODES = 3                                                       # air, crossing, water
@@ -84,8 +85,103 @@ def k_per_weight(Wf: wp.array3d(dtype=float), Hx: wp.array3d(dtype=float), Hy: w
 
 
 @wp.kernel
+def k_deposit_i(X: wp.array3d(dtype=wp.vec2), V: wp.array3d(dtype=wp.vec2), d: wp.array3d(dtype=float), ns: int, area: float,
+                Wi: wp.array3d(dtype=wp.int64), Mxi: wp.array3d(dtype=wp.int64), Myi: wp.array3d(dtype=wp.int64)):
+    """f2d.k_deposit with its three sums in fixed point (fs2d_wp.FIX), so that they do not depend on the order threads add in."""
+    b, c, s = wp.tid()
+    bx = d.shape[2]
+    cj = c // bx
+    ci = c % bx
+    dd = d[b, cj, ci]
+    if dd <= 0.0:
+        return
+    fx = (float(s % ns) + 0.5) / float(ns)
+    fy = (float(s // ns) + 0.5) / float(ns)
+    w00 = (1.0 - fx) * (1.0 - fy)
+    w10 = fx * (1.0 - fy)
+    w01 = (1.0 - fx) * fy
+    w11 = fx * fy
+    p = w00 * X[b, cj, ci] + w10 * X[b, cj, ci + 1] + w01 * X[b, cj + 1, ci] + w11 * X[b, cj + 1, ci + 1]
+    v = w00 * V[b, cj, ci] + w10 * V[b, cj, ci + 1] + w01 * V[b, cj + 1, ci] + w11 * V[b, cj + 1, ci + 1]
+    gx = p[0] - 0.5
+    gy = p[1] - 0.5
+    i0 = int(wp.floor(gx))
+    j0 = int(wp.floor(gy))
+    ax = gx - float(i0)
+    ay = gy - float(j0)
+    ny = Wi.shape[1]
+    nx = Wi.shape[2]
+    for oy in range(2):
+        for ox in range(2):
+            w = ((1.0 - ax) + float(ox) * (2.0 * ax - 1.0)) * ((1.0 - ay) + float(oy) * (2.0 * ay - 1.0)) * dd * area
+            jj = ((j0 + oy) % ny + ny) % ny
+            ii = ((i0 + ox) % nx + nx) % nx
+            wp.atomic_add(Wi, b, jj, ii, wp.int64(w * FIX))
+            wp.atomic_add(Mxi, b, jj, ii, wp.int64(w * v[0] * FIX))
+            wp.atomic_add(Myi, b, jj, ii, wp.int64(w * v[1] * FIX))
+
+
+@wp.kernel
+def k_gather_i(X: wp.array3d(dtype=wp.vec2), d: wp.array3d(dtype=float), ns: int, area: float, Hx: wp.array3d(dtype=float), Hy: wp.array3d(dtype=float),
+               Fxi: wp.array3d(dtype=wp.int64), Fyi: wp.array3d(dtype=wp.int64)):
+    """f2d.k_gather with the nodes' sums in fixed point."""
+    b, c, s = wp.tid()
+    bx = d.shape[2]
+    cj = c // bx
+    ci = c % bx
+    dd = d[b, cj, ci]
+    if dd <= 0.0:
+        return
+    fx = (float(s % ns) + 0.5) / float(ns)
+    fy = (float(s // ns) + 0.5) / float(ns)
+    p = (1.0 - fx) * (1.0 - fy) * X[b, cj, ci] + fx * (1.0 - fy) * X[b, cj, ci + 1] + (1.0 - fx) * fy * X[b, cj + 1, ci] + fx * fy * X[b, cj + 1, ci + 1]
+    gx = p[0] - 0.5
+    gy = p[1] - 0.5
+    i0 = int(wp.floor(gx))
+    j0 = int(wp.floor(gy))
+    ax = gx - float(i0)
+    ay = gy - float(j0)
+    ny = Hx.shape[1]
+    nx = Hx.shape[2]
+    F = wp.vec2(0.0, 0.0)
+    for oy in range(2):
+        for ox in range(2):
+            w = ((1.0 - ax) + float(ox) * (2.0 * ax - 1.0)) * ((1.0 - ay) + float(oy) * (2.0 * ay - 1.0)) * dd * area
+            jj = ((j0 + oy) % ny + ny) % ny
+            ii = ((i0 + ox) % nx + nx) % nx
+            F += w * wp.vec2(Hx[b, jj, ii], Hy[b, jj, ii])
+    for oy in range(2):
+        for ox in range(2):
+            w = ((1.0 - fx) + float(ox) * (2.0 * fx - 1.0)) * ((1.0 - fy) + float(oy) * (2.0 * fy - 1.0))
+            wp.atomic_add(Fxi, b, cj + oy, ci + ox, wp.int64(w * F[0] * FIX))
+            wp.atomic_add(Fyi, b, cj + oy, ci + ox, wp.int64(w * F[1] * FIX))
+
+
+@wp.kernel
+def k_grid_float(Wi: wp.array3d(dtype=wp.int64), Mxi: wp.array3d(dtype=wp.int64), Myi: wp.array3d(dtype=wp.int64),
+                 Wf: wp.array3d(dtype=float), Mx: wp.array3d(dtype=float), My: wp.array3d(dtype=float)):
+    b, j, i = wp.tid()
+    Wf[b, j, i] = float(Wi[b, j, i]) / FIX
+    Mx[b, j, i] = float(Mxi[b, j, i]) / FIX
+    My[b, j, i] = float(Myi[b, j, i]) / FIX
+
+
+@wp.kernel
+def k_node_float(Fxi: wp.array3d(dtype=wp.int64), Fyi: wp.array3d(dtype=wp.int64), F: wp.array3d(dtype=wp.vec2)):
+    b, j, i = wp.tid()
+    F[b, j, i] = wp.vec2(float(Fxi[b, j, i]) / FIX, float(Fyi[b, j, i]) / FIX)
+
+
+@wp.kernel
+def k_tot_float(toti: wp.array2d(dtype=wp.int64), tot: wp.array2d(dtype=float)):
+    b = wp.tid()
+    tot[b, 0] = float(toti[b, 0]) / FIX
+    tot[b, 1] = float(toti[b, 1])
+
+
+@wp.kernel
 def k_wet(X: wp.array3d(dtype=wp.vec2), d: wp.array3d(dtype=float), wetg: wp.array3d(dtype=float), h: float,
-          wetc: wp.array3d(dtype=float), tot: wp.array2d(dtype=float)):
+          wetc: wp.array3d(dtype=float), tot: wp.array2d(dtype=wp.int64)):
     """How wet each body cell's surroundings are: the fluid's fill over a square one fluid cell wider than the cell."""
     b, j, i = wp.tid()
     wetc[b, j, i] = -1.0
@@ -107,8 +203,8 @@ def k_wet(X: wp.array3d(dtype=wp.vec2), d: wp.array3d(dtype=float), wetg: wp.arr
                 s += v
     if n > 0.0:
         wetc[b, j, i] = s / n
-        wp.atomic_add(tot, b, 0, s / n)
-        wp.atomic_add(tot, b, 1, 1.0)
+        wp.atomic_add(tot, b, 0, wp.int64(s / n * FIX))
+        wp.atomic_add(tot, b, 1, wp.int64(1))
 
 
 @wp.kernel
@@ -267,6 +363,9 @@ class World:
         self.Wf, self.Mx, self.My, self.wetg = Zg(), Zg(), Zg(), Zg()
         self.wetc, self.strain = Zc(), Zc()
         self.tot = wp.zeros((B, 2), dtype=float, device=dev)
+        Zi = lambda shape: wp.zeros(shape, dtype=wp.int64, device=dev)       # the sums threads share, in fixed point (fs2d_wp.FIX)
+        self.Wi, self.Mxi, self.Myi, self.toti = Zi((B, t.ny, t.nx)), Zi((B, t.ny, t.nx)), Zi((B, t.ny, t.nx)), Zi((B, 2))
+        self.Fxi, self.Fyi, self.Kxi, self.Kyi = (Zi((B, by + 1, bx + 1)) for _ in range(4))
         self.Facc, self.acc = wp.zeros((B, 1, 2), dtype=float, device=dev), wp.zeros((B, 3), dtype=float, device=dev)
         self.cdamp, self.kdiag, self.n, self.book = A(cdamp), kdiag, 0, 0
         self.gainw = wp.array(np.ones(B, np.float32), dtype=float, device=dev)
@@ -284,18 +383,22 @@ class World:
     def step(self):
         t, d, B = self.tank, self.tank.dev, self.B
         nodes, cells, grid = (B, self.by + 1, self.bx + 1), (B, self.by, self.bx), (B, t.ny, t.nx)
-        for a in (self.Wf, self.Mx, self.My, self.Ff, self.Kn, self.tot):
+        for a in (self.Wi, self.Mxi, self.Myi, self.Fxi, self.Fyi, self.Kxi, self.Kyi, self.toti):
             a.zero_()
         wp.launch(k_mean_vel, dim=nodes, inputs=[self.X, self.Xp, self.Xpp, self.V0], device=d)
-        wp.launch(k_deposit, dim=(B, self.by * self.bx, self.ns * self.ns), inputs=[self.X, self.V0, self.d, self.ns, self.area, self.Wf, self.Mx, self.My], device=d)
+        wp.launch(k_deposit_i, dim=(B, self.by * self.bx, self.ns * self.ns), inputs=[self.X, self.V0, self.d, self.ns, self.area, self.Wi, self.Mxi, self.Myi], device=d)
+        wp.launch(k_grid_float, dim=grid, inputs=[self.Wi, self.Mxi, self.Myi, self.Wf, self.Mx, self.My], device=d)
         wp.launch(k_fields, dim=grid, inputs=[self.Wf, self.Mx, self.My, t.share, t.bvx, t.bvy], device=d)
         t.has_body = True
         t.step()
         wp.launch(k_per_weight, dim=grid, inputs=[self.Wf, t.Hx, t.Hy, t.Kx, t.Ky, t.typ, t.eps, self.wetg, t.cx, t.cy], device=d)
-        wp.launch(k_gather, dim=(B, self.by * self.bx, self.ns * self.ns), inputs=[self.X, self.d, self.ns, self.area, t.Hx, t.Hy, self.Ff, self.Facc, 0], device=d)
-        wp.launch(k_gather, dim=(B, self.by * self.bx, self.ns * self.ns), inputs=[self.X, self.d, self.ns, self.area, t.Kx, t.Ky, self.Kn, self.Kacc, 0], device=d)
+        wp.launch(k_gather_i, dim=(B, self.by * self.bx, self.ns * self.ns), inputs=[self.X, self.d, self.ns, self.area, t.Hx, t.Hy, self.Fxi, self.Fyi], device=d)
+        wp.launch(k_gather_i, dim=(B, self.by * self.bx, self.ns * self.ns), inputs=[self.X, self.d, self.ns, self.area, t.Kx, t.Ky, self.Kxi, self.Kyi], device=d)
+        wp.launch(k_node_float, dim=nodes, inputs=[self.Fxi, self.Fyi, self.Ff], device=d)
+        wp.launch(k_node_float, dim=nodes, inputs=[self.Kxi, self.Kyi, self.Kn], device=d)
         wp.launch(k_filter, dim=nodes, inputs=[self.Ff, self.F1, self.F2, self.Fs], device=d)
-        wp.launch(k_wet, dim=cells, inputs=[self.X, self.d, self.wetg, self.h, self.wetc, self.tot], device=d)
+        wp.launch(k_wet, dim=cells, inputs=[self.X, self.d, self.wetg, self.h, self.wetc, self.toti], device=d)
+        wp.launch(k_tot_float, dim=B, inputs=[self.toti, self.tot], device=d)
         wp.launch(k_strain, dim=cells, inputs=[self.d, self.wetc, self.tot, self.amp, self.ph, self.om * self.n, self.gainw, self.gm, self.strain], device=d)
         for k in range(self.sub):
             a, b = ((self.X, self.V), (self.Xb, self.Vb)) if k % 2 == 0 else ((self.Xb, self.Vb), (self.X, self.V))
