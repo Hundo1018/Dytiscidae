@@ -266,7 +266,7 @@ def _sponge(nx, width, peak=0.1):
     return wp.array((peak * s * s).astype(np.float32), dtype=float, device=WDEV)
 
 
-def simulate(solid, amp, ph, fib, scale=1, periods=4, last=2, act=1.0, u0=0.0, g=0.0, grid=None, anchor=True):
+def simulate(solid, amp, ph, fib, scale=1, periods=4, last=2, act=1.0, u0=0.0, g=0.0, grid=None, anchor=True, record=None):
     """``B`` bodies side by side.  solid, amp, ph: [B, BZ, BY, BX]; fib: [B, BZ, BY, BX, 3] unit vectors.
     ``u0``: stream along x in body lengths per period; ``g``: weight less buoyancy per unit solid mass, along -z (lattice units)."""
     t_wall = time.time()
@@ -319,6 +319,8 @@ def simulate(solid, amp, ph, fib, scale=1, periods=4, last=2, act=1.0, u0=0.0, g
             a_, b_ = ((Xaw, Vaw), (Xbw, Vbw)) if k_ % 2 == 0 else ((Xbw, Vbw), (Xaw, Vaw))
             wp.launch(k_solid, dim=(B, X0.shape[0]), inputs=[a_[0], a_[1], b_[0], b_[1], Ffw, imw, dw, ampw, phw, fibw, BX, BY, BZ, om * (n + k_ / SUB), float(h),
                                                            1.0 / SUB, K, KD, KB, CD, grav, int(k_ == 0 and n >= n0), accw], device=WDEV)
+        if record is not None and n % record["every"] == 0:     # node positions of every body, for a film
+            record["frames"].append(Xa.detach().cpu().numpy().copy())
         if n % 100 == 99:
             bad = ~torch.isfinite(Xa).reshape(B, -1).all(1) | (Va.abs().reshape(B, -1).amax(1) > 1.0)
             if bad.any():

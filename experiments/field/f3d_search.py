@@ -188,6 +188,57 @@ def run(outdir, seeds, evals, batch, n_init=48):
                    s_per_sim=round((time.time() - t0) / max(sims, 1), 2), not_computed=sum(r["score"] is None for r in new)), flush=True)
 
 
+def again(outdir, seed=1, top=3):
+    """The best designs of a run computed again, and with the actuation off: PREREG_F3D.md's 'the best design can be made again'.
+    A score's own standard error is its thrust's, over the slope of thrust against stream speed where it crosses zero."""
+    rows = [json.loads(l) for a_ in ("kg", "rand") for l in open(Path(outdir) / f"{a_}_{seed}.jsonl")]
+    best = sorted([r for r in rows if r["score"] is not None], key=lambda r: -r["score"])[:top]
+    Z = np.array([r["z"] for r in best])
+    new, still = evaluate(Z), score_of(*decode(Z), act=0.0)
+    out = []
+    for r, n_, s in zip(best, new, still):
+        k = max(i for i, v in enumerate(r["net"]) if v is not None and v > 0.0) if r["score"] > 0 else 0
+        k1 = min(k + 1, len(U_SWIM) - 1)
+        slope = abs((r["net"][k1] - r["net"][k]) / (U_SWIM[k1] - U_SWIM[k])) if k1 != k and r["net"][k1] is not None else float("nan")
+        se = max(r["noise"][k] or 0.0, (r["noise"][k1] or 0.0)) / slope if slope == slope and slope > 0 else float("nan")
+        item = dict(stored=r["score"], again=n_["score"], se_speed=se, still=s["score"], still_net0=s["net"][0], net=r["net"], net_again=n_["net"], fill=r["fill"], strain=r["strain"],
+                    within_2se=bool(n_["score"] is not None and se == se and abs(n_["score"] - r["score"]) <= 2.0 * se))
+        out.append(item)
+        print(item, flush=True)
+    (Path(outdir) / "again.json").write_text(json.dumps(dict(code=code_sha(), rows=out), indent=1))
+    return out
+
+
+def film(outdir, dest, seed=1, periods=6, u0=None):
+    """The best design of a run, filmed: its solid cells from the side (x, y) and from above (x, z), in the stream it swims at."""
+    import imageio
+    rows = [json.loads(l) for a_ in ("kg", "rand") for l in open(Path(outdir) / f"{a_}_{seed}.jsonl")]
+    r = max([r for r in rows if r["score"] is not None], key=lambda r: r["score"])
+    s, a, p, fb = decode(np.array(r["z"])[None])
+    rec = dict(frames=[], every=f3d.T0 // 30)
+    u = max(r["score"], 0.0) if u0 is None else u0
+    f3d.simulate(s, a, p, fb, periods=periods, last=2, u0=u, record=rec, **KW)
+    h, zoom = f3d.H0, 3
+    cz, cy, cx = np.where(s[0] > 0)
+    node = lambda X, dz, dy, dx: X[0].reshape(BZ + 1, BY + 1, BX + 1, 3)[cz + dz, cy + dy, cx + dx]
+    wr = imageio.get_writer(dest, fps=30, quality=7, macro_block_size=2)
+    W, H = 3 * BX * h, 3 * max(BY, BZ) * h
+    for X in rec["frames"]:
+        c = sum(node(X, dz, dy, dx) for dz in (0, 1) for dy in (0, 1) for dx in (0, 1)) / 8.0     # cell centres
+        im = np.full((2 * H, W, 3), 255, np.uint8)
+        for panel, (ax, sh) in enumerate(((1, f3d.NY0 / 2), (2, f3d.NZ0 / 2))):                  # side view, then from above
+            px = np.clip((c[:, 0] - f3d.X00 + BX * h * 0.5).astype(int), 0, W - 1)
+            py = np.clip((H / 2 - (c[:, ax] - sh)).astype(int), 0, H - 1) + panel * H
+            depth = c[:, 3 - ax]
+            shade = (80 + 120 * (depth - depth.min()) / max(float(np.ptp(depth)), 1e-6)).astype(np.uint8)
+            for o in np.argsort(depth):
+                im[max(py[o] - 1, 0):py[o] + 2, max(px[o] - 1, 0):px[o] + 2] = (shade[o] // 3, shade[o] // 2, shade[o])
+        im[H - 1:H + 1] = 0
+        wr.append_data(np.kron(im, np.ones((zoom, zoom, 1), np.uint8)))
+    wr.close()
+    print(dict(film=str(dest), score=r["score"], stream=u, frames=len(rec["frames"]), fill=r["fill"]), flush=True)
+
+
 def code_sha():
     return hashlib.sha256(b"".join(Path(__file__).with_name(n).read_bytes() for n in ("f3d_search.py", "f3d.py"))).hexdigest()[:12]
 
@@ -237,6 +288,10 @@ if __name__ == "__main__":
     elif a[1] == "cost":
         for b in (int(v) for v in (a[2:] or ["16"])):
             cost(b)
+    elif a[1] == "again":                                        # again OUT [SEED]
+        again(a[2], *(int(v) for v in a[3:4]))
+    elif a[1] == "film":                                         # film OUT DEST.mp4 [SEED]
+        film(a[2], a[3], *(int(v) for v in a[4:5]))
     elif a[1] == "run":
         run(a[2], [int(v) for v in a[3].split(",")], int(a[4]), int(a[5]), *(int(v) for v in a[6:7]))
     else:
