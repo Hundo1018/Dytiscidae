@@ -112,7 +112,7 @@ def k_wet(X: wp.array3d(dtype=wp.vec2), d: wp.array3d(dtype=float), wetg: wp.arr
 
 @wp.kernel
 def k_strain(d: wp.array3d(dtype=float), wetc: wp.array3d(dtype=float), tot: wp.array2d(dtype=float), amp: wp.array4d(dtype=float), ph: wp.array4d(dtype=float),
-             wt: float, gain: float, strain: wp.array3d(dtype=float)):
+             wt: float, gain: wp.array(dtype=float), strain: wp.array3d(dtype=float)):
     """A cell's active strain now: its air, crossing and water fields, weighed (1-w)^2, 2w(1-w), w^2 by its wetness w."""
     b, j, i = wp.tid()
     strain[b, j, i] = 0.0
@@ -124,7 +124,7 @@ def k_strain(d: wp.array3d(dtype=float), wetc: wp.array3d(dtype=float), tot: wp.
     e = (1.0 - w) * (1.0 - w) * amp[b, 0, j, i] * wp.sin(wt - ph[b, 0, j, i])
     e += 2.0 * w * (1.0 - w) * amp[b, 1, j, i] * wp.sin(wt - ph[b, 1, j, i])
     e += w * w * amp[b, 2, j, i] * wp.sin(wt - ph[b, 2, j, i])
-    strain[b, j, i] = gain * e
+    strain[b, j, i] = gain[b] * e
 
 
 @wp.kernel
@@ -159,9 +159,8 @@ def k_solid_free(X: wp.array3d(dtype=wp.vec2), V: wp.array3d(dtype=wp.vec2), Xn:
         Xn[b, j, i] = x
         Vn[b, j, i] = v
         return
-    dv = v - V0[b, j, i]                                        # the fluid's force was taken at the velocity the node had when the fluid
-    F = Fs[b, j, i] - wp.vec2(Kn[b, j, i][0] * dv[0], Kn[b, j, i][1] * dv[1])   # stepped; it falls as the node speeds up within the step
-    loss = float(0.0)                                           # (2026-12-21: without this a body of 0.15 the water's density diverged)
+    F = Fs[b, j, i]
+    loss = float(0.0)
     smax = float(0.0)
     for sg in range(2):
         ic = i - sg
@@ -197,7 +196,13 @@ def k_solid_free(X: wp.array3d(dtype=wp.vec2), V: wp.array3d(dtype=wp.vec2), Xn:
                 F += wp.vec2(r[0], r[1])
                 loss += r[2]
                 smax = wp.max(smax, r[3])
-    vn = v + dt * (im * F + wp.vec2(0.0, -grav))
+    # The fluid's force was taken at the velocity V0 the node had when the fluid stepped, and falls by Kn for each unit the node
+    # speeds up within the step.  That term is taken implicitly: explicitly a body of 0.15 the water's density diverged without
+    # it (2026-12-21), and one of 0.04 diverged with it.
+    kn = Kn[b, j, i]
+    v0 = V0[b, j, i]
+    vn = wp.vec2((v[0] + dt * im * (F[0] + kn[0] * v0[0])) / (1.0 + dt * im * kn[0]),
+                 (v[1] + dt * (im * (F[1] + kn[1] * v0[1]) - grav)) / (1.0 + dt * im * kn[1]))
     Vn[b, j, i] = vn
     Xn[b, j, i] = x + dt * vn
     if book == 1:
@@ -212,21 +217,22 @@ class World:
 
     def __init__(self, tanks, solid, stiff, amp, ph, origin, density=0.5, period=1800, soft=0.02, cdamp=0.1, kdiag=1.0, device=None):
         self.tank = t = fw.TankW(tanks, device)
-        d = dev = t.dev
+        dev = t.dev
         self.B, (self.by, self.bx) = t.B, solid.shape[1:]
         B, by, bx, h = self.B, self.by, self.bx, float(H0)
-        self.h, self.om, self.g, self.density = h, 2.0 * math.pi / period, t.g, density
+        self.h, self.om, self.g, self.period = h, 2.0 * math.pi / period, t.g, period
         A = lambda x, dt=float: wp.array(np.ascontiguousarray(x), dtype=dt, device=dev)
         solid = np.asarray(solid, np.float32)
+        rho = np.broadcast_to(np.asarray(density, np.float32).reshape(-1, 1, 1), (B, 1, 1))
         dp = np.pad(solid, ((0, 0), (1, 1), (1, 1)))
-        mn = density * h * h * 0.25 * (dp[:, :-1, :-1] + dp[:, :-1, 1:] + dp[:, 1:, :-1] + dp[:, 1:, 1:])
-        self.node_mass = mn
-        # the stiffest spring the solid's explicit step carries with a margin: omega dt < 0.5 for a node on eight springs
-        self.k_hard = 0.25 * density * h * h * (0.5 * SUB) ** 2 / 8.0 * 4.0
+        mn = rho * h * h * 0.25 * (dp[:, :-1, :-1] + dp[:, :-1, 1:] + dp[:, 1:, :-1] + dp[:, 1:, 1:])
+        self.node_mass, self.density = mn, rho.reshape(B)
+        # the stiffest spring the solid's explicit step carries with a margin: 8 k / m < (0.5 SUB)^2 for an inner node (m = rho h^2)
+        self.k_hard = rho * h * h * (0.5 * SUB) ** 2 / 8.0
         kc = solid * self.k_hard * soft ** (1.0 - np.clip(np.asarray(stiff, np.float32), 0.0, 1.0))      # log scale from soft * k_hard to k_hard
         gy, gx = np.meshgrid(np.arange(by + 1), np.arange(bx + 1), indexing="ij")
-        X0 = np.stack([origin[0] + gx * h, origin[1] + gy * h], -1).astype(np.float32)
-        X0 = np.broadcast_to(X0, (B, by + 1, bx + 1, 2)).copy()
+        org = np.broadcast_to(np.asarray(origin, np.float32).reshape(-1, 2), (B, 2))
+        X0 = np.stack([org[:, 0, None, None] + gx[None] * h, org[:, 1, None, None] + gy[None] * h], -1).astype(np.float32)
         Zn = lambda: wp.zeros((B, by + 1, bx + 1), dtype=wp.vec2, device=dev)
         Zg = lambda: wp.zeros((B, t.ny, t.nx), dtype=float, device=dev)
         Zc = lambda: wp.zeros((B, by, bx), dtype=float, device=dev)
@@ -239,8 +245,17 @@ class World:
         self.wetc, self.strain = Zc(), Zc()
         self.tot = wp.zeros((B, 2), dtype=float, device=dev)
         self.Facc, self.acc = wp.zeros((B, 1, 2), dtype=float, device=dev), wp.zeros((B, 3), dtype=float, device=dev)
-        self.cdamp, self.kdiag, self.gain, self.n = cdamp, kdiag, 1.0, 0
+        self.cdamp, self.kdiag, self.n, self.book = cdamp, kdiag, 0, 0
+        self.gainw = wp.array(np.ones(B, np.float32), dtype=float, device=dev)
         self.ns, self.area = int(h), 1.0
+
+    @property
+    def gain(self):
+        return self.gainw.numpy()
+
+    @gain.setter
+    def gain(self, v):
+        self.gainw.assign(np.broadcast_to(np.asarray(v, np.float32), (self.B,)).copy())
 
     def step(self):
         t, d, B = self.tank, self.tank.dev, self.B
@@ -257,12 +272,17 @@ class World:
         wp.copy(self.V0, self.V)
         wp.launch(k_filter, dim=nodes, inputs=[self.Ff, self.F1, self.F2, self.Fs], device=d)
         wp.launch(k_wet, dim=cells, inputs=[self.X, self.d, self.wetg, self.h, self.wetc, self.tot], device=d)
-        wp.launch(k_strain, dim=cells, inputs=[self.d, self.wetc, self.tot, self.amp, self.ph, self.om * self.n, self.gain, self.strain], device=d)
+        wp.launch(k_strain, dim=cells, inputs=[self.d, self.wetc, self.tot, self.amp, self.ph, self.om * self.n, self.gainw, self.strain], device=d)
         for k in range(SUB):
             a, b = ((self.X, self.V), (self.Xb, self.Vb)) if k % 2 == 0 else ((self.Xb, self.Vb), (self.X, self.V))
             wp.launch(k_solid_free, dim=nodes, inputs=[a[0], a[1], b[0], b[1], self.Fs, self.Kn, self.V0, self.inv_m, self.kc, self.strain, self.h, 1.0 / SUB,
-                                                       self.kdiag, self.cdamp, self.g, int(k == 0), self.acc], device=d)
+                                                       self.kdiag, self.cdamp, self.g, int(k == 0 and self.book == 1), self.acc], device=d)
         self.n += 1
+
+    def wetness(self):
+        """How wet each body's surroundings are, on average over its cells (0 in air, 1 under water)."""
+        t = self.tot.numpy()
+        return t[:, 0] / np.maximum(t[:, 1], 1.0)
 
     def centre(self):
         """Each body's centre of mass [B, 2] and its velocity."""
@@ -355,11 +375,155 @@ def film(out, steps=18000, every=45, density=0.5):
                wet_mean=float(w.tot.numpy()[0, 0] / max(w.tot.numpy()[0, 1], 1.0)), strain_max=float(w.acc.numpy()[0, 2])), flush=True)
 
 
+# ------------------------------------------------------------------ PREREG_CROSS2D.md: design vector, episodes, scores
+BX, BY, EPS = 28, 14, 0.15
+NM, NS, NA = 12, 6, 5
+NZ = NM + NS + MODES * (NA + 2) + 1
+NX, NY, DEPTH, DROP, PERIOD = 322, 202, 80, 50, 1500
+SCORES = ("swim", "rise", "air", "dive")
+
+
+def _basis(lc, m):
+    yy, xx = np.mgrid[0:BY, 0:BX] + 0.5
+    P = np.stack([xx.ravel(), yy.ravel()], 1)
+    lam, psi = np.linalg.eigh(np.exp(-((P[:, None] - P[None]) ** 2).sum(-1) / lc ** 2))
+    b = psi[:, ::-1][:, :m] * np.sqrt(lam[::-1][:m])
+    return b / math.sqrt((b ** 2).sum(1).mean() / 3.0)          # unit variance for z uniform on [-1, 1]
+
+
+B_M, B_S, B_A = _basis(5.0, NM), _basis(10.0, NS), _basis(8.0, NA)
+_yy, _xx = np.mgrid[0:BY, 0:BX] + 0.5
+EDGE = 4.0 * np.clip(1.0 - np.minimum.reduce([_xx, BX - _xx, _yy, BY - _yy]) / 2.5, 0.0, 1.0)      # no body at the domain's edge
+CUT = -0.3
+
+
+def decode(Z):
+    """Design vectors [n, NZ] -> dict(solid, stiff [n, BY, BX], amp, ph [n, MODES, BY, BX], density [n], ok [n], long, tall in body cells)."""
+    from scipy import ndimage
+    Z = np.atleast_2d(np.asarray(Z, float))
+    n = len(Z)
+    solid = ((Z[:, :NM] @ B_M.T).reshape(n, BY, BX) - EDGE[None]) > CUT
+    ok, long_, tall, low = np.zeros(n, bool), np.ones(n), np.ones(n), np.zeros(n, int)
+    for i in range(n):
+        lab, k = ndimage.label(solid[i])
+        if k == 0:
+            solid[i] = False
+            continue
+        sizes = ndimage.sum(solid[i], lab, range(1, k + 1))
+        solid[i] = lab == 1 + int(np.argmax(sizes))
+        rows, cols = np.where(solid[i].any(1))[0], np.where(solid[i].any(0))[0]
+        ok[i], long_[i], tall[i], low[i] = solid[i].sum() >= 12, len(cols), len(rows), rows.min()
+    stiff = 1.0 / (1.0 + np.exp(-2.0 * (Z[:, NM:NM + NS] @ B_S.T).reshape(n, BY, BX)))
+    x = (np.arange(BX) + 0.5) / BX
+    amp, ph = np.zeros((n, MODES, BY, BX), np.float32), np.zeros((n, MODES, BY, BX), np.float32)
+    for m in range(MODES):
+        z = Z[:, NM + NS + m * (NA + 2): NM + NS + (m + 1) * (NA + 2)]
+        amp[:, m] = EPS * np.tanh(1.5 * (z[:, :NA] @ B_A.T)).reshape(n, BY, BX)
+        ph[:, m] = 2.0 * math.pi * 1.5 * z[:, NA, None, None] * x[None, None] + math.pi * z[:, NA + 1, None, None]
+    density = 0.03 * (1.0 / 0.03) ** ((Z[:, -1] + 1.0) / 2.0)
+    return dict(solid=solid.astype(np.float32), stiff=stiff.astype(np.float32), amp=amp, ph=ph, density=density, ok=ok, long=long_, tall=tall, low=low)
+
+
+def _run(D, start, periods, schedule, book=None, period=PERIOD, record=None):
+    """One kind of episode for every design in ``D``; returns the traces read every 25 steps."""
+    n = len(D["density"])
+    surface = 1.0 + DEPTH
+    if start == "afloat":                                       # a block of this density would sit this deep
+        bottom = surface - D["density"] * D["tall"] * H0
+    else:
+        bottom = surface + DROP + 0.0 * D["density"]
+    origin = np.stack([np.full(n, NX / 2 - BX * H0 / 2), bottom - D["low"] * H0], 1)
+    tank = still_tank(NX, NY, DEPTH)
+    w = World([tank] * n, D["solid"], D["stiff"], D["amp"], D["ph"], origin, density=D["density"], period=period)
+    m = w.node_mass
+    M = np.maximum(m.sum((1, 2)), 1e-9)
+    left = m * (np.arange(BX + 1)[None, None] <= (D["long"][:, None, None] / 2 + np.array([np.where(s.any(0))[0].min() if s.any() else 0 for s in D["solid"]])[:, None, None]))
+    tr = dict(t=[], x=[], y=[], wet=[], pitch=[], work=[])
+    failed = ~D["ok"]
+    for k in range(int(periods * period)):
+        w.gain = np.where(failed, 0.0, schedule(k / period))
+        w.book = int(book is not None and book[0] <= k / period < book[1])
+        w.step()
+        if k % 25 == 24:
+            X, V = w.X.numpy(), w.V.numpy()
+            bad = ~np.isfinite(X).reshape(n, -1).all(1) | (np.abs(V).reshape(n, -1).max(1) > 1.0)
+            failed |= bad
+            X = np.nan_to_num(X, nan=0.0, posinf=0.0, neginf=0.0)
+            c = (X * m[..., None]).sum((1, 2)) / M[:, None]
+            cl = (X * left[..., None]).sum((1, 2)) / np.maximum(left.sum((1, 2)), 1e-9)[:, None]
+            cr = (X * (m - left)[..., None]).sum((1, 2)) / np.maximum((m - left).sum((1, 2)), 1e-9)[:, None]
+            tr["t"].append((k + 1) / period)
+            tr["x"].append(c[:, 0]), tr["y"].append(c[:, 1]), tr["wet"].append(w.wetness())
+            tr["pitch"].append(np.arctan2(cr[:, 1] - cl[:, 1], cr[:, 0] - cl[:, 0]))
+            a = w.acc.numpy()
+            tr["work"].append(a[:, 0] + a[:, 1])
+            if record is not None and k % record["every"] == 24:
+                record["frames"].append(frame(w, zoom=record.get("zoom", 3), b=record.get("b", 0)))
+    out = {q: np.array(v) for q, v in tr.items()}
+    out["failed"], out["mass"], out["strain"] = failed, M, w.acc.numpy()[:, 2]
+    return out
+
+
+def evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD):
+    """The three episodes and four scores of PREREG_CROSS2D.md for design vectors ``Z``; one dict a design."""
+    D = decode(Z)
+    n = len(D["density"])
+    on = 0.0 if still else 1.0
+    A = _run(D, "afloat", swim_periods, lambda t: on * float(np.clip(t - 2.0, 0.0, 1.0)), book=(4.0, swim_periods), period=period, record=record and record.get("A"))
+    Bq = _run(D, "aloft", 8, lambda t: on * float(np.clip(t / 0.1, 0.0, 1.0)), period=period, record=record and record.get("B"))
+    C = _run(D, "aloft", 3, lambda t: 0.0, period=period)
+    BL = D["long"] * H0
+    t = A["t"]
+    at = lambda tt: int(np.argmin(np.abs(t - tt)))
+    span = swim_periods - 4.0
+    dx = A["x"][at(swim_periods)] - A["x"][at(4.0)]
+    swim = np.abs(dx) / span / BL
+    rise = (A["y"][at(2.0):].max(0) - A["y"][at(2.0)]) / BL
+    work = A["work"][-1]
+    cot = np.where(swim >= 0.02, work / (A["mass"] * np.maximum(np.abs(dx), 1e-9)), np.nan)
+    surface = 1.0 + DEPTH
+
+    def fall(R):
+        wet = R["wet"] > 0.05
+        first = np.where(wet.any(0), wet.argmax(0), len(R["t"]) - 1)
+        air_t = R["t"][first]
+        depth = np.array([max(0.0, float((surface - R["y"][first[i]:, i]).max())) for i in range(n)])
+        return air_t, depth
+    (ab, db), (ac, dc) = fall(Bq), fall(C)
+    failed = A["failed"] | Bq["failed"] | C["failed"]
+    rows = []
+    for i in range(n):
+        z = failed[i]
+        rows.append(dict(swim=0.0 if z else float(swim[i]), rise=0.0 if z else float(rise[i]), air=0.0 if z else float(ab[i] - ac[i]), dive=0.0 if z else float((db[i] - dc[i]) / BL[i]),
+                         cot=None if z or not np.isfinite(cot[i]) else float(cot[i]), dx=float(dx[i]), pitch_range=float(np.ptp(A["pitch"][at(4.0):, i])),
+                         air_time=float(ab[i]), air_time_still=float(ac[i]), depth=float(db[i]), depth_still=float(dc[i]),
+                         strain=float(max(A["strain"][i], Bq["strain"][i])), failed=bool(z), density=float(D["density"][i]),
+                         area=float(D["solid"][i].mean()), long=int(D["long"][i]), tall=int(D["tall"][i]), stiff_mean=float((D["stiff"][i] * D["solid"][i]).sum() / max(D["solid"][i].sum(), 1.0))))
+    return rows
+
+
+def pilot(out, n=48, seed=0, period=PERIOD):
+    """Random designs through the whole evaluation: does it run, and how are the four scores spread before any search?"""
+    import json
+    import time
+    rng = np.random.default_rng(seed)
+    Z = rng.uniform(-1.0, 1.0, (n, NZ))
+    t = time.time()
+    rows = evaluate(Z, period=period)
+    with open(out, "w") as fh:
+        for z, r in zip(Z, rows):
+            fh.write(json.dumps(dict(r, z=[round(float(v), 5) for v in z])) + "\n")
+    print(dict(n=n, wall_s=round(time.time() - t, 1), failed=int(sum(r["failed"] for r in rows)),
+               **{q: [round(float(v), 4) for v in np.quantile([r[q] for r in rows], [0.0, 0.5, 0.9, 1.0])] for q in SCORES}), flush=True)
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "float":
         for rho in (float(v) for v in (sys.argv[2:] or ["0.5"])):
             print(check_float(rho), flush=True)
     elif sys.argv[1] == "film":
         film(sys.argv[2], *(int(v) for v in sys.argv[3:4]))
+    elif sys.argv[1] == "pilot":
+        pilot(sys.argv[2], int(sys.argv[3]), *(int(v) for v in sys.argv[4:6]))
     else:
         sys.exit(f"unknown command {sys.argv[1]}")
