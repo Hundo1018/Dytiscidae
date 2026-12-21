@@ -592,20 +592,46 @@ def bench_body(nx=122, ny=66, depth=40, wide=32, tall=16):
     return dict(held=held, free=free, held_passed=bool(ok), passed=bool(ok and free["ran_through"] and abs(np.mean(trace[-8:]) - 0.5 * tall) <= 1.0))
 
 
-BENCH = dict(block=bench_block, rest=bench_rest, wave=bench_wave, dam=bench_dam, air=bench_air, body=bench_body)
+def _tow(medium, D=16, U=0.04, nx=402, ny=162, travel=12.0):
+    """A cylinder towed through still water or still air at Reynolds number 100; returns its drag coefficient."""
+    nu = U * D / 100.0
+    fill = np.ones((ny, nx)) if medium == "water" else np.zeros((ny, nx))
+    s = Tank(fill, 0.0, nu, air=None if medium == "water" else 1.0, air_nu=1.0)
+    b = Rigid(lambda dx, dy: dx * dx + dy * dy <= (D / 2) ** 2, (1.5 * D + 2, (ny - 1) / 2))
+    s.add_body(b)
+    fx, steps = [], int(travel * D / U) + 250
+    for k in range(steps):
+        b.vel[0] = U * min(1.0, 0.5 - 0.5 * math.cos(math.pi * min(k, 500) / 500.0))
+        s.step()
+        fx.append(b.force[0])
+    cd = -2.0 * np.array(fx) / (U * U * D)
+    last = cd[-steps // 3:]
+    return dict(medium=medium, D=D, U=U, nu=nu, steps=steps, cd=float(last.mean()), cd_spread=float(last.std()), cd_by_sixth=[round(float(v.mean()), 3) for v in np.array_split(cd, 6)],
+                water_change=(s.mass() / (fill.sum() - 0.0) - 1.0) if medium == "water" else None)
+
+
+def bench_drag():
+    """9 of the second amendment: the same cylinder at the same Reynolds number in water and in air."""
+    w, a = _tow("water"), _tow("air")
+    out = dict(water=w, air=a, air_over_water=a["cd"] / w["cd"])
+    out["passed"] = bool(1.2 <= w["cd"] <= 1.7 and abs(out["air_over_water"] - 1.0) <= 0.03)
+    return out
+
+
+BENCH = dict(block=bench_block, rest=bench_rest, wave=bench_wave, dam=bench_dam, air=bench_air, body=bench_body, drag=bench_drag)
 
 if __name__ == "__main__":
     if sys.argv[1] == "film":
         film(sys.argv[2], sys.argv[3])
         sys.exit(0)
-    which = [w for w in BENCH if w not in ("air", "body")] if sys.argv[1] == "all" else [sys.argv[1]]
+    which = [w for w in BENCH if w not in ("air", "body", "drag")] if sys.argv[1] == "all" else [sys.argv[1]]
     if any(w not in BENCH for w in which):
         sys.exit(f"unknown command {sys.argv[1]}")
     for w in which:
         t = time.time()
         r = BENCH[w]()
         r["wall_s"] = round(time.time() - t, 1)
-        print(w, json.dumps({k: v for k, v in r.items() if k not in ("coarse", "fine")} | {k: {q: v for q, v in r[k].items() if q not in ("T", "Z", "H", "H_wall")} for k in ("coarse", "fine") if k in r}), flush=True)
+        print(w, json.dumps({k: v for k, v in r.items() if k not in ("coarse", "fine")} | {k: {q: v for q, v in r[k].items() if q not in ("T", "Z", "H", "H_wall")} for k in ("coarse", "fine") if k in r}, default=float), flush=True)
         if len(sys.argv) > 2:
             Path(sys.argv[2]).mkdir(parents=True, exist_ok=True)
             Path(sys.argv[2], f"{w}.json").write_text(json.dumps(r, indent=1))
