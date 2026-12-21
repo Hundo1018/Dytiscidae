@@ -6,7 +6,7 @@
     python experiments/field/fs2d.py dam          # benchmark 3: a collapsing column, two resolutions
     python experiments/field/fs2d.py all OUTDIR   # all four, one json each
     python experiments/field/fs2d.py air OUTDIR   # the amendment's 6, 7, 8: the air as a second fluid (about 15 minutes)
-    python experiments/field/fs2d.py film dam|wave|wave_big OUT.mp4
+    python experiments/field/fs2d.py film dam|wave|wave_big|float|entry OUT.mp4
 
 The numpy reference of PREREG_FS2D.md, double precision, CPU.  Every cell is GAS, FLUID, IFACE or WALL.  An interface
 cell carries a mass ``m`` beside its distributions; mass moves only between fluid and interface cells, with what the
@@ -31,6 +31,7 @@ CY = np.array([0, 0, 1, 0, -1, 1, 1, -1, -1])
 WQ = np.array([4 / 9] + [1 / 9] * 4 + [1 / 36] * 4)
 OPP = np.array([0, 3, 4, 1, 2, 7, 8, 5, 6])
 CS2 = 0.02                                                      # f2d.py's eddy-viscosity constant
+SLIVER = True                                                   # buoyancy of the part of a body its whole cells miss
 WEIGH = True                                                    # gravity on an interface cell in proportion to its fill
 KAPPA = 1e-3                                                    # how far past full or empty a cell goes before it converts
 
@@ -56,14 +57,23 @@ class Rigid:
     """A rigid shape that does not turn: ``inside(dx, dy)`` about its centre ``pos``, moving at ``vel``.  With a ``mass`` it is
     moved by the fluid's force and its weight along the axes named in ``free``; without one it keeps the velocity it was given."""
 
-    def __init__(self, inside, pos, vel=(0.0, 0.0), mass=None, free=(False, True), virtual=2.0):
+    def __init__(self, inside, pos, vel=(0.0, 0.0), mass=None, free=(False, True), virtual=0.0):
         self.inside, self.pos, self.vel, self.mass, self.free = inside, list(map(float, pos)), list(map(float, vel)), mass, free
         self.virtual, self.acc = virtual, [0.0, 0.0]            # virtual mass, in water masses of the body's own area
-        self.force, self.force_air = (0.0, 0.0), (0.0, 0.0)
+        self.force, self.force_air, self.last = (0.0, 0.0), (0.0, 0.0), ((0.0, 0.0), (0.0, 0.0))   # force: water and air together, mean of two steps
+
+    def cover(self, ny, nx, sub=4):
+        """The share of each cell the shape covers, from sub x sub points a cell."""
+        x, y = np.meshgrid(np.arange(nx, dtype=float), np.arange(ny, dtype=float))
+        c = np.zeros((ny, nx))
+        for a in (np.arange(sub) + 0.5) / sub - 0.5:
+            for b in (np.arange(sub) + 0.5) / sub - 0.5:
+                c += self.inside(x + a - self.pos[0], y + b - self.pos[1])
+        return c / (sub * sub)
 
     def mask(self, ny, nx):
-        x, y = np.meshgrid(np.arange(nx, dtype=float), np.arange(ny, dtype=float))
-        return self.inside(x - self.pos[0], y - self.pos[1])
+        self.share = self.cover(ny, nx)
+        return self.share >= 0.5
 
 
 class Tank:
@@ -289,12 +299,24 @@ class Tank:
             self._air(self._was, np.where(there, bvx, ux), np.where(there, bvy, wy))
         if self.body is not None:
             b = self.body
-            b.force = (fx, fy)
-            if b.mass is not None:
-                tot = (fx + b.force_air[0], fy + b.force_air[1] - b.mass * g)
-                mv = b.virtual * float((typ == BODY).sum())     # a virtual mass on both sides of Newton's law: the fluid's force answers
-                b.acc = [(tot[k] + mv * b.acc[k]) / (b.mass + mv) if b.free[k] else 0.0 for k in (0, 1)]   # the body's acceleration within the
-                b.vel = [b.vel[k] + b.acc[k] for k in (0, 1)]   # step, and taken explicitly a body lighter than its added mass diverges
+            is_body = typ == BODY                               # the body's cells are whole cells; its true edge lies up to half a cell off.
+            sliver = b.share - is_body                          # The weight of the fluid in that sliver is the buoyancy the cells miss
+            if SLIVER and sliver.any():                         # (2026-12-21: without it a box set 5.3 deep floated as one 5.0 deep)
+                full = self.fill()
+                n, w = np.zeros(typ.shape), np.zeros(typ.shape)
+                for i in range(1, 9):
+                    ok = at((~is_body & (typ != WALL)).astype(float), i)
+                    n, w = n + ok, w + ok * at(full, i)
+                wet_here = np.where(is_body, w / np.maximum(n, 1.0), full)   # how wet the place is: its own fill, or its free neighbours'
+                fy += g * float((sliver * (wet_here + (self.r or 0.0) * (1.0 - wet_here))).sum())
+            now = (fx + b.force_air[0], fy + b.force_air[1])
+            b.force = tuple(0.75 * now[k] + 0.5 * b.last[0][k] - 0.25 * b.last[1][k] for k in (0, 1))   # three steps weighed so that what
+            b.last = (now, b.last[0])                           # alternates from step to step cancels (bounce-back leaves such a momentum:
+            if b.mass is not None:                              # +-4 g W measured on a 32-wide box) and a steady trend is not delayed
+                tot = (b.force[0], b.force[1] - b.mass * g)
+                mv = b.virtual * float((typ == BODY).sum())     # optional virtual mass on both sides of Newton's law (0: none)
+                b.acc = [(tot[k] + mv * b.acc[k]) / (b.mass + mv) if b.free[k] else 0.0 for k in (0, 1)]
+                b.vel = [b.vel[k] + b.acc[k] for k in (0, 1)]
             b.pos = [b.pos[0] + b.vel[0], b.pos[1] + b.vel[1]]
         self.t += 1
 
@@ -431,13 +453,36 @@ def bench_dam():
     return out
 
 
+def float_tank(ratio=0.5, start=5.3, air=1.0 / 800.0, nx=122, ny=66, depth=40, wide=32, tall=16):
+    """A box of ``ratio`` times the water's density let go ``start`` cells deep in a tank at rest."""
+    g = 0.05 ** 2 / depth
+    y = np.arange(ny)[:, None] + np.zeros((1, nx))
+    s = Tank(depth + 1.0 - y, g, 0.01, depth=depth + 0.5 - y, air=air)
+    s.add_body(Rigid(lambda dx, dy: (np.abs(dx) <= wide / 2) & (np.abs(dy) <= tall / 2), ((nx - 1) / 2, 0.5 + depth - start + tall / 2), mass=ratio * wide * tall))
+    return s
+
+
+def entry_tank(ratio=0.6, D=20, drop=0.03, air=1.0 / 800.0, nx=202, ny=132, depth=70):
+    """A cylinder of ``ratio`` times the water's density, moving down at ``drop``, a diameter above the water."""
+    g = 0.05 ** 2 / 40
+    y = np.arange(ny)[:, None] + np.zeros((1, nx))
+    s = Tank(depth + 1.0 - y, g, 0.01, depth=depth + 0.5 - y, air=air)
+    s.add_body(Rigid(lambda dx, dy: dx * dx + dy * dy <= (D / 2) ** 2, ((nx - 1) / 2, 0.5 + depth + 1.5 * D), vel=(0.0, -drop), mass=ratio * math.pi * D * D / 4))
+    return s
+
+
 def film(what, out, zoom=None):
-    """A film of a benchmark as it was run: water coloured by its speed, air white, walls dark.  ``what``: dam, wave or wave_big."""
+    """A film of a run: water coloured by its speed, air by its own speed in greys, the body black, walls dark.
+    ``what``: dam, wave, wave_big, float or entry."""
     import imageio
     from matplotlib import cm
     if what == "dam":
         s = dam_tank(80)
         steps, every, top = int(3.4 / math.sqrt(2.0 * s.g / 80)), 12, 0.15
+    elif what == "float":
+        s, steps, every, top = float_tank(), 16000, 40, 0.01
+    elif what == "entry":
+        s, steps, every, top = entry_tank(), 14000, 35, 0.04
     else:
         s, _, _, period = wave_tank(128, swing=0.04 if what == "wave" else 0.25)
         steps, every, top = int(4 * period), 60, 0.02 if what == "wave" else 0.08
@@ -450,13 +495,24 @@ def film(what, out, zoom=None):
             _, ux, uy = macros(s.f, wet)
             col = cm.viridis(np.clip(np.sqrt(ux * ux + uy * uy) / top, 0.0, 1.0))[..., :3]
             fill = s.fill()[..., None]
-            im = col * fill + 1.0 * (1.0 - fill)
+            sky = np.ones(s.typ.shape)
+            if s.r is not None:
+                has = (s.typ == GAS) | (s.typ == IFACE)
+                ra = np.where(has, s.a.sum(0), 1.0)
+                vx, vy = (s.a * CX[:, None, None]).sum(0) / ra, (s.a * CY[:, None, None]).sum(0) / ra
+                sky = 1.0 - 0.45 * np.clip(np.sqrt(vx * vx + vy * vy) / top, 0.0, 1.0) * has
+            im = col * fill + sky[..., None] * (1.0 - fill)
             im[s.typ == WALL] = 0.25
+            im[s.typ == BODY] = 0.0
             im = np.kron(im[::-1], np.ones((zoom, zoom, 1)))
             im = im[: im.shape[0] // 2 * 2, : im.shape[1] // 2 * 2]
             wr.append_data((im * 255).astype(np.uint8))
         s.step()
+        if s.body is not None and not np.isfinite(s.body.pos[1]):
+            break
     wr.close()
+    if s.body is not None:
+        print(what, "steps", s.t, "body at", [round(v, 2) for v in s.body.pos], "speed", [round(v, 4) for v in s.body.vel], flush=True)
 
 
 def _mode_period(L, air, air_nu, periods=3.0):
@@ -524,14 +580,15 @@ def bench_body(nx=122, ny=66, depth=40, wide=32, tall=16):
     b = Rigid(box, ((nx - 1) / 2, 0.5 + depth - 5.3 + tall / 2), mass=0.5 * wide * tall)
     s.add_body(b)
     trace = []
-    for k in range(12000):
+    for k in range(24000):
         s.step()
-        if k % 250 == 0:
+        if k % 500 == 0:
             trace.append(float(s.fill()[1:-1, 3:20].sum(0).mean() - (b.pos[1] - tall / 2 - 0.5)))
         if not np.isfinite(b.pos[1]) or abs(b.vel[1]) > 0.02:
             break
-    free = dict(archimedes=0.5 * tall, draught_every_250_steps=[round(v, 2) for v in trace], stopped_at=s.t, ran_through=bool(s.t == 12000))
-    ok = all(abs(h["draught_the_force_means"] - h["draught_of_its_cells"]) <= 0.1 for h in held)
+    free = dict(archimedes=0.5 * tall, draught_every_500_steps=[round(v, 2) for v in trace], stopped_at=s.t, ran_through=bool(s.t == 24000),
+                cells_changed_hands=[round(v) for v in s.wbudget])
+    ok = all(abs(h["draught_the_force_means"] - h["draught_set"]) <= 0.1 for h in held)
     return dict(held=held, free=free, held_passed=bool(ok), passed=bool(ok and free["ran_through"] and abs(np.mean(trace[-8:]) - 0.5 * tall) <= 1.0))
 
 
