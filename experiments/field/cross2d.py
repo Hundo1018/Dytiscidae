@@ -161,12 +161,13 @@ def cell_v(a: wp.array3d(dtype=float), b: int, j: int, i: int):
 def k_solid_free(X: wp.array3d(dtype=wp.vec2), V: wp.array3d(dtype=wp.vec2), Xn: wp.array3d(dtype=wp.vec2), Vn: wp.array3d(dtype=wp.vec2),
                  Fs: wp.array3d(dtype=wp.vec2), Kn: wp.array3d(dtype=wp.vec2), V0: wp.array3d(dtype=wp.vec2),
                  inv_m: wp.array3d(dtype=float), kc: wp.array3d(dtype=float), strain: wp.array3d(dtype=float),
-                 h: float, dt: float, kdiag: float, cdamp: float, grav: float, book: int, acc: wp.array2d(dtype=float)):
+                 h: float, dt: float, kdiag: float, cdamps: wp.array(dtype=float), grav: float, book: int, acc: wp.array2d(dtype=float)):
     """f2d.k_solid for a free body: each cell's springs have the cell's own stiffness ``kc`` (0 outside the body), nodes have weight."""
     b, j, i = wp.tid()
     by = kc.shape[1]
     bx = kc.shape[2]
     im = inv_m[b, j, i]
+    cdamp = cdamps[b]
     x = X[b, j, i]
     v = V[b, j, i]
     if im <= 0.0:
@@ -229,7 +230,7 @@ class World:
     """``B`` tanks, one free body in each.  ``solid`` [B, BY, BX] 0/1; ``stiff`` [B, BY, BX] in 0..1 (soft..stiff);
     ``amp``, ``ph`` [B, MODES, BY, BX]; ``origin`` (x, y) of the lattice's lower-left node on the fluid grid."""
 
-    def __init__(self, tanks, solid, stiff, amp, ph, origin, density=0.5, period=1800, soft=0.05, cdamp=0.4, kdiag=1.0, device=None):
+    def __init__(self, tanks, solid, stiff, amp, ph, origin, density=0.5, period=1800, soft=0.05, cdamp=0.4, kdiag=1.0, device=None, k_hard=K_HARD):
         self.tank = t = fw.TankW(tanks, device)
         dev = t.dev
         self.B, (self.by, self.bx) = t.B, solid.shape[1:]
@@ -245,10 +246,12 @@ class World:
         # 2026-12-22 it scaled with density, so a light body could only be limp: 26 of 48 random designs ended with a thin soft
         # limb whipping past what the fluid can follow.)  The solid's explicit step must then be short enough for the lightest
         # body of the batch: 8 k / m < (0.5 sub)^2 for an inner node of mass rho h^2.
-        kc = solid * K_HARD * soft ** (1.0 - np.clip(np.asarray(stiff, np.float32), 0.0, 1.0))
-        need = 2.0 * math.sqrt(8.0 * K_HARD / (float(rho.min()) * h * h))
-        self.sub = int(min(max(SUB, 2 * math.ceil(need / 2.0)), 48))
-        cdamp = cdamp * SUB / self.sub                          # the same share of critical damping at the solid's top frequency
+        kc = solid * k_hard * soft ** (1.0 - np.clip(np.asarray(stiff, np.float32), 0.0, 1.0))
+        own = np.maximum(SUB, 2 * np.ceil(np.sqrt(8.0 * k_hard / (rho.reshape(B) * h * h))))      # the steps each body needs by itself
+        self.sub = int(min(own.max(), 96))
+        # Damping is each body's own (the same share of critical damping at its own top frequency), not the batch's: until
+        # 2026-12-22 it was set from the lightest body of the batch, so one design's damping moved 4x with its batch-mates.
+        cdamp = (cdamp * SUB / own).astype(np.float32)
         gy, gx = np.meshgrid(np.arange(by + 1), np.arange(bx + 1), indexing="ij")
         org = np.broadcast_to(np.asarray(origin, np.float32).reshape(-1, 2), (B, 2))
         X0 = np.stack([org[:, 0, None, None] + gx[None] * h, org[:, 1, None, None] + gy[None] * h], -1).astype(np.float32)
@@ -265,7 +268,7 @@ class World:
         self.wetc, self.strain = Zc(), Zc()
         self.tot = wp.zeros((B, 2), dtype=float, device=dev)
         self.Facc, self.acc = wp.zeros((B, 1, 2), dtype=float, device=dev), wp.zeros((B, 3), dtype=float, device=dev)
-        self.cdamp, self.kdiag, self.n, self.book = cdamp, kdiag, 0, 0
+        self.cdamp, self.kdiag, self.n, self.book = A(cdamp), kdiag, 0, 0
         self.gainw = wp.array(np.ones(B, np.float32), dtype=float, device=dev)
         self.ns, self.area = int(h), 1.0
 
@@ -331,10 +334,10 @@ def frame(world, zoom=4, top=0.02, b=0):
     return (im[: im.shape[0] // 2 * 2, : im.shape[1] // 2 * 2] * 255).astype(np.uint8)
 
 
-def still_tank(nx=242, ny=132, depth=70, air=1.0 / 800.0, froude_speed=0.05, scale=40):
+def still_tank(nx=242, ny=132, depth=70, air=1.0 / 800.0, froude_speed=0.05, scale=40, nu=0.01):
     g = froude_speed ** 2 / scale
     y = np.arange(ny)[:, None] + np.zeros((1, nx))
-    return fs2d.Tank(depth + 1.0 - y, g, 0.01, depth=depth + 0.5 - y, air=air)
+    return fs2d.Tank(depth + 1.0 - y, g, nu, depth=depth + 0.5 - y, air=air)
 
 
 def check_float(density=0.5, steps=16000, bx=12, by=6):
@@ -445,8 +448,15 @@ def decode(Z):
     return dict(solid=solid.astype(np.float32), stiff=stiff.astype(np.float32), amp=amp, ph=ph, density=density, ok=ok, long=long_, tall=tall, low=low)
 
 
-def _run(D, start, periods, schedule, book=None, period=PERIOD, record=None):
-    """One kind of episode for every design in ``D``; returns the traces read every 25 steps."""
+def _run(D, start, periods, schedule, book=None, period=PERIOD, record=None, slow=1.0):
+    """One kind of episode for every design in ``D``; returns the traces read 120 times a period.
+
+    ``slow`` is the time resolution: the same motion in ``slow`` times as many steps.  A period has ``slow`` x ``period`` steps,
+    and what sets the motion keeps its ratio to the period: gravity x 1/slow^2 (the Froude speed x 1/slow), viscosity x 1/slow
+    (the Reynolds number), the springs x 1/slow^2 (stiffness against weight and against the actuation's inertia).  Speeds on
+    the grid are then 1/slow of what they were, which is the point: the fluid follows a wall up to about 0.2 cells a step."""
+    period = int(round(period * slow))
+    every = max(1, period // 120)
     n = len(D["density"])
     surface = 1.0 + DEPTH
     if start == "afloat":                                       # a block of this density would sit this deep
@@ -454,8 +464,8 @@ def _run(D, start, periods, schedule, book=None, period=PERIOD, record=None):
     else:
         bottom = surface + DROP + 0.0 * D["density"]
     origin = np.stack([np.full(n, NX / 2 - BX * H0 / 2), bottom - D["low"] * H0], 1)
-    tank = still_tank(NX, NY, DEPTH, froude_speed=FROUDE)
-    w = World([tank] * n, D["solid"], D["stiff"], D["amp"], D["ph"], origin, density=D["density"], period=period)
+    tank = still_tank(NX, NY, DEPTH, froude_speed=FROUDE / slow, nu=0.01 / slow)
+    w = World([tank] * n, D["solid"], D["stiff"], D["amp"], D["ph"], origin, density=D["density"], period=period, k_hard=K_HARD / slow ** 2)
     m = w.node_mass
     M = np.maximum(m.sum((1, 2)), 1e-9)
     left = m * (np.arange(BX + 1)[None, None] <= (D["long"][:, None, None] / 2 + np.array([np.where(s.any(0))[0].min() if s.any() else 0 for s in D["solid"]])[:, None, None]))
@@ -465,7 +475,7 @@ def _run(D, start, periods, schedule, book=None, period=PERIOD, record=None):
         w.gain = np.where(failed, 0.0, schedule(k / period))
         w.book = int(book is not None and book[0] <= k / period < book[1])
         w.step()
-        if k % 25 == 24:
+        if k % every == every - 1:
             X, V = w.X.numpy(), w.V.numpy()
             Vm = w.V0.numpy()                                   # displacement a fluid step: past 0.2 cells the fluid cannot follow
             bad = ~np.isfinite(X).reshape(n, -1).all(1) | ~(np.abs(Vm).reshape(n, -1).max(1) < 0.2)
@@ -480,21 +490,24 @@ def _run(D, start, periods, schedule, book=None, period=PERIOD, record=None):
             tr["pitch"].append(np.arctan2(cr[:, 1] - cl[:, 1], cr[:, 0] - cl[:, 0]))
             a = w.acc.numpy()
             tr["work"].append(a[:, 0] + a[:, 1])
-            if record is not None and k % record["every"] == 24:
+            if record is not None and (k + 1) % max(every, int(round(record["every"] * slow))) == 0:
                 record["frames"].append(frame(w, zoom=record.get("zoom", 3), b=record.get("b", 0)))
     out = {q: np.array(v) for q, v in tr.items()}
     out["failed"], out["mass"], out["strain"], out["fast"], out["sub"] = failed, M, w.acc.numpy()[:, 2], fast, w.sub
     return out
 
 
-def evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD):
-    """The three episodes and four scores of PREREG_CROSS2D.md for design vectors ``Z``; one dict a design."""
+def _evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD, slow=1.0):
+    """The three episodes and four scores of PREREG_CROSS2D.md for design vectors ``Z`` at one time resolution; one dict a design.
+    A design that could not be computed has ``failed`` set and no score (None): not computed is not a measured zero.
+    ``air`` is None when the still body did not reach the water within its episode (there is no still time to compare with),
+    ``dive`` when either body did not; a moving body that stays up to the end of its episode has that length as its air time."""
     D = decode(Z)
     n = len(D["density"])
     on = 0.0 if still else 1.0
-    A = _run(D, "afloat", swim_periods, lambda t: on * float(np.clip(t - 2.0, 0.0, 1.0)), book=(4.0, swim_periods), period=period, record=record and record.get("A"))
-    Bq = _run(D, "aloft", 8, lambda t: on * float(np.clip(t / 0.1, 0.0, 1.0)), period=period, record=record and record.get("B"))
-    C = _run(D, "aloft", 3, lambda t: 0.0, period=period)
+    A = _run(D, "afloat", swim_periods, lambda t: on * float(np.clip(t - 2.0, 0.0, 1.0)), book=(4.0, swim_periods), period=period, record=record and record.get("A"), slow=slow)
+    Bq = _run(D, "aloft", 8, lambda t: on * float(np.clip(t / 0.1, 0.0, 1.0)), period=period, record=record and record.get("B"), slow=slow)
+    C = _run(D, "aloft", 3, lambda t: 0.0, period=period, slow=slow)
     BL = D["long"] * H0
     t = A["t"]
     at = lambda tt: int(np.argmin(np.abs(t - tt)))
@@ -511,34 +524,58 @@ def evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD):
         first = np.where(wet.any(0), wet.argmax(0), len(R["t"]) - 1)
         air_t = R["t"][first]
         depth = np.array([max(0.0, float((surface - R["y"][first[i]:, i]).max())) for i in range(n)])
-        return air_t, depth
-    (ab, db), (ac, dc) = fall(Bq), fall(C)
+        return air_t, depth, wet.any(0)
+    (ab, db, lb), (ac, dc, lc) = fall(Bq), fall(C)
     failed = A["failed"] | Bq["failed"] | C["failed"]
     rows = []
     for i in range(n):
         z = failed[i]
-        rows.append(dict(swim=0.0 if z else float(swim[i]), rise=0.0 if z else float(rise[i]), air=0.0 if z else float(ab[i] - ac[i]), dive=0.0 if z else float((db[i] - dc[i]) / BL[i]),
+        rows.append(dict(swim=None if z else float(swim[i]), rise=None if z else float(rise[i]), air=None if z or not lc[i] else float(ab[i] - ac[i]), dive=None if z or not (lb[i] and lc[i]) else float((db[i] - dc[i]) / BL[i]),
                          cot=None if z or not np.isfinite(cot[i]) else float(cot[i]), dx=float(dx[i]), pitch_range=float(np.ptp(A["pitch"][at(4.0):, i])),
-                         air_time=float(ab[i]), air_time_still=float(ac[i]), depth=float(db[i]), depth_still=float(dc[i]),
+                         air_time=float(ab[i]), air_time_still=float(ac[i]), landed=bool(lb[i]), landed_still=bool(lc[i]), depth=float(db[i]), depth_still=float(dc[i]),
                          strain=float(max(A["strain"][i], Bq["strain"][i])), failed=bool(z), failed_in="".join(q for q, R in (("A", A), ("B", Bq), ("C", C)) if R["failed"][i]),
-                         fastest=[round(float(R["fast"][i]), 3) for R in (A, Bq, C)], density=float(D["density"][i]),
+                         fastest=[round(float(R["fast"][i]), 3) for R in (A, Bq, C)], density=float(D["density"][i]), empty=not bool(D["ok"][i]), slow=float(slow), sub=int(A["sub"]),
                          area=float(D["solid"][i].mean()), long=int(D["long"][i]), tall=int(D["tall"][i]), stiff_mean=float((D["stiff"][i] * D["solid"][i]).sum() / max(D["solid"][i].sum(), 1.0))))
     return rows
 
 
-def pilot(out, n=48, seed=0, period=PERIOD):
+LADDER = (1.0,)
+
+
+def evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD, ladder=LADDER):
+    """``_evaluate`` at the first time resolution of ``ladder``; a design that could not be computed there (a node past 0.2 cells
+    a step, or not finite) is run again at the next one, and only that design.  A row says at which resolution it was computed
+    (``slow``) and what happened at each one tried (``tried``: resolution, the episodes that failed)."""
+    Z = np.atleast_2d(np.asarray(Z, float))
+    rows, todo = [None] * len(Z), np.arange(len(Z))
+    tried = [[] for _ in Z]
+    for s in ladder:
+        got = _evaluate(Z[todo], record if len(ladder) == 1 else None, still, swim_periods, period, slow=float(s))
+        for i, r in zip(todo, got):
+            tried[i].append([float(s), r["failed_in"]])
+            rows[i] = dict(r, tried=list(tried[i]))
+        todo = np.array([i for i in todo if rows[i]["failed"] and not rows[i]["empty"]], int)
+        if len(todo) == 0:
+            break
+    return rows
+
+
+def pilot(out, n=48, seed=0, period=PERIOD, ladder=LADDER, only=None):
     """Random designs through the whole evaluation: does it run, and how are the four scores spread before any search?"""
     import json
     import time
     rng = np.random.default_rng(seed)
     Z = rng.uniform(-1.0, 1.0, (n, NZ))
     t = time.time()
-    rows = evaluate(Z, period=period)
+    idx = np.arange(n) if only is None else np.asarray(only, int)     # ``only``: these of the seed's designs, by their number
+    rows = evaluate(Z[idx], period=period, ladder=ladder)
     with open(out, "w") as fh:
-        for z, r in zip(Z, rows):
-            fh.write(json.dumps(dict(r, z=[round(float(v), 5) for v in z])) + "\n")
-    print(dict(n=n, wall_s=round(time.time() - t, 1), failed=int(sum(r["failed"] for r in rows)),
-               **{q: [round(float(v), 4) for v in np.quantile([r[q] for r in rows], [0.0, 0.5, 0.9, 1.0])] for q in SCORES}), flush=True)
+        for i, r in zip(idx, rows):
+            fh.write(json.dumps(dict(r, i=int(i), z=[round(float(v), 5) for v in Z[i]])) + "\n")
+    ok = [r for r in rows if not r["failed"]]
+    print(dict(n=len(idx), wall_s=round(time.time() - t, 1), failed=len(rows) - len(ok), empty=int(sum(r["empty"] for r in rows)),
+               computed_at={str(s): int(sum(r["slow"] == s for r in ok)) for s in ladder},
+               **{q: [round(float(v), 4) for v in np.quantile([r[q] for r in ok if r[q] is not None] or [np.nan], [0.0, 0.5, 0.9, 1.0])] for q in SCORES}), flush=True)
 
 
 if __name__ == "__main__":
@@ -548,6 +585,9 @@ if __name__ == "__main__":
     elif sys.argv[1] == "film":
         film(sys.argv[2], *(int(v) for v in sys.argv[3:4]))
     elif sys.argv[1] == "pilot":
-        pilot(sys.argv[2], int(sys.argv[3]), *(int(v) for v in sys.argv[4:6]))
+        # pilot OUT N SEED [LADDER like 0.5,1,2] [ONLY like 3,7,12]
+        pilot(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]) if len(sys.argv) > 4 else 0,
+              ladder=tuple(float(v) for v in sys.argv[5].split(",")) if len(sys.argv) > 5 else LADDER,
+              only=[int(v) for v in sys.argv[6].split(",")] if len(sys.argv) > 6 else None)
     else:
         sys.exit(f"unknown command {sys.argv[1]}")
