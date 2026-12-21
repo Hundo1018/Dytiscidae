@@ -25,7 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
-GAS, FLUID, IFACE, WALL = 0, 1, 2, 3
+GAS, FLUID, IFACE, WALL, BODY = 0, 1, 2, 3, 4
 CX = np.array([0, 1, 0, -1, 0, 1, -1, -1, 1])
 CY = np.array([0, 0, 1, 0, -1, 1, 1, -1, -1])
 WQ = np.array([4 / 9] + [1 / 9] * 4 + [1 / 36] * 4)
@@ -52,6 +52,20 @@ def macros(f, wet):
     return rho, ux, uy
 
 
+class Rigid:
+    """A rigid shape that does not turn: ``inside(dx, dy)`` about its centre ``pos``, moving at ``vel``.  With a ``mass`` it is
+    moved by the fluid's force and its weight along the axes named in ``free``; without one it keeps the velocity it was given."""
+
+    def __init__(self, inside, pos, vel=(0.0, 0.0), mass=None, free=(False, True), virtual=2.0):
+        self.inside, self.pos, self.vel, self.mass, self.free = inside, list(map(float, pos)), list(map(float, vel)), mass, free
+        self.virtual, self.acc = virtual, [0.0, 0.0]            # virtual mass, in water masses of the body's own area
+        self.force, self.force_air = (0.0, 0.0), (0.0, 0.0)
+
+    def mask(self, ny, nx):
+        x, y = np.meshgrid(np.arange(nx, dtype=float), np.arange(ny, dtype=float))
+        return self.inside(x - self.pos[0], y - self.pos[1])
+
+
 class Tank:
     """A box of ny x nx cells with a wall all round; ``fill`` is the share of each cell that starts as water."""
 
@@ -71,19 +85,28 @@ class Tank:
         self.f = feq(rho, np.zeros((ny, nx)), np.zeros((ny, nx)))
         self.typ, self.g, self.tau, self.lost, self.moved, self.t, self.air_lost = typ, g, 3.0 * nu + 0.5, 0.0, 0.0, 0, 0.0
         self.m = np.where(typ == FLUID, rho, np.where(typ == IFACE, fill * rho, 0.0))
+        self.body, self.wbudget, self._fresh = None, [0.0, 0.0], np.zeros((ny, nx), bool)   # water dropped under the body, water made behind it
         self.r = air                                            # air over water, by density; None: the air is a space at constant pressure
         if air is not None:                                     # the air's own lattice, in its own density units, on gas and interface cells
             self.a = feq(np.ones((ny, nx)), np.zeros((ny, nx)), np.zeros((ny, nx)))
+            self.budget = [0.0, 0.0, 0.0, 0]                        # pushed by the water, dropped, made, cells lost net
             self.tau_a = 3.0 * air_nu * nu + 0.5                    # the air's kinematic viscosity, in units of the water's
 
     def air_mass(self):
         return float(self.a.sum(0)[(self.typ == GAS) | (self.typ == IFACE)].sum())
+
+    def air_by_volume(self):
+        """The air's mass with an interface cell counted for the share of it the water has not taken."""
+        ra = self.a.sum(0)
+        return float(ra[self.typ == GAS].sum() + (ra * (1.0 - self.fill()))[self.typ == IFACE].sum())
 
     def _air(self, was, ux, uy):
         """One step of the air: cells come and go with the water, then collide and stream against walls and moving water."""
         a, typ, g = self.a, self.typ, self.g
         had, has = (was == GAS) | (was == IFACE), (typ == GAS) | (typ == IFACE)
         gone, new = had & ~has, has & ~had
+        self.budget[1] -= float(a.sum(0)[gone].sum())           # air dropped with the cells the water took
+        self.budget[3] += int(gone.sum()) - int(new.sum())
         if new.any():                                           # a cell the water left starts at its air neighbours' mean density, at the
             ra = a.sum(0)                                       # water's velocity.  A cell the water took is dropped: the moving-wall term
             mean, cnt = np.zeros(typ.shape), np.zeros(typ.shape)   # below has already pushed out what the water displaced (2026-12-21: handing
@@ -92,6 +115,7 @@ class Tank:
                 mean, cnt = mean + w * at(ra, i), cnt + w
             mean = np.where(cnt > 0, mean / np.maximum(cnt, 1.0), 1.0)
             a = np.where(new[None], feq(mean, ux, uy), a)
+            self.budget[2] += float(mean[new].sum())            # air made in the cells the water left
         rho = np.where(has, a.sum(0), 1.0)
         vx = np.where(has, (a * CX[:, None, None]).sum(0) / rho, 0.0)
         vy = np.where(has, (a * CY[:, None, None]).sum(0) / rho, 0.0)
@@ -99,10 +123,19 @@ class Tank:
         s = a - (a - fe) / self.tau_a + feq(rho, vx, vy - g) - fe
         new_a = np.empty_like(a)
         new_a[0] = s[0]
+        fx = fy = 0.0
+        part = np.where(typ == IFACE, 1.0 - self.fill(), 1.0)
         for i in range(1, 9):
             src = at(typ, OPP[i])
-            push = 6.0 * WQ[i] * rho * (CX[i] * at(ux, OPP[i]) + CY[i] * at(uy, OPP[i]))   # the water cell behind the link moves
-            new_a[i] = np.where(src == WALL, s[OPP[i]], np.where(src == FLUID, s[OPP[i]] + push, at(s[i], OPP[i])))
+            push = 6.0 * WQ[i] * rho * (CX[i] * at(ux, OPP[i]) + CY[i] * at(uy, OPP[i]))   # the water or body cell behind the link moves
+            new_a[i] = np.where(src == WALL, s[OPP[i]], np.where((src == FLUID) | (src == BODY), s[OPP[i]] + push, at(s[i], OPP[i])))
+            self.budget[0] += float(push[has & (src == FLUID)].sum())   # air pushed in or drawn out by the moving water
+            on = has & (src == BODY)
+            if on.any():
+                give = ((s[OPP[i]] + new_a[i] - 2.0 * WQ[i]) * part)[on].sum()
+                fx, fy = fx - CX[i] * give, fy - CY[i] * give
+        if self.body is not None:
+            self.body.force_air = (self.r * fx, self.r * fy)
         self.a = np.where(has[None], new_a, feq(np.ones_like(rho), np.zeros_like(rho), np.zeros_like(rho)))
 
     def fill(self):
@@ -118,7 +151,53 @@ class Tank:
         _, ux, uy = macros(self.f, wet)
         return float(np.sqrt(ux * ux + (uy - 0.5 * self.g) ** 2)[wet].max())
 
+    def add_body(self, body):
+        """Put a rigid body in the tank; the cells it covers hold neither water nor air."""
+        self.body = body
+        cover = body.mask(*self.typ.shape) & (self.typ != WALL)
+        self.typ = np.where(cover, BODY, self.typ)
+        self.m = np.where(cover, 0.0, self.m)
+        self._expose()
+
+    def _expose(self):
+        gas_by = np.zeros(self.typ.shape, bool)
+        for i in range(1, 9):
+            gas_by |= at(self.typ == GAS, i)
+        self.typ = np.where((self.typ == FLUID) & gas_by, IFACE, self.typ)   # no fluid cell touches a gas cell; its mass stays its density
+
+    def _place(self):
+        """The body's cells for where it now is: a cell it takes drops its water, a cell it leaves is filled from its neighbours."""
+        b, typ, f, m = self.body, self.typ.copy(), self.f, self.m
+        new, old = b.mask(*typ.shape) & (typ != WALL), typ == BODY
+        cover, fresh = new & ~old, old & ~new
+        self._fresh = fresh
+        if not (cover.any() or fresh.any()):
+            return
+        eps = self.fill()
+        self.wbudget[0] -= float(m[cover & ((typ == FLUID) | (typ == IFACE))].sum())
+        typ[cover] = BODY
+        m = np.where(cover, 0.0, m)
+        if fresh.any():
+            wet = (typ == FLUID) | (typ == IFACE)
+            rho = np.where(wet, f.sum(0), 1.0)
+            n, r, fl, gas = np.zeros(typ.shape), np.zeros(typ.shape), np.zeros(typ.shape), np.zeros(typ.shape, bool)
+            for i in range(1, 9):
+                w = at(wet, i).astype(float)
+                n, r, fl = n + w, r + w * at(rho, i), fl + w * at(eps, i)
+                gas |= at(typ == GAS, i)
+            r, fl = r / np.maximum(n, 1.0), fl / np.maximum(n, 1.0)
+            kind = np.where(n == 0, GAS, np.where(gas, IFACE, FLUID))
+            typ = np.where(fresh, kind, typ)
+            f = np.where((fresh & (n > 0))[None], feq(r, np.full(typ.shape, b.vel[0]), np.full(typ.shape, b.vel[1])), f)
+            m = np.where(fresh, np.where(kind == FLUID, r, np.where(kind == IFACE, r * fl, 0.0)), m)
+            self.wbudget[1] += float(m[fresh].sum())
+        self.typ, self.f, self.m = typ, f, m
+        self._expose()
+
     def step(self):
+        self._was = self.typ
+        if self.body is not None:
+            self._place()
         f, m, typ, g = self.f, self.m, self.typ, self.g
         wet = (typ == FLUID) | (typ == IFACE)
         rho, ux, uy = macros(f, wet)
@@ -143,9 +222,22 @@ class Tank:
         fa = feq(over_it, ux, uy - 0.5 * gy)                    # the air side: the air's pressure at the cell's own velocity
         fnew = np.empty_like(f)
         fnew[0] = fs[0]
+        bvx, bvy = self.body.vel if self.body is not None else (0.0, 0.0)
+        fx = fy = 0.0
+        part = np.where(typ == IFACE, np.clip(eps, 0.0, 1.0), 1.0)
+        dmw = np.zeros_like(m)
         for i in range(1, 9):
             src = at(typ, OPP[i])                               # the cell this distribution comes from
-            fnew[i] = np.where(src == WALL, fs[OPP[i]], np.where(src == GAS, fa[i] + fa[OPP[i]] - fs[OPP[i]], at(fs[i], OPP[i])))
+            push = 6.0 * WQ[i] * rho * (CX[i] * bvx + CY[i] * bvy)   # a body cell behind the link moves
+            fnew[i] = np.where(src == WALL, fs[OPP[i]], np.where(src == BODY, fs[OPP[i]] + push,
+                               np.where(src == GAS, fa[i] + fa[OPP[i]] - fs[OPP[i]], at(fs[i], OPP[i]))))
+            if self.body is not None:
+                on = wet & (src == BODY)
+                if on.any():                                    # what the link hands the body, over the pressure of still air; an interface
+                    give = ((fs[OPP[i]] + fnew[i] - 2.0 * WQ[i]) * part)[on].sum()   # cell counts for the share of it that is water
+                    fx, fy = fx - CX[i] * give, fy - CY[i] * give
+                    dmw += np.where(on & (typ == IFACE), push * part, 0.0)
+        m = m + dmw
         f = np.where(wet[None], fnew, fs)
 
         rho, ux, uy = macros(f, wet)
@@ -190,10 +282,20 @@ class Tank:
             m = m + np.where(face, self.lost / face.sum(), 0.0)  # 3.6e-4 of the water by the end of the finer dam break)
             self.moved += abs(self.lost)
             self.lost = 0.0
-        was = self.typ
         self.f, self.m, self.typ = f, m, typ
-        if self.r is not None:
-            self._air(was, ux, uy)
+        if self.r is not None:                                  # the air meets the water's velocity, not its bare first moment: at rest that
+            wy = uy - 0.5 * g * np.where(typ == FLUID, 1.0, np.clip(m / rho, 0.0, 1.0))   # moment is g/2 upward, and the air filled at that rate
+            there = (typ == BODY) | self._fresh
+            self._air(self._was, np.where(there, bvx, ux), np.where(there, bvy, wy))
+        if self.body is not None:
+            b = self.body
+            b.force = (fx, fy)
+            if b.mass is not None:
+                tot = (fx + b.force_air[0], fy + b.force_air[1] - b.mass * g)
+                mv = b.virtual * float((typ == BODY).sum())     # a virtual mass on both sides of Newton's law: the fluid's force answers
+                b.acc = [(tot[k] + mv * b.acc[k]) / (b.mass + mv) if b.free[k] else 0.0 for k in (0, 1)]   # the body's acceleration within the
+                b.vel = [b.vel[k] + b.acc[k] for k in (0, 1)]   # step, and taken explicitly a body lighter than its added mass diverges
+            b.pos = [b.pos[0] + b.vel[0], b.pos[1] + b.vel[1]]
         self.t += 1
 
 
@@ -359,7 +461,7 @@ def film(what, out, zoom=None):
 
 def _mode_period(L, air, air_nu, periods=3.0):
     s, x, k, period = wave_tank(L, air=air, air_nu=air_nu)
-    c, q, a0, dens = np.cos(k * x[0, 1:-1]), [], s.air_mass() if air is not None else 0.0, []
+    c, q, a0, v0 = np.cos(k * x[0, 1:-1]), [], s.air_mass() if air is not None else 0.0, s.air_by_volume() if air is not None else 0.0
     for _ in range(int(periods * period)):
         s.step()
         q.append(2.0 / L * float((s.fill()[1:-1, 1:-1].sum(0) * c).sum()))
@@ -368,7 +470,7 @@ def _mode_period(L, air, air_nu, periods=3.0):
     out = dict(L=L, air=air, air_nu=air_nu, ratio=float(2.0 * np.mean(np.diff(z)) / period), crossings=len(z), last_peak=float(np.abs(q[-int(period / 2):]).max()))
     if air is not None:
         has = (s.typ == GAS) | (s.typ == IFACE)
-        out |= dict(air_mass_change=s.air_mass() / a0 - 1.0, air_mean_density=float(s.a.sum(0)[has].mean()))
+        out |= dict(air_mass_change=s.air_mass() / a0 - 1.0, air_by_volume_change=s.air_by_volume() / v0 - 1.0, air_mean_density=float(s.a.sum(0)[has].mean()))
     return out
 
 
@@ -401,13 +503,45 @@ def bench_air():
     return dict(six=six, seven=seven, eight=eight, passed=bool(six["passed"] and seven["passed"] and eight["passed"]))
 
 
-BENCH = dict(block=bench_block, rest=bench_rest, wave=bench_wave, dam=bench_dam, air=bench_air)
+def bench_body(nx=122, ny=66, depth=40, wide=32, tall=16):
+    """4, so far: a rectangle held still must feel the weight of the water it displaces; let go at half the water's density it should
+    settle at a draught of half its height.  The held part works to the cell; the free part is NOT stable yet (RESULT_FS2D.md)."""
+    g = 0.05 ** 2 / depth
+    y = np.arange(ny)[:, None] + np.zeros((1, nx))
+    box = lambda dx, dy: (np.abs(dx) <= wide / 2) & (np.abs(dy) <= tall / 2)
+    held = []
+    for d in (8.0, 5.3):
+        s = Tank(depth + 1.0 - y, g, 0.01, depth=depth + 0.5 - y)
+        b = Rigid(box, ((nx - 1) / 2, 0.5 + depth - d + tall / 2))
+        s.add_body(b)
+        fy = []
+        for _ in range(6000):
+            s.step()
+            fy.append(b.force[1])
+        held.append(dict(draught_set=d, draught_of_its_cells=float(depth - (np.where((s.typ == BODY).any(1))[0].min() - 1)),
+                         draught_the_force_means=float(np.mean(fy[-2000:]) / g / wide), force_spread=float(np.std(fy[-2000:]) / g / wide)))
+    s = Tank(depth + 1.0 - y, g, 0.01, depth=depth + 0.5 - y)
+    b = Rigid(box, ((nx - 1) / 2, 0.5 + depth - 5.3 + tall / 2), mass=0.5 * wide * tall)
+    s.add_body(b)
+    trace = []
+    for k in range(12000):
+        s.step()
+        if k % 250 == 0:
+            trace.append(float(s.fill()[1:-1, 3:20].sum(0).mean() - (b.pos[1] - tall / 2 - 0.5)))
+        if not np.isfinite(b.pos[1]) or abs(b.vel[1]) > 0.02:
+            break
+    free = dict(archimedes=0.5 * tall, draught_every_250_steps=[round(v, 2) for v in trace], stopped_at=s.t, ran_through=bool(s.t == 12000))
+    ok = all(abs(h["draught_the_force_means"] - h["draught_of_its_cells"]) <= 0.1 for h in held)
+    return dict(held=held, free=free, held_passed=bool(ok), passed=bool(ok and free["ran_through"] and abs(np.mean(trace[-8:]) - 0.5 * tall) <= 1.0))
+
+
+BENCH = dict(block=bench_block, rest=bench_rest, wave=bench_wave, dam=bench_dam, air=bench_air, body=bench_body)
 
 if __name__ == "__main__":
     if sys.argv[1] == "film":
         film(sys.argv[2], sys.argv[3])
         sys.exit(0)
-    which = [w for w in BENCH if w != "air"] if sys.argv[1] == "all" else [sys.argv[1]]
+    which = [w for w in BENCH if w not in ("air", "body")] if sys.argv[1] == "all" else [sys.argv[1]]
     if any(w not in BENCH for w in which):
         sys.exit(f"unknown command {sys.argv[1]}")
     for w in which:
