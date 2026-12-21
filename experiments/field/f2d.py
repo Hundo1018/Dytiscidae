@@ -17,7 +17,8 @@ The solid is a mass-spring lattice of the kept cells, the fluid is D2Q9 with a S
 forcing: the body's sample points deposit their cover and velocity on the lattice, the fluid there is set to that
 velocity, and the momentum this takes is the force on the body.  The body is pinned at its anchor in three streams side by side
 (U_SWIM, body lengths per period; the first is still fluid); the score is the speed at which its thrust meets its
-drag (`swim_speed`), from the mean force along -x over the last four of eight periods.  A body that does nothing, and
+drag (`swim_speed`), from the force along -x over periods 8 to 20: its mean less one standard error over blocks of two
+periods, so a force that comes and goes does not count.  A body that does nothing, and
 no body at all, score zero.  PREREG_F2D.md.
 """
 from __future__ import annotations
@@ -38,7 +39,8 @@ NM, NA, NP = 16, 12, 3
 CUT = -0.5                                                     # the material field's cut: about 0.69 solid before the connectivity rule
 NZ = NM + NA + 1 + NP
 EPS, K, KD, CD, RHO_S, SUB = 0.15, 2.0, 2.0, 1.0, 3.0, 4
-NU, CS2, T0, H0, NX0, NY0, X00 = 0.01, 0.02, 1800, 3, 512, 320, 150
+NU, CS2, T0, H0, NX0, NY0, X00 = 0.01, 0.02, 1800, 3, 512, 480, 150
+PERIODS, LAST, BLOCK = 20, 12, 2                               # run, scored window, and the block its spread is read over (periods)
 U_SWIM = (0.0, 0.15, 0.4)                                      # the streams a design is held in, body lengths per period
 ANCHOR = (slice(BY // 2 - 2, BY // 2 + 2), slice(0, 3))
 _cx = torch.tensor([0, 1, 0, -1, 0, 1, -1, -1, 1])
@@ -467,7 +469,7 @@ def _consts(u):
     return cx, cy, wp.array(w, dtype=float, device=WDEV), wp.array((w[None] * (1.0 + cu + 0.5 * cu * cu - 1.5 * u * u)).astype(np.float32), dtype=float, device=WDEV)
 
 
-def simulate(solid, amp, ph, scale=1, periods=8, last=4, record=None, act=1.0, u0=0.0):
+def simulate(solid, amp, ph, scale=1, periods=PERIODS, last=LAST, record=None, act=1.0, u0=0.0):
     """Run ``B`` bodies side by side, each held at its anchor in a stream of ``u0`` (one value or one per body) body lengths per period."""
     t_wall = time.time()
     d, amp, ph = (torch.as_tensor(a, dtype=torch.float32, device=DEV).contiguous() for a in (solid, amp, ph))
@@ -528,9 +530,11 @@ def simulate(solid, amp, ph, scale=1, periods=8, last=4, record=None, act=1.0, u
     q = 0.5 * (L / T) ** 2 * L                                  # rho 1, reference speed one body length per period
     per = -Facc[:, :, 0] / T / q
     Fm = Facc[:, periods - last:].sum(1) / nl / q
+    blk = per[:, periods - last:].reshape(B, -1, BLOCK).mean(2) if last % BLOCK == 0 and last >= 2 * BLOCK else per[:, periods - last:]
+    se = blk.std(1) / math.sqrt(blk.shape[1]) if blk.shape[1] > 1 else 0 * Fm[:, 0]
     pw = q * L / T
     out = dict(thrust=-Fm[:, 0], side=Fm[:, 1], p_fluid=acc[:, 0] / nl / pw, p_loss=acc[:, 1] / nl / pw, power=(acc[:, 0] + acc[:, 1]) / nl / pw,
-               strain=acc[:, 2], ymax=ymax / L, failed=failed.float(), area=d.mean((1, 2)), per=per, noise=per[:, periods - last:].std(1))
+               strain=acc[:, 2], ymax=ymax / L, failed=failed.float(), area=d.mean((1, 2)), per=per, noise=se, sure=-Fm[:, 0] - se)
     out = {k: torch.where(failed.view(B, *([1] * (v.dim() - 1))), torch.zeros_like(v), v).cpu().numpy() if k != "failed" else v.cpu().numpy() for k, v in out.items()}
     out["wall_s"], out["cells_steps"] = time.time() - t_wall, B * nx * ny * steps
     return out
@@ -556,8 +560,8 @@ def score_of(solid, amp, ph, **kw):
     for j in range(n):
         k = slice(j * m, (j + 1) * m)
         bad = bool(r["failed"][k].any())
-        net = [float(v) for v in r["thrust"][k]]
-        rows.append(dict(score=0.0 if bad else swim_speed(net), net=[round(v, 5) for v in net], noise=[round(float(v), 5) for v in r["noise"][k]],
+        net, sure = [float(v) for v in r["thrust"][k]], [float(v) for v in r["sure"][k]]
+        rows.append(dict(score=0.0 if bad else swim_speed(sure), score_mean=0.0 if bad else swim_speed(net), net=[round(v, 5) for v in net], noise=[round(float(v), 5) for v in r["noise"][k]],
                          power=float(r["power"][k][1]), p_fluid=float(r["p_fluid"][k][1]), strain=float(r["strain"][k].max()), ymax=float(r["ymax"][k].max()),
                          side=float(r["side"][k][1]), failed=bad, area=float(r["area"][k][0]), wall_s=round(r["wall_s"] / n, 2)))
     return rows
@@ -693,12 +697,13 @@ def check(d):
     b, rows = _best(d)
     z = np.array(b["z"])
     s_, a_, p_ = decode(z[None])
-    out = dict(best={k: b[k] for k in ("arm", "seed", "i", "score", "net", "noise", "power", "p_fluid", "strain", "area", "ymax")})
+    out = dict(best={k: b[k] for k in ("arm", "seed", "i", "score", "score_mean", "net", "noise", "power", "p_fluid", "strain", "area", "ymax")})
     g = lambda r: dict(score=round(r[0]["score"], 5), net=r[0]["net"])
     out["again"] = g(score_of(s_, a_, p_))
     out["still"] = g(score_of(s_, a_, p_, act=0.0))
     out["reversed"] = g(score_of(s_, a_, -p_))
-    out["periods_16"] = g(score_of(s_, a_, p_, periods=16, last=8))
+    r40 = score_of(s_, a_, p_, periods=40, last=20)
+    out["periods_40"] = dict(score=round(r40[0]["score"], 5), score_mean=round(r40[0]["score_mean"], 5), net=r40[0]["net"])
     rng = np.random.default_rng(7)
     zz = np.clip(z[None] + rng.choice([-0.01, 0.01], (4, NZ)), -1, 1)
     out["perturbed"] = [round(r["score"], 5) for r in score_of(*decode(zz))]
@@ -716,7 +721,7 @@ def check(d):
     return out
 
 
-def film(d, out, periods=8):
+def film(d, out, periods=12):
     import imageio
     import matplotlib
     matplotlib.use("Agg")
