@@ -1,0 +1,7 @@
+code e82fe21b1658 device cuda
+{'n': {'kg1': 16, 'rand1': 16}, 'best': {'kg1': 0.0025, 'rand1': 0.0016}, 'round_s': 418.5, 'sims': 46, 's_per_sim': 9.1, 'not_computed': 0}
+{'n': {'kg1': 32, 'rand1': 32}, 'best': {'kg1': 0.0025, 'rand1': 0.0025}, 'round_s': 190.3, 'sims': 90, 's_per_sim': 6.76, 'not_computed': 0}
+{'n': {'kg1': 48, 'rand1': 48}, 'best': {'kg1': 0.0025, 'rand1': 0.0036}, 'round_s': 198.9, 'sims': 136, 's_per_sim': 5.94, 'not_computed': 0}
+{'n': {'kg1': 64, 'rand1': 64}, 'best': {'kg1': 0.0164, 'rand1': 0.0036}, 'round_s': 262.2, 'sims': 198, 's_per_sim': 5.4, 'not_computed': 0}
+{'n': {'kg1': 80, 'rand1': 80}, 'best': {'kg1': 0.0214, 'rand1': 0.0036}, 'round_s': 245.0, 'sims': 256, 's_per_sim': 5.14, 'not_computed': 0}
+{'n': {'kg1': 96, 'rand1': 96}, 'best': {'kg1': 0.0223, 'rand1': 0.0036}, 'round_s': 205.5, 'sims': 304, 's_per_sim': 5.0, 'not_computed': 0}
