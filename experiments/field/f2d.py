@@ -41,7 +41,8 @@ NZ = NM + NA + 1 + NP
 EPS, K, KD, CD, RHO_S, SUB = 0.15, 2.0, 2.0, 1.0, 3.0, 4
 NU, CS2, T0, H0, NX0, NY0, X00 = 0.01, 0.02, 1800, 3, 512, 480, 150
 PERIODS, LAST, BLOCK = 20, 12, 2                               # run, scored window, and the block its spread is read over (periods)
-U_SWIM = (0.0, 0.15, 0.4)                                      # the streams a design is held in, body lengths per period
+U_SWIM = (0.0, 0.15, 0.4, 0.8, 1.2)                            # the streams a design is held in, body lengths per period
+STAGES = ((0,), (1, 2), (3, 4))                                # run in turn; a design goes on only while it still pushes forward
 ANCHOR = (slice(BY // 2 - 2, BY // 2 + 2), slice(0, 3))
 _cx = torch.tensor([0, 1, 0, -1, 0, 1, -1, -1, 1])
 _cy = torch.tensor([0, 0, 1, 0, -1, 1, 1, -1, -1])
@@ -541,29 +542,54 @@ def simulate(solid, amp, ph, scale=1, periods=PERIODS, last=LAST, record=None, a
 
 
 def swim_speed(net, us=U_SWIM):
-    """The speed at which thrust meets drag, from the net force along -x at the streams ``us`` (the first is still fluid).
-    Nothing pushed forward in still fluid: that force itself (zero or below).  Forward at every stream: the last one."""
+    """(speed at which thrust meets drag, how far between the bracketing streams it lies) from the net force along -x
+    at the streams ``us`` (the first is still fluid; None where a stream was not run).  Nothing pushed forward in still
+    fluid: that force itself (zero or below).  Forward at every stream that was run: the last of them."""
     if net[0] <= 0.0:
-        return float(net[0])
-    for k in range(1, len(us)):
+        return float(net[0]), 0, 0.0
+    k = 1
+    while k < len(us) and net[k] is not None:
         if net[k] <= 0.0:
-            return float(us[k - 1] + (us[k] - us[k - 1]) * net[k - 1] / (net[k - 1] - net[k]))
-    return float(us[-1])
+            t = net[k - 1] / (net[k - 1] - net[k])
+            return float(us[k - 1] + (us[k] - us[k - 1]) * t), k - 1, float(t)
+        k += 1
+    return float(us[k - 1]), k - 1, 0.0
 
 
 def score_of(solid, amp, ph, **kw):
-    """Each body in every stream of U_SWIM, side by side: rows of (score, nets, the run's other numbers at the middle stream)."""
+    """Each body in the streams of U_SWIM, by STAGES: every body in still fluid, then only those that still push forward
+    in the faster streams.  The score is the same as with every stream run for every body (`swim_speed` reads no stream
+    past the first that is lost), for about half the work: two bodies in three push nothing in still fluid.
+    ``cot``: actuation power over speed at the self-propelled speed (lower is better); None where the body does not swim."""
+    solid, amp, ph = (np.asarray(a) for a in (solid, amp, ph))
     n, m = len(solid), len(U_SWIM)
-    rep = lambda a: np.repeat(np.asarray(a), m, 0)
-    r = simulate(rep(solid), rep(amp), rep(ph), u0=np.tile(U_SWIM, n), **kw)
+    net, sure, se, pw = ([[None] * m for _ in range(n)] for _ in range(4))
+    info = [dict(failed=False, strain=0.0, ymax=0.0, side=0.0, wall_s=0.0, sims=0) for _ in range(n)]
+    alive = list(range(n))
+    for st in STAGES:
+        if not alive:
+            break
+        idx = np.repeat(alive, len(st))
+        r = simulate(solid[idx], amp[idx], ph[idx], u0=np.tile([U_SWIM[k] for k in st], len(alive)), **kw)
+        for a, j in enumerate(alive):
+            for b, k in enumerate(st):
+                q = a * len(st) + b
+                net[j][k], sure[j][k], se[j][k], pw[j][k] = (round(float(r[key][q]), 5) for key in ("thrust", "sure", "noise", "power"))
+                f = info[j]
+                f["failed"] |= bool(r["failed"][q])
+                f["strain"], f["ymax"] = max(f["strain"], float(r["strain"][q])), max(f["ymax"], float(r["ymax"][q]))
+                f["wall_s"] += r["wall_s"] / len(idx)
+                f["sims"] += 1
+                f["area"] = float(r["area"][q])
+        alive = [j for j in alive if sure[j][st[-1]] > 0.0 and not info[j]["failed"]]
     rows = []
     for j in range(n):
-        k = slice(j * m, (j + 1) * m)
-        bad = bool(r["failed"][k].any())
-        net, sure = [float(v) for v in r["thrust"][k]], [float(v) for v in r["sure"][k]]
-        rows.append(dict(score=0.0 if bad else swim_speed(sure), score_mean=0.0 if bad else swim_speed(net), net=[round(v, 5) for v in net], noise=[round(float(v), 5) for v in r["noise"][k]],
-                         power=float(r["power"][k][1]), p_fluid=float(r["p_fluid"][k][1]), strain=float(r["strain"][k].max()), ymax=float(r["ymax"][k].max()),
-                         side=float(r["side"][k][1]), failed=bad, area=float(r["area"][k][0]), wall_s=round(r["wall_s"] / n, 2)))
+        f = info[j]
+        sc, k, t = (0.0, 0, 0.0) if f["failed"] else swim_speed(sure[j])
+        scm = 0.0 if f["failed"] else swim_speed(net[j])[0]
+        p_at = pw[j][k] + t * ((pw[j][k + 1] if k + 1 < m and pw[j][k + 1] is not None else pw[j][k]) - pw[j][k])
+        rows.append(dict(score=sc, score_mean=scm, cot=(p_at / sc if sc > 0.0 else None), net=net[j], noise=se[j], power=pw[j], strain=f["strain"], ymax=f["ymax"],
+                         failed=f["failed"], area=f["area"], sims=f["sims"], wall_s=round(f["wall_s"], 2)))
     return rows
 
 
@@ -619,7 +645,7 @@ def propose(rng, X, y, batch):
     return np.array(out)
 
 
-def run(out, arm, seed, evals, batch, n_init=56):
+def run(out, arm, seed, evals, batch, n_init=96):
     rows = [json.loads(l) for l in open(out)] if Path(out).exists() else []
     rng = np.random.default_rng([seed, len(rows), arm == "kg"])
     while len(rows) < evals:
@@ -633,7 +659,7 @@ def run(out, arm, seed, evals, batch, n_init=56):
                 r.update(arm=arm, seed=seed, i=len(rows))
                 rows.append(r)
                 fh.write(json.dumps(r) + "\n")
-        print(arm, seed, len(rows), "best %.4f" % max(r["score"] for r in rows), "batch best %.4f" % max(r["score"] for r in new), "above zero", sum(r["score"] > 0 for r in rows), "failed", sum(r["failed"] for r in rows), "s/eval %.1f" % new[0]["wall_s"], flush=True)
+        print(arm, seed, len(rows), "best %.4f" % max(r["score"] for r in rows), "batch best %.4f" % max(r["score"] for r in new), "above zero", sum(r["score"] > 0 for r in rows), "failed", sum(r["failed"] for r in rows), "s/eval %.1f" % (sum(r["wall_s"] for r in new) / len(new)), "sims/eval %.2f" % (sum(r["sims"] for r in rows) / len(rows)), flush=True)
 
 
 # ------------------------------------------------------------------ the fluid alone: two cylinders
@@ -697,7 +723,7 @@ def check(d):
     b, rows = _best(d)
     z = np.array(b["z"])
     s_, a_, p_ = decode(z[None])
-    out = dict(best={k: b[k] for k in ("arm", "seed", "i", "score", "score_mean", "net", "noise", "power", "p_fluid", "strain", "area", "ymax")})
+    out = dict(best={k: b[k] for k in ("arm", "seed", "i", "score", "score_mean", "cot", "net", "noise", "power", "strain", "area", "ymax")})
     g = lambda r: dict(score=round(r[0]["score"], 5), net=r[0]["net"])
     out["again"] = g(score_of(s_, a_, p_))
     out["still"] = g(score_of(s_, a_, p_, act=0.0))
@@ -754,11 +780,11 @@ if __name__ == "__main__":
     elif sys.argv[1] == "film":
         film(sys.argv[2], sys.argv[3])
     elif sys.argv[1] == "arms":                                  # both arms, two seeds, in turn, so a stop leaves them level
-        n = 56
+        n = 96
         while n <= int(o.get("evals", 240)):
             for seed in (1, 2):
                 for arm in ("kg", "rand"):
                     run(f"{sys.argv[2]}/{arm}_{seed}.jsonl", arm, seed, n, 8)
-            n += 8 if n >= 56 else 56
+            n += 8
     elif sys.argv[1] == "run":
         run(sys.argv[2], o.get("arm", "kg"), int(o.get("seed", 1)), int(o.get("evals", 240)), int(o.get("batch", 8)))
