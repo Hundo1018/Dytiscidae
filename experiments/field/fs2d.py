@@ -249,7 +249,7 @@ def _dam(a, t_end=3.4):
     x = np.arange(nx)[None] + np.zeros((ny, 1))
     water = ((x >= 1) & (x <= a) & (y >= 1) & (y <= 2 * a)).astype(float)
     s = Tank(water, g, 0.005, depth=2 * a + 0.5 - y)
-    m0, T, Z, H = s.mass(), [], [], []
+    m0, T, Z, H, Hw = s.mass(), [], [], [], []
     unit = math.sqrt(2.0 * g / a)
     while s.t * unit < t_end:
         s.step()
@@ -258,8 +258,9 @@ def _dam(a, t_end=3.4):
             cols = np.where(fill[1:4].max(0) > 0.5)[0]          # the front on the floor: the furthest column whose lowest three cells hold a half-full one
             T.append(s.t * unit)
             Z.append((cols.max() if len(cols) else 0) / a)
-            H.append(float(fill[1:-1, 1].sum()) / (2 * a))
-    return dict(a=a, g=g, steps=s.t, T=T, Z=Z, H=H, mass_change=s.mass() / m0 - 1.0, waiting=s.lost / m0, moved_far=s.moved / m0, max_speed=s.speed())
+            H.append(float(fill[1:-1, 1 + a // 8].sum()) / (2 * a))   # an eighth of the width off the wall: the wall's own column keeps a film
+            Hw.append(float(fill[1:-1, 1].sum()) / (2 * a))
+    return dict(a=a, g=g, steps=s.t, T=T, Z=Z, H=H, H_wall=Hw, mass_change=s.mass() / m0 - 1.0, waiting=s.lost / m0, moved_far=s.moved / m0, max_speed=s.speed())
 
 
 def bench_dam():
@@ -286,7 +287,7 @@ if __name__ == "__main__":
         t = time.time()
         r = BENCH[w]()
         r["wall_s"] = round(time.time() - t, 1)
-        print(w, json.dumps({k: v for k, v in r.items() if k not in ("coarse", "fine")} | {k: {q: v for q, v in r[k].items() if q not in ("T", "Z", "H")} for k in ("coarse", "fine") if k in r}), flush=True)
+        print(w, json.dumps({k: v for k, v in r.items() if k not in ("coarse", "fine")} | {k: {q: v for q, v in r[k].items() if q not in ("T", "Z", "H", "H_wall")} for k in ("coarse", "fine") if k in r}), flush=True)
         if len(sys.argv) > 2:
             Path(sys.argv[2]).mkdir(parents=True, exist_ok=True)
             Path(sys.argv[2], f"{w}.json").write_text(json.dumps(r, indent=1))
