@@ -667,6 +667,45 @@ def run(out, arm, seed, evals, batch, n_init=96):
         print(arm, seed, len(rows), "best %.4f" % max(r["score"] for r in rows), "batch best %.4f" % max(r["score"] for r in new), "above zero", sum(r["score"] > 0 for r in rows), "failed", sum(r["failed"] for r in rows), "s/eval %.1f" % (sum(r["wall_s"] for r in new) / len(new)), "sims/eval %.2f" % (sum(r["sims"] for r in rows) / len(rows)), flush=True)
 
 
+def run_many(outdir, seeds, evals, batch, n_init=96):
+    """Both arms of every seed in one process: each round's designs from all of them go through the fluid as one batch
+    (a large GPU is cheapest per simulation when it is kept full), and the Kriging proposals are made side by side."""
+    import hashlib
+    from concurrent.futures import ThreadPoolExecutor
+    print("code", hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12], "device", DEV, flush=True)
+    Path(outdir).mkdir(parents=True, exist_ok=True)
+    runs = [(arm, seed) for seed in seeds for arm in ("kg", "rand")]
+    path = {k: Path(outdir) / f"{k[0]}_{k[1]}.jsonl" for k in runs}
+    rows = {k: [json.loads(l) for l in open(path[k])] if path[k].exists() else [] for k in runs}
+    t0, sims = time.time(), 0
+
+    def prop(k):
+        arm, seed = k
+        rng = np.random.default_rng([seed, len(rows[k]), arm == "kg"])
+        if arm == "rand" or len(rows[k]) < n_init:
+            return rng.uniform(-1, 1, (batch, NZ))
+        return propose(rng, np.array([r["z"] for r in rows[k]]), np.array([r["score"] for r in rows[k]]), batch)
+
+    while True:
+        todo = [k for k in runs if len(rows[k]) < evals]
+        if not todo:
+            break
+        t1 = time.time()
+        with ThreadPoolExecutor(len(todo)) as ex:
+            Zs = list(ex.map(prop, todo))
+        t2 = time.time()
+        new = evaluate(np.concatenate(Zs), batch=len(todo) * batch)
+        sims += sum(r["sims"] for r in new)
+        for i, k in enumerate(todo):
+            with open(path[k], "a") as fh:
+                for r in new[i * batch:(i + 1) * batch]:
+                    r.update(arm=k[0], seed=k[1], i=len(rows[k]))
+                    rows[k].append(r)
+                    fh.write(json.dumps(r) + "\n")
+        print("round", min(len(v) for v in rows.values()), "propose %.1f s, fluid %.1f s, %d sims so far, %.0f s in all" % (t2 - t1, time.time() - t2, sims, time.time() - t0),
+              "| best", {f"{a}{s_}": round(max(r["score"] for r in rows[(a, s_)]), 3) for a, s_ in runs}, flush=True)
+
+
 # ------------------------------------------------------------------ the fluid alone: two cylinders
 def _fluid_only(chi_of, us_of, U, tau, nx, ny, steps, every=10):
     cx, cy, w, ffar = _consts(U)
@@ -791,5 +830,7 @@ if __name__ == "__main__":
                 for arm in ("kg", "rand"):
                     run(f"{sys.argv[2]}/{arm}_{seed}.jsonl", arm, seed, n, 8)
             n += 8
+    elif sys.argv[1] == "many":
+        run_many(sys.argv[2], [int(v) for v in o.get("seeds", "1,2,3,4").split(",")], int(o.get("evals", 240)), int(o.get("batch", 8)), int(o.get("init", 96)))
     elif sys.argv[1] == "run":
         run(sys.argv[2], o.get("arm", "kg"), int(o.get("seed", 1)), int(o.get("evals", 240)), int(o.get("batch", 8)))
