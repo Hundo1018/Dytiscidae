@@ -45,18 +45,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))    # the repository
 import cross2d_search as cs                                        # noqa: E402
 
 # The media (0 air, 1 crossing, 2 water) whose actuation fields a stage's episodes never weigh: aloft a body is dry all
-# over, under water it is wet all over, and a glide is flown with the actuation off.
+# over, under water it is wet all over, and a glide is flown without a stroke, holding a shape that has numbers of its own.
 UNUSED_FIELDS = dict(water=(), exit=(), ascent=(0, 1), air=(1, 2), glide=(0, 1, 2))
 
 
 def frozen_numbers(stage, cross2d):
     """The numbers of the design vector that ``stage`` (or several, commas between them) cannot tell apart, in the
-    representation that stands now."""
+    representation that stands now: the fields of the media it is never in, and the shape held in a glide unless it is the
+    glide."""
     out = []
     for m in range(3):
         if all(m in UNUSED_FIELDS[q] for q in stage.split(",")):
             sl = cross2d.field_numbers(m)
             out += list(range(sl.start, sl.stop))
+    held = cross2d.number_groups().get("glide")
+    if held is not None and "glide" not in stage.split(","):
+        out += list(range(held.start, held.stop))
     return out
 
 
@@ -107,7 +111,14 @@ def start_rep(start):
 def start_vector(start, cross2d):
     """``seed``: the arch `cross2d.seed_sheet` writes (the second representation's).  ``fit:FILE.json:NAME``: the vector
     fit_shape.py found for that body; ``NAME@0.035``: with its air field weaker, so much strain on average.  ``best:ROWS.jsonl:READING``: of those rows, the design that read highest in it.
-    ``row:ROWS.jsonl:N``: the file's row N, from 0."""
+    ``row:ROWS.jsonl:N``: the file's row N, from 0.  A vector of the third representation where the fourth stands is made as
+    long as that: the same body, holding in a glide the shape it was made in."""
+    z = _start_vector(start, cross2d)
+    longer = cross2d is not None and cross2d.REP == 4 and len(z) == cross2d.NZ2
+    return np.concatenate([z, np.zeros(cross2d.NZ - len(z))]) if longer else z
+
+
+def _start_vector(start, cross2d):
     kind, *rest = start.split(":")
     if kind == "seed" and not rest:
         if cross2d.REP == 1:
@@ -125,6 +136,12 @@ def start_vector(start, cross2d):
             raise ValueError(f"no design in {rest[0]} has a reading {rest[1]!r}")
         return np.array(max(read, key=lambda r: cs.value(r, rest[1]))["z"], float)
     raise ValueError(f"no such start: {start}")
+
+
+def rep_for(rep, blocks):
+    """The representation a search of ``blocks`` needs for starts of representation ``rep``: a glide is told to a body in the
+    shape it holds for it, which the third has no numbers for and the fourth has."""
+    return 4 if rep == 3 and any("glide" in b["stage"].split(",") for b in blocks) else rep
 
 
 class Ceiling:
@@ -223,7 +240,7 @@ def run(outdir, stage, norms_file, start="seed", pop=16, generations=20, sigma=0
     n = json.loads(Path(norms_file).read_text())
     cross2d = cs.conditions(n)
     if start_rep(start):                                        # a vector means its body only in its own representation; the norms give the rest
-        cross2d.representation(start_rep(start))
+        cross2d.representation(rep_for(start_rep(start), [dict(stage=stage)]))
     print("code", cs.code_sha(), flush=True)
     eps, ladder = episodes_of(stage, score), tuple(n.get("ladder", cross2d.LADDER))
     draws = (0.0,) if set(eps) <= set(cross2d.ONCE) else tuple(n.get("draws", cross2d.DRAWS))    # episodes that do not move with the start are read from one

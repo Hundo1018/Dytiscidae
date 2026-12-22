@@ -10,7 +10,7 @@ start of every design that failed from any, with a probe after every fluid step,
 * at every reading (25 steps): the largest node speed, the wetness, the height of the centre over the still surface;
 * up to the step it fails (a node's mean displacement past 0.2 cells a step, or not finite: `_run`'s own rule), the last
   ``RING`` steps of every node's velocity, of the fluid's force and of the moving-wall coefficient at every node, and of
-  the fluid's largest speed and density range in its tank; and the nodes' positions and their cells' wetness every 10 steps;
+  the water's largest speed and density range in its tank and the air's; and the nodes' positions and their cells' wetness every 10 steps;
 * which node went first, where it is on the body and against the waterline, and how heavy it is against the fluid's
   moving-wall coefficient there.
 
@@ -21,6 +21,8 @@ it is in the free surface.
 ``--slow 2`` computes the same motion in twice as many steps (`_run`'s time resolution: every speed on the grid is halved).
 If what fails at 1 computes at 2, the bodies were moving faster than the fluid's grid can follow (0.2 cells a step) and
 nothing else is wrong; if it fails as often, the trouble does not depend on the step.
+
+``--still``: with the actuation off.
 
 ``--film I@START@P0@P1`` keeps what a picture of that body's tank is painted from (`cross2d.frame_fields`), every 30 steps
 from period P0 to P1, in OUT_film_I_START.npz; `render_frames.py` paints them where a plotting library is installed.
@@ -45,7 +47,7 @@ def solver_sha():
     return hashlib.sha256(b"".join((HERE / n).read_bytes() for n in ("cross2d.py", "fs2d_wp.py", "fs2d.py", "f2d.py"))).hexdigest()[:12]
 
 
-def main(out, files, gdiv=64.0, rep=2, periods=14.0, only=None, deep=False, drop=60.0, slow=1.0, starts=None, film=()):
+def main(out, files, gdiv=64.0, rep=2, periods=14.0, only=None, deep=False, drop=60.0, slow=1.0, starts=None, film=(), still=False):
     import warp as wp
     import cross2d as c
     c.regime(gdiv)
@@ -60,6 +62,23 @@ def main(out, files, gdiv=64.0, rep=2, periods=14.0, only=None, deep=False, drop
             wp.atomic_max(umax, b, wp.sqrt(ux[b, j, i] * ux[b, j, i] + uy[b, j, i] * uy[b, j, i]))
             wp.atomic_min(rmin, b, rho[b, j, i])
             wp.atomic_max(rmax, b, rho[b, j, i])
+
+    @wp.kernel
+    def k_range_air(typ: wp.array3d(dtype=int), a: wp.array4d(dtype=float), cx: wp.array(dtype=int), cy: wp.array(dtype=int),
+                    umax: wp.array(dtype=float), rmin: wp.array(dtype=float), rmax: wp.array(dtype=float)):
+        b, j, i = wp.tid()
+        t = typ[b, j, i]
+        if t == c.fw.T_GAS or t == c.fw.T_IFACE:
+            r = float(0.0)
+            mx = float(0.0)
+            my = float(0.0)
+            for k in range(9):
+                r += a[b, k, j, i]
+                mx += a[b, k, j, i] * float(cx[k])
+                my += a[b, k, j, i] * float(cy[k])
+            wp.atomic_max(umax, b, wp.sqrt(mx * mx + my * my) / wp.max(wp.abs(r), 1.0e-9))
+            wp.atomic_min(rmin, b, r)
+            wp.atomic_max(rmax, b, r)
 
     rows = [json.loads(l) for f in files for l in open(f)]
     bad = [r for r in rows if "A" in r["failed_in"] and (only is None or r["i"] in only)]
@@ -82,7 +101,7 @@ def main(out, files, gdiv=64.0, rep=2, periods=14.0, only=None, deep=False, drop
     by, bx = c.BY, c.BX
     ringV = np.zeros((RING, B, by + 1, bx + 1, 2), np.float32)
     ringF, ringK = np.zeros_like(ringV), np.zeros_like(ringV)
-    ringS = np.full((RING, B, 5), np.nan, np.float32)           # body wetness, fluid's largest speed, density min, max, largest |V0|
+    ringS = np.full((RING, B, 8), np.nan, np.float32)           # body wetness, the water's largest speed, density min, max, largest |V0|, the air's largest speed, density min, max
     snapX = np.zeros((SNAP, B, by + 1, bx + 1, 2), np.float64)
     snapW = np.zeros((SNAP, B, by, bx), np.float32)
     done = np.full(B, -1, int)                                  # the step a body failed at
@@ -95,16 +114,17 @@ def main(out, files, gdiv=64.0, rep=2, periods=14.0, only=None, deep=False, drop
         tk = w.tank
         if dev[0] is None:
             Z1 = lambda: wp.zeros(B, dtype=float, device=tk.dev)
-            dev[0] = (Z1(), Z1(), Z1())
-        um, rmn, rmx = dev[0]
-        um.zero_(), rmn.fill_(1.0e9), rmx.fill_(-1.0e9)
+            dev[0] = tuple(Z1() for _ in range(6))
+        um, rmn, rmx, ua, ran, rax = dev[0]
+        um.zero_(), rmn.fill_(1.0e9), rmx.fill_(-1.0e9), ua.zero_(), ran.fill_(1.0e9), rax.fill_(-1.0e9)
+        wp.launch(k_range_air, dim=(B, tk.ny, tk.nx), inputs=[tk.typ, tk.a, tk.cx, tk.cy, ua, ran, rax], device=tk.dev)
         wp.launch(k_range, dim=(B, tk.ny, tk.nx), inputs=[tk.typ, tk.rho, tk.ux, tk.uy, um, rmn, rmx], device=tk.dev)
         V, V0 = w.V.numpy(), w.V0.numpy()
         tot = w.tot.numpy()
         q = k % RING
         ringV[q], ringF[q], ringK[q] = V, w.Fs.numpy(), w.Kn.numpy()
         v0 = np.sqrt((V0.astype(np.float64) ** 2).sum(-1)).reshape(B, -1)
-        ringS[q] = np.stack([tot[:, 0] / np.maximum(tot[:, 1], 1.0), um.numpy(), rmn.numpy(), rmx.numpy(), np.nan_to_num(v0.max(1), nan=9.0, posinf=9.0)], 1)
+        ringS[q] = np.stack([tot[:, 0] / np.maximum(tot[:, 1], 1.0), um.numpy(), rmn.numpy(), rmx.numpy(), np.nan_to_num(v0.max(1), nan=9.0, posinf=9.0), ua.numpy(), ran.numpy(), rax.numpy()], 1)
         if k % EVERY == 0:
             snapX[(k // EVERY) % SNAP], snapW[(k // EVERY) % SNAP] = w.X.numpy(), w.wetc.numpy()
         now = (done < 0) & (~np.isfinite(v0).all(1) | (v0.max(1) >= 0.2))
@@ -134,12 +154,14 @@ def main(out, files, gdiv=64.0, rep=2, periods=14.0, only=None, deep=False, drop
             return afloat(solid, density) + drop / c.H0
         c._draught = lowered
     try:
-        R = c._run(D, "afloat", periods, lambda t: float(np.clip(t - 2.0, 0.0, 1.0)), book=(4.0, periods), shift=sh, probe=probe, slow=slow)
+        R = c._run(D, "afloat", periods, lambda t: 0.0 if still else float(np.clip(t - 2.0, 0.0, 1.0)), book=(4.0, periods), shift=sh, probe=probe, slow=slow)
     finally:
         if deep:
             c._draught = afloat
     m = np.asarray(R["mass"])
     solid = np.asarray(D["solid"])
+    pad = np.pad(solid > 0, ((0, 0), (1, 1), (1, 1)))
+    solid_nodes = pad[:, :-1, :-1] | pad[:, :-1, 1:] | pad[:, 1:, :-1] | pad[:, 1:, 1:]
     bodies, arrays = [], dict(t=np.array(read["t"]), vmax=np.array(read["vmax"]), wet=np.array(read["wet"]), y=np.array(read["y"]))
     for b in range(B):
         row = dict(i=int(ident[b][0]), start=ident[b][1], density=float(D["density"][b]), computed_in_pilot=bool(stored[b]), failed_step=None if done[b] < 0 else int(done[b]),
@@ -163,7 +185,9 @@ def main(out, files, gdiv=64.0, rep=2, periods=14.0, only=None, deep=False, drop
             row.update(node=[int(j), int(i)], node_cells=len(cells), node_mass=node_mass, k_at_node_last50=float(np.nanmedian(k_node[-50:])),
                        node_y_over_surface=float(Xl[j, i, 1] - surface), node_wet=float(np.mean([g["W"][-1][jj, ii] for jj, ii in cells])) if cells else None,
                        body_wet=float(g["S"][-1, 0]), column_cells=col, row_cells=roww,
-                       fluid_umax_last=[float(v) for v in g["S"][-6:, 1]], rho_min_last=float(np.nanmin(g["S"][-20:, 2])), rho_max_last=float(np.nanmax(g["S"][-20:, 3])))
+                       body_top=float(np.nanmax(np.where(solid_nodes[b][..., None], Xl, np.nan)[..., 1])), body_ends=[float(np.nanmin(np.where(solid_nodes[b], Xl[..., 0], np.nan))), float(np.nanmax(np.where(solid_nodes[b], Xl[..., 0], np.nan)))],
+                       fluid_umax_last=[float(v) for v in g["S"][-6:, 1]], rho_min_last=float(np.nanmin(g["S"][-20:, 2])), rho_max_last=float(np.nanmax(g["S"][-20:, 3])),
+                       air_umax_last=[float(v) for v in g["S"][-6:, 5]], air_rho_last20=[float(np.nanmin(g["S"][-20:, 6])), float(np.nanmax(g["S"][-20:, 7]))])
             for q in ("V", "F", "K", "S", "X", "W"):
                 arrays[f"{q}_{b}"] = g[q][-100:] if q in ("F", "K") else g[q]     # the force and the coefficient: the last 100 steps
             arrays[f"node_{b}"] = np.array([j, i])
@@ -197,6 +221,9 @@ if __name__ == "__main__":
             k = a.index(name)
             kw[key] = cast(a[k + 1])
             del a[k:k + 2]
+    if "--still" in a:                                           # the same bodies with their actuation off
+        a.remove("--still")
+        kw["still"] = True
     if "--deep" in a:
         a.remove("--deep")
         kw["deep"] = True

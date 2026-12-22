@@ -20,16 +20,19 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
-def frames(src, zoom=3, top=0.05, crop=None, steps=None, line=False):
-    """Yield (step, picture) for each kept frame of a frames file."""
+def frames(src, zoom=3, top=0.05, crop=None, steps=None, line=False, only=None):
+    """Yield (step, picture) for each kept frame of a frames file; ``only`` of them evenly spaced."""
     from PIL import Image, ImageDraw
     import cross2d as c
     z = np.load(src)
     per, surface = int(z["per"]), float(z["surface"])
     x0, x1, y0, y1 = crop if crop else (0, z["typ"].shape[2], 0, z["typ"].shape[1])
     keep = [k for k, s in enumerate(z["steps"]) if steps is None or steps[0] <= s <= steps[1]]
+    if only is not None:
+        keep = [keep[i] for i in np.unique(np.linspace(0, len(keep) - 1, only).round().astype(int))]
+    whole = {q: z[q] for q in ("typ", "fill", "speed", "air", "cover")}      # each read once: the file unpacks a whole field every time it is asked for one
     for k in keep:
-        f = {q: z[q][k][y0:y1, x0:x1] for q in ("typ", "fill", "speed", "air", "cover")}
+        f = {q: v[k][y0:y1, x0:x1] for q, v in whole.items()}
         im = Image.fromarray(c.paint(f, zoom, top))
         d = ImageDraw.Draw(im)
         ys = im.size[1] - int(round((surface - y0) * zoom))
@@ -84,12 +87,12 @@ def main(out, src, zoom=3, top=0.05, fps=20, crop=None, steps=None, sheet=0, oth
     from PIL import Image
     if other:
         return beside(out, src, other, labels, zoom, top, fps, crop, steps)
-    got = list(frames(src, zoom, top, crop, steps, line=bool(sheet)))
+    got = list(frames(src, zoom, top, crop, steps, line=bool(sheet), only=sheet or None))
     info, got = got[-1][1], got[:-1]
     if not got:
         raise SystemExit(f"no frame of {src} lies in steps {steps}")
     if sheet:
-        pick = [got[k] for k in np.unique(np.linspace(0, len(got) - 1, sheet).round().astype(int))]
+        pick = got
         w, h = pick[0][1].size
         rows = (len(pick) + 2) // 3
         page = Image.new("RGB", (3 * w, rows * h), (255, 255, 255))

@@ -56,9 +56,9 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))    # the repository: `dytiscidae.evolution` for the ``cma`` arm
 ARMS = ("elite", "qd", "sail", "cma", "rand")
-STAGES = dict(water="swim", ascent="ascend", exit="exit_mean", air="lift", glide="soar", entry="dive")     # the same as cross2d.STAGES; checked when cross2d is loaded
+STAGES = dict(water="swim", ascent="ascend", exit="exit_mean", air="lift", glide="glide_ratio", entry="dive")     # the same as cross2d.STAGES; checked when cross2d is loaded
 # The episodes each reading is read from (`cross2d._evaluate`): a search computes those its own readings need and no other.
-READ_FROM = dict(swim="AT", rise="AT", exit="AT", exit_share="AT", exit_mean="AT", out_time="AT", ascend="UV", lift="L", hold="BC", hold_late="BC", glide="BC", air="BC", dive="BC", soar="CG")
+READ_FROM = dict(swim="AT", rise="AT", exit="AT", exit_share="AT", exit_mean="AT", out_time="AT", ascend="UV", lift="L", hold="BC", hold_late="BC", glide="BC", air="BC", dive="BC", soar="CG", glide_ratio="S", glide_lift="S", glide_drag="S")
 NULL_REFERENCED = ("glide",)        # read with the actuation off against a known null (the ballistic path), so a still body is no control for it
 # What doing a stage's task reads, where that has a definition (修訂十四).  Not a scale and not part of the ranking: it says
 # which designs did the task.

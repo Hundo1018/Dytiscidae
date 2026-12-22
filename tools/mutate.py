@@ -325,8 +325,8 @@ MUTATIONS: tuple = (
     Mutation(
         id="field-episode-not-run-reads-zero",
         path="experiments/field/cross2d.py",
-        find='                failed=np.ones(n, bool), mass=np.ones(n), strain=np.zeros(n), fast=np.zeros(n), sub=0)\n',
-        replace='                failed=np.zeros(n, bool), mass=np.ones(n), strain=np.zeros(n), fast=np.zeros(n), sub=0)\n',
+        find='                failed=np.ones(n, bool), mass=np.ones(n), strain=np.zeros(n), fast=np.zeros(n), held=np.zeros(n), sub=0)\n',
+        replace='                failed=np.zeros(n, bool), mass=np.ones(n), strain=np.zeros(n), fast=np.zeros(n), held=np.zeros(n), sub=0)\n',
         defect="the readings of an episode that was not computed are zeros in the row, as if the design had been measured "
                "there and done nothing",
         suites=("test_field::test_only_the_episodes_asked_for_are_computed_and_the_rest_read_as_missing",), item="field search"),
@@ -442,7 +442,7 @@ MUTATIONS: tuple = (
     Mutation(
         id="field-vector-read-in-another-representation",
         path="experiments/field/run_open_air.py",
-        find='        return c.decode2(np.array(got["z"], float)[None], to_the_edge=got.get("rep", 2) == 3)\n',
+        find='        return c.decode2(np.array(got["z"], float)[None], to_the_edge=got.get("rep", 2) >= 3)\n',
         replace='        return c.decode2(np.array(got["z"], float)[None])\n',
         defect="a vector fitted in the third representation is flown as the body it means in the second: its sheet is cut "
                "short two columns before each end",
@@ -473,8 +473,8 @@ MUTATIONS: tuple = (
     Mutation(
         id="field-finer-grid-is-the-same-grid",
         path="experiments/field/run_open_air.py",
-        find="        c.resolution(res)\n",
-        replace="        c.resolution(1)\n",
+        find="        c.resolution(res)\n        if tank is not None:\n",
+        replace="        c.resolution(1)\n        if tank is not None:\n",
         defect="the lift on a grid twice as fine is the search's own grid's again: whatever the grid gets wrong passes the "
                "check that was written to find it",
         suites=("test_field::test_a_body_counts_as_flying_only_when_it_passes_every_bar",), item="field search"),
@@ -502,6 +502,35 @@ MUTATIONS: tuple = (
         defect="the stages in and on the water are searched on a grid that puts their designs in another order than a finer "
                "one does",
         suites=("test_field::test_a_stage_is_searched_only_where_a_finer_grid_ranks_its_designs_alike",), item="field search"),
+    Mutation(
+        id="field-air-past-sound-left-to-itself",
+        path="experiments/field/fs2d_wp.py",
+        find="    if limit == 1 and not (rho >= AIR_LO",
+        replace="    if limit == 2 and not (rho >= AIR_LO",
+        defect="air squeezed out from under a wing passes the lattice's speed of sound, its density goes to ten thousands and "
+               "throws the body: no thin flyer can be computed at the surface",
+        suites=("test_field::test_air_squeezed_past_what_a_lattice_carries_is_put_back_and_the_rest_left_alone",), item="field search"),
+    Mutation(
+        id="field-glide-drag-counted-as-lift",
+        path="experiments/field/cross2d.py",
+        find="lift, drag = (force[:, 1] * way[:, 0] - force[:, 0] * way[:, 1]).mean() / g,",
+        replace="lift, drag = force[:, 1].mean() / g,",
+        defect="a body that is only slowed by the air reads as a glider: drag has a part that points up as soon as the body falls",
+        suites=("test_field::test_a_body_told_to_glide_holds_a_shape_and_is_read_by_its_lift_over_its_drag",), item="field search"),
+    Mutation(
+        id="field-told-to-glide-and-holds-nothing",
+        path="experiments/field/cross2d.py",
+        find="    e = gain[b] * e + hold[b] * pose[b, j, i]",
+        replace="    e = gain[b] * e",
+        defect="a body told to glide holds the shape it was made in, whatever shape the search found for its glide",
+        suites=("test_field::test_a_body_told_to_glide_holds_a_shape_and_is_read_by_its_lift_over_its_drag",), item="field search"),
+    Mutation(
+        id="field-every-stage-searches-the-glides-shape",
+        path="experiments/field/run_stage_ceiling.py",
+        find='    if held is not None and "glide" not in stage.split(","):',
+        replace="    if False:",
+        defect="a search of the air stage moves the five numbers of the shape held in a glide, which nothing it computes feels",
+        suites=("test_field::test_a_body_told_to_glide_holds_a_shape_and_is_read_by_its_lift_over_its_drag",), item="field search"),
     Mutation(
         id="field-support-counted-as-lift",
         path="experiments/field/cross2d.py",

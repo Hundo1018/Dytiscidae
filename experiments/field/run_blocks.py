@@ -1,7 +1,8 @@
 """One design made in blocks: a body that flies first, then what it does under water, then what it does at the surface.
 
     python experiments/field/run_blocks.py OUT NORMS.json [--start fit:FILE.json:NAME,...] [--seed 0] [--minutes M] [--code SHA12]
-    python experiments/field/run_blocks.py film OUT GDIV BODY [air,under,afloat]        # film material of any one body (run_open_air.py's names)
+    python experiments/field/run_blocks.py film OUT GDIV BODY[,BODY] [air,under,afloat] [--periods 16] [--tank 644 602 250]
+                                                                 # film material of any body (run_open_air.py's names)
 
 A design moves by three actuation fields and which one it is moving by depends on how wet it is (`cross2d.k_strain`: (1-w)^2,
 2w(1-w) and w^2 of the wetness w for the air's, the crossing's and the water's).  Aloft a body moves by its air field alone and
@@ -99,13 +100,14 @@ def best_start(out, starts, stage, evaluate, draws):
     return starts[int(np.argmax(read))]
 
 
-def keep_films(out, name, D, cross2d, a_period=20, only=("air", "under", "afloat")):
+def keep_films(out, name, D, cross2d, a_period=20, only=("air", "under", "afloat"), periods=None):
     """What films of one body (``D``, in ``decode``'s form) are painted from (`cross2d.frame_fields`, as `run_diverge.py
     --film` keeps it): actuated aloft and under water from beginning to end, and afloat from period 4 to 10.  ``a_period``
-    frames a period; aloft only the air round the body is kept, 130 cells to each side and 90 below where it is let go."""
+    frames a period; aloft only the air round the body is kept, 130 cells to each side and 90 below where it is let go, for
+    ``periods`` of them."""
     c = cross2d
     surface, wrote = 1.0 + c.DEPTH, []
-    for what, start, periods, ramp, first in (("air", "aloft", c.AIR_PERIODS, lambda t: float(np.clip(t / 0.1, 0.0, 1.0)), 0.0),
+    for what, start, long, ramp, first in (("air", "aloft", periods or c.AIR_PERIODS, lambda t: float(np.clip(t / 0.1, 0.0, 1.0)), 0.0),
                                               ("under", "under", c.ASCENT_PERIODS, lambda t: float(np.clip(t, 0.0, 1.0)), 0.0),
                                               ("afloat", "afloat", 10, lambda t: float(np.clip(t - 2.0, 0.0, 1.0)), 4.0)):
         if what not in only:
@@ -117,7 +119,7 @@ def keep_films(out, name, D, cross2d, a_period=20, only=("air", "under", "afloat
         def look(w, k):
             if k >= first * c.PERIOD and k % every == 0:
                 frames.append(dict({q: v[y0:ny, x0:x1] for q, v in c.frame_fields(w, 0).items()}, step=k))
-        R = c._run(D, start, periods, ramp, probe=look)
+        R = c._run(D, start, long, ramp, probe=look)
         path = Path(out) / f"film_{name}_{what}.npz"
         np.savez_compressed(path, steps=np.array([f["step"] for f in frames]), per=c.PERIOD, surface=surface - y0, failed_step=-1 if not R["failed"][0] else int(R["t"][-1] * c.PERIOD),
                             **{q: np.stack([f[q] for f in frames]) for q in ("typ", "fill", "speed", "air", "cover")})
@@ -206,10 +208,22 @@ if __name__ == "__main__":
     if a[1] == "film":                                           # film OUT GDIV BODY [air,under,afloat]
         import cross2d as c
         from run_open_air import body
+        periods, tank = None, None
+        if "--periods" in a:
+            k = a.index("--periods")
+            periods = float(a[k + 1])
+            del a[k:k + 2]
+        if "--tank" in a:                                        # its size, and how far over the water a body is let go
+            k = a.index("--tank")
+            tank = [int(v) for v in a[k + 1:k + 4]]
+            del a[k:k + 4]
         c.representation(2)
-        c.regime(float(a[3]))
+        c.regime(float(a[3]), drop=None if tank is None else tank[2])
+        if tank:
+            c.AIR_NX, c.AIR_NY = tank[:2]
         Path(a[2]).mkdir(parents=True, exist_ok=True)
-        print(keep_films(a[2], a[4].split(":")[-1], body(a[4], c), c, only=tuple(a[5].split(",")) if len(a) > 5 else ("air", "under", "afloat")))
+        for spec in a[4].split(","):
+            print(keep_films(a[2], spec.split(":")[-1], body(spec, c), c, only=tuple(a[5].split(",")) if len(a) > 5 else ("air", "under", "afloat"), periods=periods), flush=True)
         sys.exit()
     if "--code" in a:
         k = a.index("--code")

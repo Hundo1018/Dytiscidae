@@ -8,6 +8,7 @@ is enough to go on from on another disk, and going on gives the rows an uninterr
 from __future__ import annotations
 
 import json
+import math
 import shutil
 import sys
 import tempfile
@@ -68,7 +69,7 @@ def stub_evaluate(Z, still=False):
         r.update(swim=None if failed else on * abs(float(z[0])) * 0.2, exit_mean=None if failed else on * max(0.0, float(z[5])) * 0.1,
                  ascend=None if failed else on * max(0.0, float(z[4])) * 0.5,
                  lift=None if failed or z[2] > 0.8 else on * float(z[0]) * 0.02, dive=None if failed else 0.0,
-                 soar=None if failed else float(z[3]) * 0.3)      # a glide is a still body's own: the same with the actuation off
+                 glide_ratio=None if failed else float(z[3]) * 0.3)      # what a body's shape does by itself: here the same with the actuation off
         rows.append(r)
     return rows
 
@@ -332,7 +333,7 @@ def test_the_search_arms_ask_where_the_archive_gains_and_go_on_from_disk() -> No
     z0 = np.zeros(NZ)
     z0[0], z0[5], z0[4] = 0.5, 0.5, 0.5
     a, b = row(z0), row(np.where(np.arange(NZ) == 0, 0.9, z0))
-    b = dict(b, ascend=a["ascend"] * 1.5, exit_mean=a["exit_mean"] * 1.5, soar=a["soar"] + 0.1)      # better in every stage
+    b = dict(b, ascend=a["ascend"] * 1.5, exit_mean=a["exit_mean"] * 1.5, glide_ratio=a["glide_ratio"] + 0.1)      # better in every stage
     lost = dict(a, failed=True)
     others = [r for r in pilot if not r["failed"] and cs.cell(r, n) != cs.cell(a, n)]
     got = cs.outcomes([a, a, b, lost], n, others)
@@ -380,13 +381,13 @@ def stub_run(log):
     5 more; aloft, a still body falls 10 a period and an actuated one 6; under water, a still body comes up 2 x (1 - its
     density) a period and an actuated one 6 more; with its height held an actuated body lifts 3 times its weight for the first
     two periods and its density's share of it after, a still one nothing.  ``log`` gets (start, bodies, actuated) a call,
-    "held" for a start with the height held."""
-    def run(D, start, periods, schedule, book=None, period=None, record=None, slow=1.0, control=None, decide=15, shift=0.0, tether=False):
+    "held" for a start with the height held, "told" for a body told to glide (actuated: it holds a shape for it)."""
+    def run(D, start, periods, schedule, book=None, period=None, record=None, slow=1.0, control=None, decide=15, shift=0.0, tether=False, hold=None, speed=None):
         import cross2d as c
         n = len(D["density"])
         sh = np.broadcast_to(np.asarray(shift, float), (n,)).astype(float)
-        on = float(schedule(periods - 1e-6) != 0.0)
-        log.append(("held" if tether else start, n, on))
+        on = float((schedule if hold is None else hold)(periods - 1e-6) != 0.0)
+        log.append(("held" if tether else "told" if speed is not None else start, n, on))
         t = np.arange(1, int(periods * 120) + 1) / 120.0
         one = np.ones((len(t), n))
         x = 100.0 + t[:, None] * ((1.0 + sh[None]) * np.asarray(D["density"], float)[None] + 5.0 * on)
@@ -397,7 +398,7 @@ def stub_run(log):
         lifted = on * (3.0 * early + np.asarray(D["density"], float)[None] * (t[:, None] - early) + 0.4 * np.sin(2.0 * np.pi * t)[:, None])        # weight x periods, and a stroke's swing
         gained = (lifted - t[:, None]) * c.gravity(slow) * (c.PERIOD if period is None else period) * slow
         return dict(t=t, x=x, y=y, gained=gained, wet=(one * dict(afloat=0.5, under=1.0).get(start, 0.0)).astype(np.float32), pitch=0.0 * one, work=one, lo=x - 5.0, hi=x + 5.0,
-                    failed=np.zeros(n, bool), mass=np.ones(n), strain=np.zeros(n), fast=np.zeros(n), sub=18)
+                    failed=np.zeros(n, bool), mass=np.ones(n), strain=np.zeros(n), fast=np.zeros(n), held=np.zeros(n), sub=18)
     return run
 
 
@@ -428,12 +429,12 @@ def test_a_designs_unactuated_episodes_are_computed_once_and_read_for_each_of_it
         c.ONCE = ("T", "B", "C", "G")
         c._evaluate(Zt, shift=sh)
         check("the air's three episodes are run for the 2 designs when named, the ascent's two for every body when not",
-              sorted(log) == sorted([("afloat", 4, 1.0), ("afloat", 2, 0.0), ("aloft", 2, 1.0), ("aloft", 2, 0.0), ("launch", 2, 0.0), ("held", 4, 1.0), ("under", 4, 1.0), ("under", 4, 0.0)]), str(log))
+              sorted(log) == sorted([("afloat", 4, 1.0), ("afloat", 2, 0.0), ("aloft", 2, 1.0), ("aloft", 2, 0.0), ("launch", 2, 0.0), ("told", 4, 1.0), ("held", 4, 1.0), ("under", 4, 1.0), ("under", 4, 0.0)]), str(log))
         log.clear()
-        c.ONCE = ("T", "B", "C", "G", "L", "U", "V")
+        c.ONCE = ("T", "B", "C", "G", "L", "S", "U", "V")
         c._evaluate(Zt, shift=sh)
-        check("...and for the 2 designs when named", ("under", 2, 1.0) in log and ("under", 2, 0.0) in log and ("held", 2, 1.0) in log and not any(q in ("under", "held") and n == 4 for q, n, _ in log), str(log))
-        check("...as they are unless it is said otherwise", set(saved[1]) == set("TBCGLUV"), str(saved[1]))
+        check("...and for the 2 designs when named", ("under", 2, 1.0) in log and ("under", 2, 0.0) in log and ("held", 2, 1.0) in log and ("told", 2, 1.0) in log and not any(q in ("under", "held", "told") and n == 4 for q, n, _ in log), str(log))
+        check("...as they are unless it is said otherwise", set(saved[1]) == set("TBCGLSUV"), str(saved[1]))
         log.clear()
         c._evaluate(Z, shift=0.0)
         check("one body a design: nothing is shared, every episode holds both", all(n == 2 for _, n, _ in log), str(log))
@@ -443,7 +444,7 @@ def test_a_designs_unactuated_episodes_are_computed_once_and_read_for_each_of_it
         log.clear()
         fields = c._evaluate(Zf)
         check("designs with one body and different fields have one still twin between them, and each its own actuated episodes",
-              sorted(log) == sorted([("afloat", 3, 1.0), ("afloat", 1, 0.0), ("aloft", 3, 1.0), ("aloft", 1, 0.0), ("launch", 1, 0.0), ("held", 3, 1.0), ("under", 3, 1.0), ("under", 1, 0.0)]), str(log))
+              sorted(log) == sorted([("afloat", 3, 1.0), ("afloat", 1, 0.0), ("aloft", 3, 1.0), ("aloft", 1, 0.0), ("launch", 1, 0.0), ("told", 1, 1.0), ("held", 3, 1.0), ("under", 3, 1.0), ("under", 1, 0.0)]), str(log))
         check("...read for each of them", len({r["hold_late"] for r in fields}) == 1 and len({r["ascend_alone"] for r in fields}) == 1 and all(r["hold_late"] is not None for r in fields))
         Zd = np.tile(Z[:1], (2, 1))
         Zd[1, -1] = -Zd[1, -1]
@@ -455,7 +456,7 @@ def test_a_designs_unactuated_episodes_are_computed_once_and_read_for_each_of_it
         first = c._evaluate(Zf, twins=kept)
         log.clear()
         again = c._evaluate(Zf[::-1], twins=kept)
-        check("with a store of twins the second generation of one body computes its actuated episodes alone", sorted(log) == sorted([("afloat", 3, 1.0), ("aloft", 3, 1.0), ("held", 3, 1.0), ("under", 3, 1.0)]), str(log))
+        check("with a store of twins the second generation of one body computes its actuated episodes alone", sorted(log) == sorted([("afloat", 3, 1.0), ("aloft", 3, 1.0), ("told", 1, 1.0), ("held", 3, 1.0), ("under", 3, 1.0)]), str(log))
         check("...and reads as it does without one", json.dumps(first, sort_keys=True) == json.dumps(fields, sort_keys=True) and json.dumps(again[::-1], sort_keys=True) == json.dumps(fields, sort_keys=True))
         log.clear()
         mixed = c._evaluate(Zd, twins=kept)
@@ -524,7 +525,7 @@ def test_only_the_episodes_asked_for_are_computed_and_the_rest_read_as_missing()
         gone = ("swim", "rise", "exit", "exit_share", "exit_mean", "out_time", "ascend", "ascend_alone", "soar", "reach", "vx", "cot")
         check("every reading of an episode that was not run is missing, not zero", all(a[q] is None for a in air for q in gone), str({q: air[0][q] for q in gone if air[0][q] is not None}))
         check("the design is computed, and the episodes left out are named as left out and not as failed",
-              all(not a["failed"] and a["failed_in"] == "" and a["skipped"] == "AGLTUV" for a in air), str((air[0]["failed"], air[0]["failed_in"], air[0].get("skipped"))))
+              all(not a["failed"] and a["failed_in"] == "" and a["skipped"] == "AGLSTUV" for a in air), str((air[0]["failed"], air[0]["failed_in"], air[0].get("skipped"))))
         check("a whole evaluation's row names none", all("skipped" not in f for f in full))
         log.clear()
         rows = c.evaluate(Z, draws=(0.0, 0.2), episodes="BC")
@@ -663,14 +664,14 @@ def test_every_reading_is_had_from_the_episodes_it_is_said_to_be_read_from() -> 
     try:
         c.evaluate = lambda Z, **kw: asked.append(kw["episodes"])
         for score in ("lift", "hold_late"):
-            n = dict(stages=dict(air=dict(score=score), glide=dict(score="soar")), dropped=[], ranking="weakest", pilot=1, still=1, g_div=64.0, rep=2)
+            n = dict(stages=dict(air=dict(score=score), glide=dict(score="soar" if score == "hold_late" else "glide_ratio")), dropped=[], ranking="weakest", pilot=1, still=1, g_div=64.0, rep=2)
             (root / "norms.json").write_text(json.dumps(n))
             cs.Search(root / score, root / "norms.json", root / "pilot.jsonl", 0, 4, 2).evaluate(np.zeros((1, 3)))
     finally:
         c.evaluate = saved
         c.regime(regime)
         c.representation(rep)
-    check("a search asks for what its norms file is ranked by: the lift and the glide, or in a file from before the lift was weighed the free flight and its twin", asked == ["CGL", "BCG"], str(asked))
+    check("a search asks for what its norms file is ranked by: the lift and the glide, or in a file from before the lift was weighed the free flight and its twin", asked == ["LS", "BCG"], str(asked))
 
 
 def test_a_bodys_lift_is_weighed_with_its_height_held() -> None:
@@ -963,6 +964,111 @@ def test_a_stage_is_searched_only_where_a_finer_grid_ranks_its_designs_alike() -
         c.representation(rep)
 
 
+def test_air_squeezed_past_what_a_lattice_carries_is_put_back_and_the_rest_left_alone() -> None:
+    print("\nthe air's speed and density are bounded where a stroke squeezes it through a gap (修訂二十)")
+    c = solver()
+    if c is None:
+        SKIPS.append("air bound")
+        return
+    fw, was = c.fw, c.fw.AIR_LIMIT
+    feq = lambda rho, ux, uy: np.array([w * rho * (1.0 + 3.0 * (cx * ux + cy * uy) + 4.5 * (cx * ux + cy * uy) ** 2 - 1.5 * (ux * ux + uy * uy)) for w, cx, cy in zip(fw.fs2d.WQ, fw.fs2d.CX, fw.fs2d.CY)])
+
+    def collided(limit):
+        t = fw.TankW([c.still_tank(40, 40, 10)], "cpu")
+        a = t.a.numpy().copy()
+        a[0, :, 20, 10], a[0, :, 20, 14], a[0, :, 20, 18], a[0, :, 20, 22] = feq(1.0, 0.7, 0.0), feq(6.0, 0.0, 0.1), np.nan, feq(1.1, 0.2, -0.15)
+        t.a.assign(a)
+        fw.wp.launch(fw.k_air_collide, dim=(1, 40, 40), inputs=[t.typ, t.a, t.ab, t.ra, t.cx, t.cy, t.w, 0.0, t.tau_a, limit, t.held], device="cpu")
+        out, ra = t.ab.numpy()[0], t.ra.numpy()[0]
+        u = lambda i: (float((out[:, 20, i] * fw.fs2d.CX).sum() / out[:, 20, i].sum()), float((out[:, 20, i] * fw.fs2d.CY).sum() / out[:, 20, i].sum()))
+        return out, ra, u, int(t.held.numpy()[0])
+    free, _, _, none = collided(0)
+    out, ra, u, held = collided(1)
+    check("air faster than the bound goes at the bound the way it went", abs(u(10)[0] - 0.3) < 1e-5 and abs(u(10)[1]) < 1e-6 and abs(ra[20, 10] - 1.0) < 1e-6, str(u(10)))
+    check("air past its bound in density stands at it", abs(ra[20, 14] - 2.0) < 1e-6 and u(14)[1] <= 0.3 + 1e-6, str((float(ra[20, 14]), u(14))))
+    check("air that is no number any more begins again at rest", abs(ra[20, 18] - 1.0) < 1e-6 and np.allclose(out[:, 20, 18], fw.fs2d.WQ, atol=1e-6))
+    keep = np.ones((40, 40), bool)
+    keep[20, [10, 14, 18]] = False
+    check("every other cell is what it is without the rule, to the last bit, a fast one inside the bounds too", np.array_equal(out[:, keep], free[:, keep]))
+    check("the cells put back are counted, and there are none without the rule", (held, none) == (3, 0), str((held, none)))
+    check("the rule is on unless it is said otherwise", was is True and fw.TankW([c.still_tank(40, 40, 10)], "cpu").limit == 1)
+
+
+def test_a_body_told_to_glide_holds_a_shape_and_is_read_by_its_lift_over_its_drag() -> None:
+    print("\nevaluation: a body can be told to glide (修訂二十)")
+    c = solver()
+    if c is None:
+        SKIPS.append("glide")
+        return
+    saved = c.REP, c.G_DIV
+    try:
+        c.regime(64)
+        P, g, U = c.PERIOD, c.gravity(), c.V_GLIDE
+        area = c.THIN * c.BX * c.BY * c.H0 ** 2                  # a sheet's cells, in fluid cells
+        check("a body is let go at the speed at which a lift coefficient of 1 carries the lightest sheet", abs(0.5 / 800.0 * U ** 2 * c.BX * c.H0 / (c.RHO_MIN * area * g) - 1.0) < 1e-9 and c.V_LAUNCH < U < 0.02, f"{U:.4f} cells a step; the old launch {c.V_LAUNCH:.4f}")
+
+        def fly(lift, drag, power=1.0, periods=6, wet_from=9.9, wall_from=9.9):
+            """The path of a point let go at U with ``drag`` x (speed / U)^power against its way and ``lift`` as much square to it, both over its weight."""
+            x, y, vx, vy, X, Y = 100.0, 231.0, U, 0.0, [], []
+            for k in range(int(periods * P)):
+                q = math.hypot(vx, vy) ** (power - 1.0) * g / U ** power
+                ax, ay = -q * (drag * vx + lift * vy), q * (lift * vx - drag * vy) - g
+                vx, vy = vx + ax, vy + ay
+                x, y = x + vx, y + vy
+                if k % 25 == 24:
+                    X.append(x), Y.append(y)
+            t = np.arange(1, len(X) + 1) / 120.0
+            one = lambda v: np.asarray(v, float)[:, None]
+            return dict(t=t, x=one(X), y=one(Y), wet=one(t > wet_from), hi=one(np.where(t > wall_from, c.AIR_NX - 1.0, 300.0)))
+        read = lambda *a, **k: c.read_path(fly(*a, **k), P)[:, 0]
+        n = read(0.0, 0.0)
+        check("nothing acting on it, a body has neither lift nor drag, and no ratio of them", np.isnan(n[0]) and abs(n[1]) < 1e-9 and abs(n[2]) < 1e-9, str(n))
+        slowed = [read(0.0, d, w) for d, w in ((1.0, 1.0), (1.0, 2.0), (4.0, 1.5))]
+        check("one that is only slowed has no lift, however its drag grows with its speed", all(abs(v[0]) < 1e-3 and v[2] > 0.2 for v in slowed), str([v.round(5).tolist() for v in slowed]))
+        got = [read(L, L / k, w)[0] for L, k, w in ((0.9, 3.0, 2.0), (0.3, 3.0, 2.0), (0.9, 1.0, 1.0), (-0.5, -1.0, 2.0))]
+        check("one that is lifted reads its lift over its drag, whatever it weighs against them, and below nought when it is pushed down", all(abs(v - k) < 0.01 for v, k in zip(got, (3.0, 3.0, 1.0, -1.0))), str([round(float(v), 4) for v in got]))
+        cut = [read(0.9, 0.3, 2.0, **k) for k in (dict(wet_from=1.8), dict(wall_from=1.8), dict(wet_from=4.0))]
+        check("one that fell in or met the wall before it was read for a period has no reading; later, what there is is read", all(np.isnan(v).all() for v in cut[:2]) and abs(cut[2][0] - 3.0) < 0.01 and cut[2][3] < read(0.9, 0.3, 2.0)[3], str([v.round(3).tolist() for v in cut]))
+
+        c.representation(3)
+        Z = np.random.default_rng(2).uniform(-1.0, 1.0, (3, c.NZ))
+        D, all3 = c.decode(Z), rc.frozen_numbers("air", c)
+        c.representation(4)
+        Zg = np.hstack([Z, np.zeros((3, c.NA))])
+        Zg[1, -c.NA:], Zg[2, -c.NA:] = 0.3, -0.9
+        Dg = c.decode(Zg)
+        check("the fourth representation's bodies and strokes are the third's", c.NZ == c.NZ2 + c.NA and all(np.array_equal(np.asarray(D[k]), np.asarray(Dg[k])) for k in D if k != "pose") and not D["pose"].any())
+        most = [float(np.abs(p).max()) for p in Dg["pose"]]
+        check("its last numbers are the shape held in a glide: at nought the one the body was made in, and never strained past what a stroke may", most[0] == 0.0 < most[1] < most[2] <= max(c.EPS, c.EPS_SHEET), str(most))
+        side = Dg["amp"][:, 0] * Dg["pose"] * Dg["sheet"]
+        check("...with the two sides of a sheet straining against each other, as in a stroke", all((np.sign(Dg["pose"][k][1:]) != np.sign(Dg["pose"][k][:-1]))[(Dg["sheet"][k][1:] & Dg["sheet"][k][:-1])].any() for k in (1, 2)) and side.any())
+        order = sorted(c.number_groups().values(), key=lambda v: v.start)
+        check("the groups are all of the longer vector too", order[0].start == 0 and order[-1].stop == c.NZ and all(a.stop == b.start for a, b in zip(order, order[1:])))
+        held = c.number_groups()["glide"]
+        check("no stage but the glide searches the shape held in one", set(rc.frozen_numbers("air", c)) == set(all3) | set(range(held.start, held.stop)) and not set(range(held.start, held.stop)) & set(rc.frozen_numbers("glide", c)) and
+              sorted(set(range(c.NZ)) - set(rc.numbers_to_keep("glide", c, ["glide"]))) == list(range(held.start, held.stop)))
+        path = temp() / "rows.jsonl"
+        path.write_text(json.dumps(dict(z=Z[0].tolist(), rep=3, failed=False)) + "\n")
+        z = rc.start_vector(f"row:{path}:0", c)
+        check("a design of the third is taken into the fourth as it is, where a glide is searched and nowhere else", len(z) == c.NZ and np.array_equal(z, Zg[0]) and rc.rep_for(3, [dict(stage="air"), dict(stage="glide")]) == 4 and rc.rep_for(3, [dict(stage="air")]) == 3)
+
+        c.regime(1)
+        made = lambda pose: c.World([c.still_tank(120, 80, 30)], D["solid"][:1], D["stiff"][:1], D["amp"][:1], D["ph"][:1], origin=(18.0, 32.0), density=D["density"][:1], period=3000, device="cpu", dirs=D["dirs"][:1], pose=pose)
+        plain, holds, beats = made(None), made(Dg["pose"][2:3]), made(Dg["pose"][2:3])
+        holds.gain, holds.hold = 0.0, 0.5
+        for w in (plain, holds, beats):
+            for _ in range(3):
+                w.step()
+        solid = D["solid"][0] > 0
+        want = 0.5 * Dg["pose"][2] * D["dirs"][0] * solid
+        have = np.stack([a.numpy()[0] for a in (holds.strain, holds.syy, holds.sxy)])
+        check("told to, a body strains by as much of that shape as it is told and does not beat", np.allclose(have, want, atol=1e-8) and np.abs(want).max() > 0.01, f"largest strain {np.abs(have).max():.4f}")
+        check("and untold it beats as one that has no such shape", all(np.array_equal(getattr(plain, k).numpy(), getattr(beats, k).numpy()) for k in ("strain", "syy", "sxy", "X", "V")))
+    finally:
+        c.representation(saved[0])
+        c.regime(saved[1])
+
+
 def test_the_hand_made_sheet_is_a_v_by_default_and_an_arch_when_asked() -> None:
     print("\nhand-made bodies: the V, and an arch with the same ends")
     c = solver()
@@ -1022,7 +1128,7 @@ def test_in_the_third_representation_a_sheet_may_run_to_the_domains_edge() -> No
         check("...and its vector is flown as that body whatever representation stands", np.array_equal(got["solid"], S["solid"]) and c.REP == 2)
         check("a start says which representation its vector is of, one from before there were two is the second's", rc.start_rep(f"fit:{path}/fit3.json:V8") == 3 and rc.start_rep(f"fit:{path}/fit.json:V8") == 2 and rc.start_rep("seed") is None)
         try:
-            c.representation(4)
+            c.representation(5)
             check("a representation there is not is refused", False)
         except ValueError:
             check("a representation there is not is refused", True)
@@ -1186,7 +1292,7 @@ def test_a_stage_searched_alone_keeps_what_it_cannot_feel_and_goes_on_from_disk(
         check("of two stages only what neither can feel is kept, and the episodes are those of both", rc.frozen_numbers("air,ascent", c) == list(range(cross.start, cross.stop)) and
               rc.frozen_numbers("air,water", c) == [] and rc.episodes_of("air,ascent") == "LUV" and rc.episodes_of("water,exit") == "AT")
         check("each stage's own episodes are named, and are episodes there are", all(set(e) <= set(c.EPISODES) for e in cs.READ_FROM.values()) and set(c.STAGES.values()) <= set(cs.READ_FROM) and set(c.ROBUST) <= set(cs.READ_FROM))
-        check("a stage is computed from its reading's episodes, a reading named in its place from its own", rc.episodes_of("air") == "L" and rc.episodes_of("water,exit") == "AT" and rc.episodes_of("ascent,glide") == "CGUV" and rc.episodes_of("air", "hold_late") == "BC")
+        check("a stage is computed from its reading's episodes, a reading named in its place from its own", rc.episodes_of("air") == "L" and rc.episodes_of("water,exit") == "AT" and rc.episodes_of("ascent,glide") == "SUV" and rc.episodes_of("air", "hold_late") == "BC")
         g = c.number_groups()
         order = sorted(g.values(), key=lambda v: v.start)
         check("the groups of numbers are all of the vector, each number in one", order[0].start == 0 and order[-1].stop == c.NZ and all(a.stop == b.start for a, b in zip(order, order[1:])) and len(g) == 6)

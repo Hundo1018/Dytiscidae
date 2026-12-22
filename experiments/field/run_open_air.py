@@ -62,13 +62,39 @@ def body(spec, c):
     if spec.startswith("fit:"):
         _, path, name = spec.split(":")
         got = json.loads(Path(path).read_text())[name]
-        return c.decode2(np.array(got["z"], float)[None], to_the_edge=got.get("rep", 2) == 3)
+        return c.decode2(np.array(got["z"], float)[None], to_the_edge=got.get("rep", 2) >= 3)
     if spec.startswith("row:"):
         _, path, i = spec.split(":")
         rows = [json.loads(l) for l in open(path)]
         r = next(r for k, r in enumerate(rows) if r.get("i", k) == int(i))
-        return c.decode2(np.array(r["z"], float)[None], to_the_edge=r.get("rep", 2) == 3)
+        return c.decode2(np.array(r["z"], float)[None], to_the_edge=r.get("rep", 2) >= 3)
     return c.hand_body(spec)
+
+
+def glide(out, gdiv, specs, told=(0.0, 1.0), res=1, slow=1.0):
+    """Bodies let go at the speed a wing needs and told to glide (`cross2d._evaluate`'s episode ``S``), each holding the shape it
+    was made in (told 0) and the one it holds for this (told 1; the same for a body that has none): lift over drag, both
+    over the weight, how far each went and how far it fell.  ``O6``, a disc, is the null: nothing lifts it."""
+    import cross2d as c
+    c.regime(gdiv)
+    D, t0 = c.join(*[dict(b, pose=b.get("pose", np.zeros_like(b["solid"]))) for b in (body(s, c) for s in specs)]), time.time()
+    n = len(specs)
+    on = np.repeat(np.asarray(told, float), n)
+    try:
+        c.resolution(res)
+        S = c._run(c.join(*([D] * len(told))), "launch", c.GLIDE_PERIODS, lambda t: 0.0, hold=lambda t: on * float(np.clip(t / 0.1, 0.0, 1.0)), speed=c.V_GLIDE, slow=slow)
+        ratio, lift, drag, read = c.read_path(S, c.PERIOD * slow, slow)
+    finally:
+        c.resolution(1)
+    near = lambda v: None if not np.isfinite(v) else round(float(v), 4)
+    rows = [dict(body=s.split("/")[-1], told=float(t), failed=bool(S["failed"][k]), ratio=near(ratio[k]), lift=near(lift[k]), drag=near(drag[k]), periods_read=near(read[k]), went=round(float(S["x"][-1, k] - S["x"][0, k]) / res, 1),
+                 fell=round(float(S["y"][0, k] - S["y"][-1, k]) / res, 1), turned_deg=round(float(np.degrees(S["pitch"][-1, k] - S["pitch"][0, k])), 1), fastest=round(float(min(S["fast"][k], 9.0)), 3))
+            for k, (t, s) in enumerate((t, s) for t in told for s in specs)]
+    for r in rows:
+        print(r, flush=True)
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    Path(out).write_text(json.dumps(dict(g_div=float(gdiv), speed=float(c.V_GLIDE), res=res, slow=slow, bodies=rows, code=hashlib.sha256(Path(c.__file__).read_bytes()).hexdigest()[:12], wall_s=round(time.time() - t0, 1)), indent=1))
+    return rows
 
 
 def carried(t, y, gain_a_period):
@@ -296,6 +322,13 @@ if __name__ == "__main__":
         table(a[2], a[3:])
     elif a[1] == "check":
         check(a[2], float(a[3]), a[4])
+    elif a[1] == "glide":                                        # [--res 2]: on a grid twice as fine too
+        res = 1
+        if "--res" in a:
+            k = a.index("--res")
+            res = int(a[k + 1])
+            del a[k:k + 2]
+        glide(a[2], float(a[3]), a[4].split(","), res=res, **{k: v for k, v in kw.items() if k == "slow"})
     elif a[1] == "accept":
         sys.exit(0 if accept(a[2], float(a[3]), a[4])["accepted"] else 1)
     elif a[1] == "grid":                                         # the bodies by run_stage_ceiling.py's names for a start (``fit:FILE:NAME@STRAIN``), or "starts": run_blocks.py's own

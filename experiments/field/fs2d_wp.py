@@ -12,6 +12,7 @@ buoyancy of the sub-cell sliver reads the fill from before the step's conversion
 from __future__ import annotations
 
 import math
+import os
 import sys
 import time
 
@@ -34,6 +35,16 @@ KAPPA = wp.constant(fs2d.KAPPA)
 # the threads arrive in, and that order is not fixed: until 2026-12-22 the same still body computed three times drifted
 # +4.4, 0.0 and -4.0 cells, and a design's swim read 0.275 and 0.016 (RESULT_CROSS2D.md).  An integer sum has no order.
 FIX = wp.constant(1099511627776.0)                              # 2^40
+
+
+# How fast the air may go and how far its density may stray before a cell of it is put back (k_air_collide).  A stroke squeezes
+# the air caught between a body and the water out through a gap a cell or two wide, ten times as fast as the body moves: in
+# the last 300 steps of five bodies lost at the surface (2026-12-22, results/c2d_diag2) the air went from 0.07 to 0.5, to 1 and
+# more, with water and body still at 0.03 to 0.15, and then its density to minus and plus ten thousands, whose push threw the
+# body.  A lattice carries sound at 0.58 and is no fluid near it.  Nothing of an episode that did not come near these bounds
+# changes: the rule does not touch a cell inside them.  ``DYTISCIDAE_FIELD_AIR_LIMIT=0`` leaves the air to itself, as until then.
+AIR_LIMIT = os.environ.get("DYTISCIDAE_FIELD_AIR_LIMIT", "1") != "0"
+AIR_U, AIR_LO, AIR_HI = wp.constant(0.3), wp.constant(0.5), wp.constant(2.0)
 
 
 @wp.func
@@ -493,7 +504,9 @@ def k_air_new(was: wp.array3d(dtype=int), typ: wp.array3d(dtype=int), a: wp.arra
 
 @wp.kernel
 def k_air_collide(typ: wp.array3d(dtype=int), a: wp.array4d(dtype=float), a2: wp.array4d(dtype=float), ra_: wp.array3d(dtype=float),
-                  cx: wp.array(dtype=int), cy: wp.array(dtype=int), w: wp.array(dtype=float), grav: float, tau_a: float):
+                  cx: wp.array(dtype=int), cy: wp.array(dtype=int), w: wp.array(dtype=float), grav: float, tau_a: float, limit: int, held: wp.array(dtype=wp.int64)):
+    """The air's collision and gravity.  With ``limit`` a cell faster than AIR_U or outside AIR_LO..AIR_HI in density is put
+    back to the bound, at rest within itself (its equilibrium there), and counted (``held``)."""
     b, j, i = wp.tid()
     if not is_air(typ[b, j, i]):
         for k in range(9):
@@ -510,6 +523,24 @@ def k_air_collide(typ: wp.array3d(dtype=int), a: wp.array4d(dtype=float), a2: wp
         my += v * float(cy[k])
     vx = mx / rho
     vy = my / rho
+    if limit == 1 and not (rho >= AIR_LO and rho <= AIR_HI and vx * vx + vy * vy <= AIR_U * AIR_U):      # (written so that a number that is none is caught)
+        good = wp.isfinite(rho) and wp.isfinite(mx) and wp.isfinite(my)
+        r1 = float(1.0)
+        v1 = float(0.0)
+        v2 = float(0.0)
+        if good:
+            r1 = wp.clamp(rho, AIR_LO, AIR_HI)
+            v1 = mx / r1
+            v2 = my / r1
+            sp = wp.sqrt(v1 * v1 + v2 * v2)
+            if sp > AIR_U:
+                v1 = v1 * AIR_U / sp
+                v2 = v2 * AIR_U / sp
+        for k in range(9):
+            a2[b, k, j, i] = feq_k(w[k], cx[k], cy[k], r1, v1, v2 - grav)
+        ra_[b, j, i] = r1
+        wp.atomic_add(held, b, wp.int64(1))
+        return
     for k in range(9):
         e = feq_k(w[k], cx[k], cy[k], rho, vx, vy)
         a2[b, k, j, i] = a[b, k, j, i] - (a[b, k, j, i] - e) / tau_a + feq_k(w[k], cx[k], cy[k], rho, vx, vy - grav) - e
@@ -582,6 +613,7 @@ class TankW:
         self.share, self.bvx, self.bvy, self.wvx, self.wvy, self.Hx, self.Hy, self.Kx, self.Ky = Z(), Z(), Z(), Z(), Z(), Z(), Z(), Z(), Z()
         self.nface, self.pool = (wp.zeros(self.B, dtype=float, device=dev) for _ in range(2))
         self.lost = wp.zeros(self.B, dtype=wp.int64, device=dev)
+        self.held, self.limit = wp.zeros(self.B, dtype=wp.int64, device=dev), int(AIR_LIMIT)       # air cells put back at a bound, a tank, over all steps so far
         self.cx, self.cy = A(fs2d.CX.astype(np.int32), int), A(fs2d.CY.astype(np.int32), int)
         self.w, self.opp = A(fs2d.WQ.astype(np.float32)), A(fs2d.OPP.astype(np.int32), int)
         self.has_body = False
@@ -614,7 +646,7 @@ class TankW:
         if self.r >= 0.0:
             wp.launch(k_wallvel, dim=dim, inputs=[self.typ, self.fresh, self.m, self.rho, self.ux, self.uy, self.bvx, self.bvy, self.wvx, self.wvy, self.g], device=d)
             wp.launch(k_air_new, dim=dim, inputs=[self.was, self.typ, self.a, self.wvx, self.wvy, *c], device=d)
-            wp.launch(k_air_collide, dim=dim, inputs=[self.typ, self.a, self.ab, self.ra, *c, self.g, self.tau_a], device=d)
+            wp.launch(k_air_collide, dim=dim, inputs=[self.typ, self.a, self.ab, self.ra, *c, self.g, self.tau_a, self.limit, self.held], device=d)
             wp.launch(k_air_stream, dim=dim, inputs=[self.typ, self.ab, self.a, self.ra, self.m, self.rho, self.wvx, self.wvy, self.Hx, self.Hy, *c, self.opp, self.r], device=d)
         self.t += 1
 
