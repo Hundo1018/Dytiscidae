@@ -616,7 +616,8 @@ def _run(D, start, periods, schedule, book=None, period=None, record=None, slow=
     m = w.node_mass
     M = np.maximum(m.sum((1, 2)), 1e-9)
     left = m * (np.arange(BX + 1)[None, None] <= (D["long"][:, None, None] / 2 + np.array([np.where(s.any(0))[0].min() if s.any() else 0 for s in D["solid"]])[:, None, None]))
-    tr = dict(t=[], x=[], y=[], wet=[], pitch=[], work=[])
+    tr = dict(t=[], x=[], y=[], wet=[], pitch=[], work=[], lo=[], hi=[])
+    has = (m > 0).reshape(n, -1)
     failed, fast = ~D["ok"], np.zeros(n)
     reads, y_last = 0, None
     for k in range(int(periods * period)):
@@ -635,6 +636,8 @@ def _run(D, start, periods, schedule, book=None, period=None, record=None, slow=
             cr = (X * (m - left)[..., None]).sum((1, 2)) / np.maximum((m - left).sum((1, 2)), 1e-9)[:, None]
             tr["t"].append((k + 1) / period)
             tr["x"].append(c[:, 0]), tr["y"].append(c[:, 1]), tr["wet"].append(w.wetness())
+            xs = X[..., 0].reshape(n, -1)                       # the body's two ends along the tank: how near it came to an end wall
+            tr["lo"].append(np.where(has, xs, 1e9).min(1)), tr["hi"].append(np.where(has, xs, -1e9).max(1))
             tr["pitch"].append(np.arctan2(cr[:, 1] - cl[:, 1], cr[:, 0] - cl[:, 0]))
             if control is not None and reads % decide == 0:
                 vy = np.zeros(n) if y_last is None else (c[:, 1] - y_last) / (decide * every)
