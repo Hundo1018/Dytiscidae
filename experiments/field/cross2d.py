@@ -84,8 +84,20 @@ def k_per_weight(Wf: wp.array3d(dtype=float), Hx: wp.array3d(dtype=float), Hy: w
             wetg[b, j, i] = -1.0
 
 
+@wp.func
+def xf(X: wp.array3d(dtype=wp.vec2d), b: int, j: int, i: int):
+    """A node's position in single precision, for where it is on the fluid's grid.  The positions themselves are kept in double
+    precision: in single, a step of the solid can move a node only by whole units of the position's last place (1.5e-5 cells
+    at x of 128 to 256, 3e-5 from 256), which is 2.7e-4 to 5.5e-4 cells a fluid step at 18 solid steps, the speed of a slow
+    swimmer.  Until 2026-12-22 a still body drifted at exactly 0, 1 or 2 of those units for as long as it was watched
+    (results/c2d_sens: every still body's path is a straight line at a whole multiple, to 0.00 cells), and which multiple
+    depended on a start a tenth of a cell to the side."""
+    p = X[b, j, i]
+    return wp.vec2(float(p[0]), float(p[1]))
+
+
 @wp.kernel
-def k_deposit_i(X: wp.array3d(dtype=wp.vec2), V: wp.array3d(dtype=wp.vec2), d: wp.array3d(dtype=float), ns: int, area: float,
+def k_deposit_i(X: wp.array3d(dtype=wp.vec2d), V: wp.array3d(dtype=wp.vec2), d: wp.array3d(dtype=float), ns: int, area: float,
                 Wi: wp.array3d(dtype=wp.int64), Mxi: wp.array3d(dtype=wp.int64), Myi: wp.array3d(dtype=wp.int64)):
     """f2d.k_deposit with its three sums in fixed point (fs2d_wp.FIX), so that they do not depend on the order threads add in."""
     b, c, s = wp.tid()
@@ -101,7 +113,7 @@ def k_deposit_i(X: wp.array3d(dtype=wp.vec2), V: wp.array3d(dtype=wp.vec2), d: w
     w10 = fx * (1.0 - fy)
     w01 = (1.0 - fx) * fy
     w11 = fx * fy
-    p = w00 * X[b, cj, ci] + w10 * X[b, cj, ci + 1] + w01 * X[b, cj + 1, ci] + w11 * X[b, cj + 1, ci + 1]
+    p = w00 * xf(X, b, cj, ci) + w10 * xf(X, b, cj, ci + 1) + w01 * xf(X, b, cj + 1, ci) + w11 * xf(X, b, cj + 1, ci + 1)
     v = w00 * V[b, cj, ci] + w10 * V[b, cj, ci + 1] + w01 * V[b, cj + 1, ci] + w11 * V[b, cj + 1, ci + 1]
     gx = p[0] - 0.5
     gy = p[1] - 0.5
@@ -122,7 +134,7 @@ def k_deposit_i(X: wp.array3d(dtype=wp.vec2), V: wp.array3d(dtype=wp.vec2), d: w
 
 
 @wp.kernel
-def k_gather_i(X: wp.array3d(dtype=wp.vec2), d: wp.array3d(dtype=float), ns: int, area: float, Hx: wp.array3d(dtype=float), Hy: wp.array3d(dtype=float),
+def k_gather_i(X: wp.array3d(dtype=wp.vec2d), d: wp.array3d(dtype=float), ns: int, area: float, Hx: wp.array3d(dtype=float), Hy: wp.array3d(dtype=float),
                Fxi: wp.array3d(dtype=wp.int64), Fyi: wp.array3d(dtype=wp.int64)):
     """f2d.k_gather with the nodes' sums in fixed point."""
     b, c, s = wp.tid()
@@ -134,7 +146,7 @@ def k_gather_i(X: wp.array3d(dtype=wp.vec2), d: wp.array3d(dtype=float), ns: int
         return
     fx = (float(s % ns) + 0.5) / float(ns)
     fy = (float(s // ns) + 0.5) / float(ns)
-    p = (1.0 - fx) * (1.0 - fy) * X[b, cj, ci] + fx * (1.0 - fy) * X[b, cj, ci + 1] + (1.0 - fx) * fy * X[b, cj + 1, ci] + fx * fy * X[b, cj + 1, ci + 1]
+    p = (1.0 - fx) * (1.0 - fy) * xf(X, b, cj, ci) + fx * (1.0 - fy) * xf(X, b, cj, ci + 1) + (1.0 - fx) * fy * xf(X, b, cj + 1, ci) + fx * fy * xf(X, b, cj + 1, ci + 1)
     gx = p[0] - 0.5
     gy = p[1] - 0.5
     i0 = int(wp.floor(gx))
@@ -180,14 +192,14 @@ def k_tot_float(toti: wp.array2d(dtype=wp.int64), tot: wp.array2d(dtype=float)):
 
 
 @wp.kernel
-def k_wet(X: wp.array3d(dtype=wp.vec2), d: wp.array3d(dtype=float), wetg: wp.array3d(dtype=float), h: float,
+def k_wet(X: wp.array3d(dtype=wp.vec2d), d: wp.array3d(dtype=float), wetg: wp.array3d(dtype=float), h: float,
           wetc: wp.array3d(dtype=float), tot: wp.array2d(dtype=wp.int64)):
     """How wet each body cell's surroundings are: the fluid's fill over a square one fluid cell wider than the cell."""
     b, j, i = wp.tid()
     wetc[b, j, i] = -1.0
     if d[b, j, i] <= 0.0:
         return
-    c = 0.25 * (X[b, j, i] + X[b, j, i + 1] + X[b, j + 1, i] + X[b, j + 1, i + 1])
+    c = 0.25 * (xf(X, b, j, i) + xf(X, b, j, i + 1) + xf(X, b, j + 1, i) + xf(X, b, j + 1, i + 1))
     r = int(wp.ceil(0.5 * h)) + 1
     j0 = int(wp.floor(c[1]))
     i0 = int(wp.floor(c[0]))
@@ -209,10 +221,15 @@ def k_wet(X: wp.array3d(dtype=wp.vec2), d: wp.array3d(dtype=float), wetg: wp.arr
 
 @wp.kernel
 def k_strain(d: wp.array3d(dtype=float), wetc: wp.array3d(dtype=float), tot: wp.array2d(dtype=float), amp: wp.array4d(dtype=float), ph: wp.array4d(dtype=float),
-             wt: float, gain: wp.array(dtype=float), gm: wp.array2d(dtype=float), strain: wp.array3d(dtype=float)):
-    """A cell's active strain now: its air, crossing and water fields, weighed (1-w)^2, 2w(1-w), w^2 by its wetness w."""
+             wt: float, gain: wp.array(dtype=float), gm: wp.array2d(dtype=float), dirs: wp.array4d(dtype=float),
+             strain: wp.array3d(dtype=float), syy: wp.array3d(dtype=float), sxy: wp.array3d(dtype=float)):
+    """A cell's active strain now: its air, crossing and water fields, weighed (1-w)^2, 2w(1-w), w^2 by its wetness w.
+    The strain is along the cell's own direction t (``dirs`` holds tx^2, ty^2, tx ty): ``strain`` is its xx part, ``syy`` and
+    ``sxy`` the other two.  A cell whose direction is the lattice's x (1, 0, 0) strains as every cell did until 2026-12-22."""
     b, j, i = wp.tid()
     strain[b, j, i] = 0.0
+    syy[b, j, i] = 0.0
+    sxy[b, j, i] = 0.0
     if d[b, j, i] <= 0.0:
         return
     w = wetc[b, j, i]
@@ -221,18 +238,21 @@ def k_strain(d: wp.array3d(dtype=float), wetc: wp.array3d(dtype=float), tot: wp.
     e = (1.0 - w) * (1.0 - w) * gm[b, 0] * amp[b, 0, j, i] * wp.sin(wt - ph[b, 0, j, i])
     e += 2.0 * w * (1.0 - w) * gm[b, 1] * amp[b, 1, j, i] * wp.sin(wt - ph[b, 1, j, i])
     e += w * w * gm[b, 2] * amp[b, 2, j, i] * wp.sin(wt - ph[b, 2, j, i])
-    strain[b, j, i] = gain[b] * e
+    strain[b, j, i] = gain[b] * e * dirs[b, 0, j, i]
+    syy[b, j, i] = gain[b] * e * dirs[b, 1, j, i]
+    sxy[b, j, i] = gain[b] * e * dirs[b, 2, j, i]
 
 
 @wp.kernel
-def k_mean_vel(X: wp.array3d(dtype=wp.vec2), Xp: wp.array3d(dtype=wp.vec2), Xpp: wp.array3d(dtype=wp.vec2), Vm: wp.array3d(dtype=wp.vec2)):
+def k_mean_vel(X: wp.array3d(dtype=wp.vec2d), Xp: wp.array3d(dtype=wp.vec2d), Xpp: wp.array3d(dtype=wp.vec2d), Vm: wp.array3d(dtype=wp.vec2)):
     """What the fluid meets is a node's displacement over the last two fluid steps, halved; not its velocity at one instant.
     The solid takes many steps to the fluid's one, and a spring ringing faster than the fluid steps would reach the fluid as noise
     (2026-12-21: actuated bodies at the surface diverged that way).  Two steps and not one, because the force that comes back
     is weighed so that what alternates from step to step cancels: a node jittering at exactly that rhythm was then driven by the
     fluid and never damped by it (2026-12-22: 0.5 cells a step back and forth on a body that hardly moved)."""
     b, j, i = wp.tid()
-    Vm[b, j, i] = 0.5 * (X[b, j, i] - Xpp[b, j, i])
+    dx = X[b, j, i] - Xpp[b, j, i]                             # the difference in double, then single
+    Vm[b, j, i] = wp.vec2(0.5 * float(dx[0]), 0.5 * float(dx[1]))
     Xpp[b, j, i] = Xp[b, j, i]
     Xp[b, j, i] = X[b, j, i]
 
@@ -254,9 +274,10 @@ def cell_v(a: wp.array3d(dtype=float), b: int, j: int, i: int):
 
 
 @wp.kernel
-def k_solid_free(X: wp.array3d(dtype=wp.vec2), V: wp.array3d(dtype=wp.vec2), Xn: wp.array3d(dtype=wp.vec2), Vn: wp.array3d(dtype=wp.vec2),
+def k_solid_free(X: wp.array3d(dtype=wp.vec2d), V: wp.array3d(dtype=wp.vec2), Xn: wp.array3d(dtype=wp.vec2d), Vn: wp.array3d(dtype=wp.vec2),
                  Fs: wp.array3d(dtype=wp.vec2), Kn: wp.array3d(dtype=wp.vec2), V0: wp.array3d(dtype=wp.vec2),
                  inv_m: wp.array3d(dtype=float), kc: wp.array3d(dtype=float), strain: wp.array3d(dtype=float),
+                 syy: wp.array3d(dtype=float), sxy: wp.array3d(dtype=float),
                  h: float, dt: float, kdiag: float, cdamps: wp.array(dtype=float), grav: float, book: int, acc: wp.array2d(dtype=float)):
     """f2d.k_solid for a free body: each cell's springs have the cell's own stiffness ``kc`` (0 outside the body), nodes have weight."""
     b, j, i = wp.tid()
@@ -273,6 +294,7 @@ def k_solid_free(X: wp.array3d(dtype=wp.vec2), V: wp.array3d(dtype=wp.vec2), Xn:
     F = Fs[b, j, i]
     loss = float(0.0)
     smax = float(0.0)
+    o = wp.vec2(0.0, 0.0)                                       # a spring is met from this node: where its other end is from here
     for sg in range(2):
         ic = i - sg
         nb = i + 1 - 2 * sg
@@ -281,7 +303,8 @@ def k_solid_free(X: wp.array3d(dtype=wp.vec2), V: wp.array3d(dtype=wp.vec2), Xn:
             k2 = cell_v(kc, b, j, ic)
             if k1 + k2 > 0.0:
                 e = (k1 * cell_v(strain, b, j - 1, ic) + k2 * cell_v(strain, b, j, ic)) / (k1 + k2)
-                r = spring(x, X[b, j, nb], v, V[b, j, nb], 0.5 * (k1 + k2), h * (1.0 + e), cdamp)
+                q = X[b, j, nb] - x
+                r = spring(o, wp.vec2(float(q[0]), float(q[1])), v, V[b, j, nb], 0.5 * (k1 + k2), h * (1.0 + e), cdamp)
                 F += wp.vec2(r[0], r[1])
                 loss += r[2]
                 smax = wp.max(smax, r[3])
@@ -291,7 +314,9 @@ def k_solid_free(X: wp.array3d(dtype=wp.vec2), V: wp.array3d(dtype=wp.vec2), Xn:
             k1 = cell_v(kc, b, jr, i - 1)
             k2 = cell_v(kc, b, jr, i)
             if k1 + k2 > 0.0:
-                r = spring(x, X[b, nb, i], v, V[b, nb, i], 0.5 * (k1 + k2), h, cdamp)
+                ev = (k1 * cell_v(syy, b, jr, i - 1) + k2 * cell_v(syy, b, jr, i)) / (k1 + k2)
+                q = X[b, nb, i] - x
+                r = spring(o, wp.vec2(float(q[0]), float(q[1])), v, V[b, nb, i], 0.5 * (k1 + k2), h * (1.0 + ev), cdamp)
                 F += wp.vec2(r[0], r[1])
                 loss += r[2]
                 smax = wp.max(smax, r[3])
@@ -301,9 +326,13 @@ def k_solid_free(X: wp.array3d(dtype=wp.vec2), V: wp.array3d(dtype=wp.vec2), Xn:
             k1 = cell_v(kc, b, cj, ci)
             if k1 > 0.0:
                 e = cell_v(strain, b, cj, ci)
+                ey = cell_v(syy, b, cj, ci)
                 jn = j + 1 - 2 * sg
                 i2 = i + 1 - 2 * sh
-                r = spring(x, X[b, jn, i2], v, V[b, jn, i2], kdiag * k1, h * wp.sqrt((1.0 + e) * (1.0 + e) + 1.0), cdamp)
+                # the diagonal (1, 1) h under the strain (I + E) is h (1 + exx + exy, 1 + eyy + exy); the other one has exy's sign turned
+                gq = float((1 - 2 * sg) * (1 - 2 * sh)) * cell_v(sxy, b, cj, ci)
+                q = X[b, jn, i2] - x
+                r = spring(o, wp.vec2(float(q[0]), float(q[1])), v, V[b, jn, i2], kdiag * k1, h * wp.sqrt((1.0 + e + gq) * (1.0 + e + gq) + (1.0 + ey + gq) * (1.0 + ey + gq)), cdamp)
                 F += wp.vec2(r[0], r[1])
                 loss += r[2]
                 smax = wp.max(smax, r[3])
@@ -315,7 +344,7 @@ def k_solid_free(X: wp.array3d(dtype=wp.vec2), V: wp.array3d(dtype=wp.vec2), Xn:
     vn = wp.vec2((v[0] + dt * im * (F[0] + kn[0] * v0[0])) / (1.0 + dt * im * kn[0]),
                  (v[1] + dt * (im * (F[1] + kn[1] * v0[1]) - grav)) / (1.0 + dt * im * kn[1]))
     Vn[b, j, i] = vn
-    Xn[b, j, i] = x + dt * vn
+    Xn[b, j, i] = x + wp.vec2d(wp.float64(dt * vn[0]), wp.float64(dt * vn[1]))
     if book == 1:
         wp.atomic_add(acc, b, 0, -wp.dot(Fs[b, j, i], v))
         wp.atomic_add(acc, b, 1, 0.5 * loss)
@@ -326,7 +355,7 @@ class World:
     """``B`` tanks, one free body in each.  ``solid`` [B, BY, BX] 0/1; ``stiff`` [B, BY, BX] in 0..1 (soft..stiff);
     ``amp``, ``ph`` [B, MODES, BY, BX]; ``origin`` (x, y) of the lattice's lower-left node on the fluid grid."""
 
-    def __init__(self, tanks, solid, stiff, amp, ph, origin, density=0.5, period=1800, soft=0.05, cdamp=0.4, kdiag=1.0, device=None, k_hard=K_HARD, sub_min=SUB):
+    def __init__(self, tanks, solid, stiff, amp, ph, origin, density=0.5, period=1800, soft=0.05, cdamp=0.4, kdiag=1.0, device=None, k_hard=K_HARD, sub_min=SUB, dirs=None):
         self.tank = t = fw.TankW(tanks, device)
         dev = t.dev
         self.B, (self.by, self.bx) = t.B, solid.shape[1:]
@@ -350,18 +379,22 @@ class World:
         cdamp = (cdamp * SUB / own).astype(np.float32)
         gy, gx = np.meshgrid(np.arange(by + 1), np.arange(bx + 1), indexing="ij")
         org = np.broadcast_to(np.asarray(origin, np.float32).reshape(-1, 2), (B, 2))
-        X0 = np.stack([org[:, 0, None, None] + gx[None] * h, org[:, 1, None, None] + gy[None] * h], -1).astype(np.float32)
+        X0 = np.stack([org[:, 0, None, None].astype(np.float64) + gx[None] * h, org[:, 1, None, None].astype(np.float64) + gy[None] * h], -1)     # double: see xf
         Zn = lambda: wp.zeros((B, by + 1, bx + 1), dtype=wp.vec2, device=dev)
         Zg = lambda: wp.zeros((B, t.ny, t.nx), dtype=float, device=dev)
         Zc = lambda: wp.zeros((B, by, bx), dtype=float, device=dev)
-        self.X, self.V, self.Xb, self.Vb = A(X0, wp.vec2), Zn(), A(X0, wp.vec2), Zn()
+        self.X, self.V, self.Xb, self.Vb = A(X0, wp.vec2d), Zn(), A(X0, wp.vec2d), Zn()
         self.Ff, self.F1, self.F2, self.Fs, self.Kn, self.V0 = Zn(), Zn(), Zn(), Zn(), Zn(), Zn()
-        self.Xp, self.Xpp = A(X0, wp.vec2), A(X0, wp.vec2)
+        self.Xp, self.Xpp = A(X0, wp.vec2d), A(X0, wp.vec2d)
         self.Kacc = wp.zeros((B, 1, 2), dtype=float, device=dev)
         self.d, self.kc, self.inv_m = A(solid), A(kc.astype(np.float32)), A(np.where(mn > 0, 1.0 / np.maximum(mn, 1e-9), 0.0).astype(np.float32))
         self.amp, self.ph = A(np.asarray(amp, np.float32)), A(np.asarray(ph, np.float32))
         self.Wf, self.Mx, self.My, self.wetg = Zg(), Zg(), Zg(), Zg()
-        self.wetc, self.strain = Zc(), Zc()
+        self.wetc, self.strain, self.syy, self.sxy = Zc(), Zc(), Zc(), Zc()
+        if dirs is None:                                        # every cell strains along the lattice's x
+            dirs = np.zeros((B, 3, by, bx), np.float32)
+            dirs[:, 0] = 1.0
+        self.dirs = A(np.asarray(dirs, np.float32))
         self.tot = wp.zeros((B, 2), dtype=float, device=dev)
         Zi = lambda shape: wp.zeros(shape, dtype=wp.int64, device=dev)       # the sums threads share, in fixed point (fs2d_wp.FIX)
         self.Wi, self.Mxi, self.Myi, self.toti = Zi((B, t.ny, t.nx)), Zi((B, t.ny, t.nx)), Zi((B, t.ny, t.nx)), Zi((B, 2))
@@ -399,10 +432,10 @@ class World:
         wp.launch(k_filter, dim=nodes, inputs=[self.Ff, self.F1, self.F2, self.Fs], device=d)
         wp.launch(k_wet, dim=cells, inputs=[self.X, self.d, self.wetg, self.h, self.wetc, self.toti], device=d)
         wp.launch(k_tot_float, dim=B, inputs=[self.toti, self.tot], device=d)
-        wp.launch(k_strain, dim=cells, inputs=[self.d, self.wetc, self.tot, self.amp, self.ph, self.om * self.n, self.gainw, self.gm, self.strain], device=d)
+        wp.launch(k_strain, dim=cells, inputs=[self.d, self.wetc, self.tot, self.amp, self.ph, self.om * self.n, self.gainw, self.gm, self.dirs, self.strain, self.syy, self.sxy], device=d)
         for k in range(self.sub):
             a, b = ((self.X, self.V), (self.Xb, self.Vb)) if k % 2 == 0 else ((self.Xb, self.Vb), (self.X, self.V))
-            wp.launch(k_solid_free, dim=nodes, inputs=[a[0], a[1], b[0], b[1], self.Fs, self.Kn, self.V0, self.inv_m, self.kc, self.strain, self.h, 1.0 / self.sub,
+            wp.launch(k_solid_free, dim=nodes, inputs=[a[0], a[1], b[0], b[1], self.Fs, self.Kn, self.V0, self.inv_m, self.kc, self.strain, self.syy, self.sxy, self.h, 1.0 / self.sub,
                                                        self.kdiag, self.cdamp, self.g, int(k == 0 and self.book == 1), self.acc], device=d)
         self.n += 1
 
@@ -438,10 +471,10 @@ def frame(world, zoom=4, top=0.02, b=0):
     return (im[: im.shape[0] // 2 * 2, : im.shape[1] // 2 * 2] * 255).astype(np.uint8)
 
 
-def still_tank(nx=242, ny=132, depth=70, air=1.0 / 800.0, froude_speed=0.05, scale=40, nu=0.01):
+def still_tank(nx=242, ny=132, depth=70, air=1.0 / 800.0, froude_speed=0.05, scale=40, nu=0.01, air_nu=15.0):
     g = froude_speed ** 2 / scale
     y = np.arange(ny)[:, None] + np.zeros((1, nx))
-    return fs2d.Tank(depth + 1.0 - y, g, nu, depth=depth + 0.5 - y, air=air)
+    return fs2d.Tank(depth + 1.0 - y, g, nu, depth=depth + 0.5 - y, air=air, air_nu=air_nu)
 
 
 def check_float(density=0.5, steps=16000, bx=12, by=6):
@@ -512,6 +545,27 @@ RHO_MIN = 0.1                                                   # the lightest b
 FROUDE = 0.025                                                  # sqrt(g x 40 cells): half of the benchmarks' 0.05, with the period doubled
 _BASE = dict(H0=H0, NX=NX, NY=NY, DEPTH=DEPTH, DROP=DROP, PERIOD=PERIOD, FROUDE=FROUDE, K_HARD=K_HARD, V_LAUNCH=V_LAUNCH)
 RES = 1
+G_DIV = 1.0                                                     # gravity is the base's over this (修訂八): see `gravity_number`
+AIR_NU = 15.0                                                   # the air's kinematic viscosity in the water's (15 is air's)
+
+
+def gravity(slow=1.0):
+    """g in cells a step^2 as the names stand now."""
+    return (FROUDE / slow) ** 2 / 40.0 / G_DIV
+
+
+def gravity_number():
+    """g T^2 / L with T the actuation period and L the design domain's length: how far a body falls in one period of its own
+    motion, in its own lengths.  1.8 as searched until 2026-12-22; a hummingbird is about 0.08, a diving beetle 0.07, a bee
+    0.02 (wing beat and body length).  A hand-made flapping sheet carried none of its weight at 1.8, 0.6 of it at 1.8 / 16 and
+    climbed at 1.8 / 64 (RESULT_CROSS2D.md), so whether anything can fly here is set by this number before it is set by shape."""
+    return gravity() * PERIOD ** 2 / (BX * H0)
+
+
+def regime(g_div=1.0, air_nu=15.0):
+    """Gravity ``g_div`` times weaker, the air ``air_nu`` times as viscous as the water (kinematic)."""
+    global G_DIV, AIR_NU
+    G_DIV, AIR_NU = float(g_div), float(air_nu)
 
 
 def resolution(r):
@@ -571,6 +625,91 @@ def decode(Z):
     return dict(solid=solid.astype(np.float32), stiff=stiff.astype(np.float32), amp=amp, ph=ph, density=density, ok=ok, long=long_, tall=tall, low=low)
 
 
+# ---- 修訂七 (2026-12-22): a second representation, a core and sheets.  One field cannot make a thin part (1,000 random designs
+# of ``decode``: 2 in 100 have more than three tenths of their cells in parts two cells thick or less), and a thin part is what
+# flaps.  Here one field is the footprint (its high ground is a filled core), a second field's zero line drawn inside the
+# footprint is a sheet of its own thickness, and a sheet cell strains along that line with the sign of the side it is on:
+# the two sides of a sheet strain against each other, so a sheet bends wherever it lies and whichever way it runs.  It is
+# still a field of material over the same domain; nothing is a part that is added or taken away.
+NB2, NSH2, NS2 = 8, 10, 4
+NZ2 = NB2 + NSH2 + 1 + NS2 + MODES * (NA + 3) + 1
+B_B2, B_SH2, B_S2 = _basis(6.0, NB2), _basis(4.0, NSH2), _basis(10.0, NS2)
+CUT_CORE, CUT_FOOT = 0.6, -0.6                                  # the footprint field: above the first a cell is core, above the second a sheet may lie
+EPS_SHEET = 0.05                                                # a sheet two cells thick at +-0.05 bends 0.1 radians a cell; at 0.10 it rolled up on itself
+INNER = np.minimum.reduce([_xx, BX - _xx, _yy, BY - _yy]) >= 1.0      # not the domain's outermost ring of cells
+
+
+def decode2(Z):
+    """Design vectors [n, NZ2] -> what ``decode`` returns, and ``dirs`` [n, 3, BY, BX] (a cell's strain direction as tx^2, ty^2,
+    tx ty), ``sheet`` and ``core`` [n, BY, BX].  Z: footprint field (NB2), sheet field (NSH2), the sheet's half thickness (1),
+    stiffness (NS2), for each medium an amplitude field (NA) and a phase that is a plane wave over the domain (3), density (1)."""
+    from scipy import ndimage
+    Z = np.atleast_2d(np.asarray(Z, float))
+    n, k = len(Z), 0
+    foot = (Z[:, k:k + NB2] @ B_B2.T).reshape(n, BY, BX) - EDGE[None]; k += NB2
+    line = (Z[:, k:k + NSH2] @ B_SH2.T).reshape(n, BY, BX); k += NSH2
+    half = 1.0 + 0.5 * (Z[:, k] + 1.0); k += 1                  # 1 to 2 cells either side of the line
+    gy, gx = np.gradient(line, axis=(1, 2))
+    gn = np.maximum(np.sqrt(gx ** 2 + gy ** 2), 1e-6)
+    core = foot > CUT_CORE
+    sheet = (np.abs(line / gn) < half[:, None, None]) & (foot > CUT_FOOT) & INNER[None] & ~core
+    solid = core | sheet
+    ok, long_, tall, low = np.zeros(n, bool), np.ones(n), np.ones(n), np.zeros(n, int)
+    for i in range(n):
+        lab, m = ndimage.label(solid[i])
+        if m == 0:
+            solid[i] = False
+            continue
+        sizes = ndimage.sum(solid[i], lab, range(1, m + 1))
+        solid[i] = lab == 1 + int(np.argmax(sizes))
+        rows, cols = np.where(solid[i].any(1))[0], np.where(solid[i].any(0))[0]
+        ok[i], long_[i], tall[i], low[i] = solid[i].sum() >= 12, len(cols), len(rows), rows.min()
+    core, sheet = core & solid, sheet & solid
+    tx, ty = -gy / gn, gx / gn                                  # along the line
+    dirs = np.zeros((n, 3, BY, BX), np.float32)
+    dirs[:, 0] = np.where(sheet, tx * tx, 1.0)
+    dirs[:, 1] = np.where(sheet, ty * ty, 0.0)
+    dirs[:, 2] = np.where(sheet, tx * ty, 0.0)
+    side = np.where(sheet, np.where(line >= 0.0, 1.0, -1.0), 1.0)
+    stiff = 1.0 / (1.0 + np.exp(-2.0 * (Z[:, k:k + NS2] @ B_S2.T).reshape(n, BY, BX))); k += NS2
+    x, y = (np.arange(BX) + 0.5) / BX, (np.arange(BY) + 0.5) / BX       # both in the domain's length
+    amp, ph = np.zeros((n, MODES, BY, BX), np.float32), np.zeros((n, MODES, BY, BX), np.float32)
+    for m in range(MODES):
+        z = Z[:, k:k + NA + 3]; k += NA + 3
+        amp[:, m] = np.where(sheet, EPS_SHEET, EPS) * np.tanh(1.5 * (z[:, :NA] @ B_A.T)).reshape(n, BY, BX) * side
+        ph[:, m] = 2.0 * math.pi * 1.5 * (z[:, NA, None, None] * x[None, None, :] + z[:, NA + 1, None, None] * y[None, :, None]) + math.pi * z[:, NA + 2, None, None]
+    density = RHO_MIN * (1.0 / RHO_MIN) ** ((Z[:, -1] + 1.0) / 2.0)
+    return dict(solid=solid.astype(np.float32), stiff=stiff.astype(np.float32), amp=amp, ph=ph, density=density, ok=ok, long=long_, tall=tall, low=low,
+                dirs=dirs, sheet=sheet, core=core)
+
+
+def shape_numbers(D):
+    """What a batch of decoded designs looks like, a list a design: cells, the share of them in parts two cells thick or less
+    (what a 3 x 3 opening removes), the share in sheets, and the share of sheet cells with a cell of the other side next to
+    them (a sheet bends only there)."""
+    from scipy import ndimage
+    out = []
+    for i in range(len(D["solid"])):
+        s = D["solid"][i] > 0
+        if not s.any():
+            out.append(dict(cells=0, thin=0.0, sheet=0.0, bends=0.0, box_fill=0.0))
+            continue
+        thin = s & ~ndimage.binary_opening(s, np.ones((3, 3), bool))
+        sh = D["sheet"][i] if "sheet" in D else np.zeros_like(s)
+        side = np.sign(D["amp"][i, 0]) * sh
+        nb = np.zeros_like(s)
+        for ax, d in ((0, 1), (0, -1), (1, 1), (1, -1)):
+            r = np.roll(side, d, ax)
+            if ax == 0:
+                r[0 if d == 1 else -1] = 0
+            else:
+                r[:, 0 if d == 1 else -1] = 0
+            nb |= (side * r) < 0
+        out.append(dict(cells=int(s.sum()), thin=float(thin.sum() / s.sum()), sheet=float(sh.sum() / s.sum()), bends=float((nb & sh).sum() / max(sh.sum(), 1)),
+                        box_fill=float(s.sum() / (max(D["long"][i], 1) * max(D["tall"][i], 1)))))
+    return out
+
+
 def _draught(solid, density):
     """Rows of the design domain, counted from its lowest, that are under water when the body floats level: where the solid
     cells below the waterline are ``density`` of all of them (a block's density x height, and the same rule for any shape)."""
@@ -604,11 +743,11 @@ def _run(D, start, periods, schedule, book=None, period=None, record=None, slow=
         oy = surface + DROP - D["low"] * H0
     x0 = 16.0 * RES if start == "launch" else NX / 2 - BX * H0 / 2    # a launched body starts at the left and has the tank's length ahead
     origin = np.stack([x0 + np.zeros(n) + shift, oy], 1)        # ``shift``: the start, this many cells to the side (one number, or one a body)
-    tank = still_tank(NX, NY, DEPTH, froude_speed=FROUDE / slow, nu=0.01 / slow)
+    tank = still_tank(NX, NY, DEPTH, froude_speed=FROUDE / slow / math.sqrt(G_DIV), nu=0.01 / slow, air_nu=AIR_NU)
     # The solid's step count is that of the lightest body a design may have, not of the lightest in this batch: with the
     # batch's own, a design's result moved with its batch-mates (0.869 in one batch, 0.439 in another, RESULT_CROSS2D.md).
     sub = int(2 * math.ceil(math.sqrt(8.0 * (K_HARD / slow ** 2) / (RHO_MIN * H0 * H0))))
-    w = World([tank] * n, D["solid"], D["stiff"], D["amp"], D["ph"], origin, density=D["density"], period=period, k_hard=K_HARD / slow ** 2, sub_min=sub)
+    w = World([tank] * n, D["solid"], D["stiff"], D["amp"], D["ph"], origin, density=D["density"], period=period, k_hard=K_HARD / slow ** 2, sub_min=sub, dirs=D.get("dirs"))
     if start == "launch":                                       # let go moving: every node at V_LAUNCH to the right (1/slow of it at a finer time)
         v = np.zeros((n, BY + 1, BX + 1, 2), np.float32)
         v[..., 0] = V_LAUNCH / slow
@@ -666,7 +805,7 @@ def read_glide(G, steps_a_period, slow=1.0):
     landed = wet.any(0)
     k = np.where(landed, wet.argmax(0), len(G["t"]) - 1)
     drop = np.maximum(G["y"][0] - G["y"][k, ar], 1e-6)
-    g = (FROUDE / slow) ** 2 / 40.0
+    g = gravity(slow)
     tb = np.sqrt(2.0 * drop / g)                                # steps a body with no air takes to drop that far
     took = (G["t"][k] - G["t"][0]) * steps_a_period
     soar = ((G["x"][k, ar] - G["x"][0]) - V_LAUNCH / slow * tb) / drop

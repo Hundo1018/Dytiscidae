@@ -1,6 +1,6 @@
 """How much a design's swim moves with where it starts: at the base grid, at one twice as fine, and in a longer tank.
 
-    python experiments/field/run_sensitivity.py OUT.json R [--wide K] [--extra 58,82] [--code SHA12]
+    python experiments/field/run_sensitivity.py OUT.json R [--wide K] [--extra 58,82] [--gdiv 16] [--code SHA12]
 
 Six of the pilot's designs (0, 21, 5, 14, 52, 44: the ones measured on the laptop on 2026-12-22), each from four starts
 0, 0.1, 0.2 and 0.3 base cells to the side, afloat for 14 periods, actuated and still, as one batch of 24.  ``swim`` is
@@ -25,9 +25,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 IDS, OFFSETS = (0, 21, 5, 14, 52, 44), (0.0, 0.1, 0.2, 0.3)
 
 
-def main(out, r, wide=1, extra=()):
+def main(out, r, wide=1, extra=(), gdiv=1.0):
     import cross2d as c
     c.resolution(r)
+    c.regime(gdiv)                                              # ``--gdiv``: gravity that many times weaker (cross2d.gravity_number)
     c.NX = c.NX * wide                                          # `_run` reads the name when called and keeps the body in the middle
     ids = tuple(IDS) + tuple(extra)
     Z = np.random.default_rng(0).uniform(-1.0, 1.0, (96, c.NZ))[list(ids)]
@@ -43,7 +44,7 @@ def main(out, r, wide=1, extra=()):
     k4 = int(np.argmin(np.abs(tt - 4.0)))
     # the nearest the actuated body's ends came to an end wall while its swim was read (periods 4 to 14), in its own lengths
     gap = np.minimum(A["lo"][k4:] - 1.0, (c.NX - 1.0) - A["hi"][k4:]).min(0) / BL
-    res = dict(r=r, wide=wide, nx=int(c.NX), code=hashlib.sha256(Path(c.__file__).read_bytes()).hexdigest()[:12], wall_s=round(time.time() - t, 1), ids=list(ids), offsets=list(OFFSETS), designs=[])
+    res = dict(r=r, wide=wide, gdiv=gdiv, gravity_number=round(float(c.gravity_number()), 4), nx=int(c.NX), code=hashlib.sha256(Path(c.__file__).read_bytes()).hexdigest()[:12], wall_s=round(time.time() - t, 1), ids=list(ids), offsets=list(OFFSETS), designs=[])
     every = 10
     for k, i in enumerate(ids):
         sl = slice(k * len(OFFSETS), (k + 1) * len(OFFSETS))
@@ -64,7 +65,7 @@ def main(out, r, wide=1, extra=()):
     res["sensitivities"] = [round(float(v), 3) for v in sens]
     res["sensitivity_median_with_extras"] = round(float(np.median(sens_all)), 3) if sens_all else None
     Path(out).write_text(json.dumps(res))
-    print(dict(r=r, wide=wide, nx=res["nx"], wall_s=res["wall_s"], code=res["code"], sensitivity_median=res["sensitivity_median"], sensitivities=res["sensitivities"]), flush=True)
+    print(dict(r=r, wide=wide, gdiv=gdiv, gravity_number=res["gravity_number"], nx=res["nx"], wall_s=res["wall_s"], code=res["code"], sensitivity_median=res["sensitivity_median"], sensitivities=res["sensitivities"]), flush=True)
 
 
 if __name__ == "__main__":
@@ -85,4 +86,9 @@ if __name__ == "__main__":
         k = a.index("--extra")
         extra = tuple(int(v) for v in a[k + 1].split(","))
         del a[k:k + 2]
-    main(a[1], int(a[2]), wide, extra)
+    gdiv = 1.0
+    if "--gdiv" in a:
+        k = a.index("--gdiv")
+        gdiv = float(a[k + 1])
+        del a[k:k + 2]
+    main(a[1], int(a[2]), wide, extra, gdiv)
