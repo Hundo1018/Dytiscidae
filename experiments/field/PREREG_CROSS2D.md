@@ -626,3 +626,12 @@ CPU 上的檢查（`test_a_body_moving_with_the_fluid_around_it_feels_no_force_f
 - **什麼才算飛，加一項：** 格子加倍時升力仍 ≥ 0.9。
 - 估價多 0.15 到 0.2 美元（手造倒 V、起點、最後的設計各一次）：合計約 **2.0 到 2.3 美元，延長再加 0.25 到 0.4**；時限與 3.5 美元的上限不變。
 
+**指令（使用者同意花費之後才跑；程式是 commit `1e27170`，指紋 `08710ef86314`）：**
+
+```bash
+python run_open_air.py accept /v/out/blk1/accept.json 64 V10 && \
+python run_blocks.py /v/out/blk1 results/c2d_p3/norms.json --minutes 50 --code 08710ef86314
+```
+
+要上傳的：`experiments/field/*.py`、`results/c2d_p3/norms.json`、`results/c2d_shape/fit3.json` 與 `fit3_steep.json`、`dytiscidae/evolution/`（與它的 `__init__.py`）。沙盒時限 3,600 秒。
+

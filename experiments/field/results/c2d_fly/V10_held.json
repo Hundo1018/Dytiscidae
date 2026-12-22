@@ -1,0 +1,61 @@
+{
+ "runs": [
+  {
+   "g_div": 64.0,
+   "gravity_number": 0.0262,
+   "tank": [
+    644,
+    402
+   ],
+   "drop": 150,
+   "periods": 8.0,
+   "slow": 1.0,
+   "tether": true,
+   "fall_a_period": 2.1972656250000004,
+   "steps_a_period": 3000,
+   "code": "d9ebe5ab6ebe",
+   "wall_s": 3462.6,
+   "file": "V10_held.npz"
+  }
+ ],
+ "bodies": [
+  {
+   "name": "V10",
+   "cells": 56,
+   "density": 0.1,
+   "failed": false,
+   "lift": 0.9359,
+   "by_period": {
+    "1-2": 1.663,
+    "2-3": 1.351,
+    "3-4": 1.184,
+    "4-5": 1.034,
+    "5-6": 0.928,
+    "6-7": 0.907,
+    "7-8": 0.874
+   },
+   "sideways": -0.0,
+   "turned_deg": 0.0,
+   "fastest": 0.137
+  },
+  {
+   "name": "V10, still",
+   "cells": 56,
+   "density": 0.1,
+   "failed": false,
+   "lift": 0.0127,
+   "by_period": {
+    "1-2": 0.013,
+    "2-3": 0.012,
+    "3-4": 0.014,
+    "4-5": 0.012,
+    "5-6": 0.013,
+    "6-7": 0.012,
+    "7-8": 0.013
+   },
+   "sideways": -0.0,
+   "turned_deg": -0.0,
+   "fastest": 0.0
+  }
+ ]
+}
