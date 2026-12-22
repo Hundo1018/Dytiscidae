@@ -1,0 +1,27 @@
+Tue Dec 22 05:16:27 UTC 2026
+Warp 1.20.1 initialized:
+   CUDA Toolkit 13.4, Driver 13.5
+   Devices:
+     "cpu"      : "CPU"
+     "cuda:0"   : "NVIDIA RTX PRO 6000 Blackwell Server Edition" (95 GiB, sm_120, mempool enabled)
+   Kernel cache:
+     /root/.cache/warp/1.20.1
+Module cross2d b7cc40f load on device 'cuda:0' took 3065.27 ms  (compiled)
+Module fs2d_wp e448087 load on device 'cuda:0' took 10786.63 ms  (compiled)
+{'medium': 'water', 'width': 400, 'density': 1.02, 'g': 0.0001, 'disc_cells': 52, 'diameter': 24.41, 'blockage': 0.061, 'sub': 8, 'reached': False, 'lowest': 538.1071}
+{'medium': 'water', 'width': 400, 'density': 1.06, 'g': 0.0001, 'disc_cells': 52, 'diameter': 24.41, 'blockage': 0.061, 'sub': 8, 'reached': True, 'speed': 0.0011, 'speed_first_half': 0.0022, 'speed_second_half': 0.0001, 'steady': False, 're': 2.6472, 'cd': 122.2663, 'cd_unbounded': 5.8841, 'ratio': 20.7791}
+{'medium': 'water', 'width': 400, 'density': 1.2, 'g': 0.0001, 'disc_cells': 52, 'diameter': 24.41, 'blockage': 0.061, 'sub': 8, 'reached': True, 'speed': 0.0126, 'speed_first_half': 0.0132, 'speed_second_half': 0.0119, 'steady': False, 're': 30.6419, 'cd': 3.0418, 'cd_unbounded': 1.6989, 'ratio': 1.7905}
+{'medium': 'water', 'width': 400, 'density': 1.6, 'g': 0.0001, 'disc_cells': 52, 'diameter': 24.41, 'blockage': 0.061, 'sub': 8, 'reached': True, 'speed': 0.0281, 'speed_first_half': 0.0287, 'speed_second_half': 0.0275, 'steady': False, 're': 68.6156, 'cd': 1.8199, 'cd_unbounded': 1.4082, 'ratio': 1.2924}
+{'medium': 'air', 'width': 400, 'density': 0.1, 'g': 0.0, 'disc_cells': 52, 'diameter': 24.41, 'blockage': 0.061, 'sub': 18, 'reached': True, 'speed': 0.0063, 'speed_first_half': 0.0063, 'speed_second_half': 0.0063, 'steady': True, 're': 1.0264, 'cd': 18.592, 'cd_unbounded': 10.3357, 'ratio': 1.7988}
+{'medium': 'air', 'width': 400, 'density': 0.5, 'g': 0.0, 'disc_cells': 52, 'diameter': 24.41, 'blockage': 0.061, 'sub': 18, 'reached': True, 'speed': 0.0107, 'speed_first_half': 0.01, 'speed_second_half': 0.0113, 'steady': False, 're': 1.7355, 'cd': 32.8421, 'cd_unbounded': 7.5191, 'ratio': 4.3678}
+{'medium': 'air', 'width': 400, 'density': 2.0, 'g': 0.0, 'disc_cells': 52, 'diameter': 24.41, 'blockage': 0.061, 'sub': 18, 'reached': True, 'speed': 0.012, 'speed_first_half': 0.011, 'speed_second_half': 0.0129, 'steady': False, 're': 1.9541, 'cd': 103.819, 'cd_unbounded': 6.9978, 'ratio': 14.836}
+{'medium': 'water', 'width': 800, 'density': 1.02, 'g': 0.0001, 'disc_cells': 52, 'diameter': 24.41, 'blockage': 0.0305, 'sub': 8, 'reached': False, 'lowest': 537.7881}
+{'medium': 'water', 'width': 800, 'density': 1.06, 'g': 0.0001, 'disc_cells': 52, 'diameter': 24.41, 'blockage': 0.0305, 'sub': 8, 'reached': True, 'speed': 0.0011, 'speed_first_half': 0.0022, 'speed_second_half': 0.0002, 'steady': False, 're': 2.7042, 'cd': 117.1698, 'cd_unbounded': 5.8134, 'ratio': 20.1553}
+{'medium': 'water', 'width': 800, 'density': 1.2, 'g': 0.0001, 'disc_cells': 52, 'diameter': 24.41, 'blockage': 0.0305, 'sub': 8, 'reached': True, 'speed': 0.0128, 'speed_first_half': 0.0135, 'speed_second_half': 0.0122, 'steady': False, 're': 31.302, 'cd': 2.9149, 'cd_unbounded': 1.6838, 'ratio': 1.7311}
+{'medium': 'water', 'width': 800, 'density': 1.6, 'g': 0.0001, 'disc_cells': 52, 'diameter': 24.41, 'blockage': 0.0305, 'sub': 8, 'reached': True, 'speed': 0.0285, 'speed_first_half': 0.029, 'speed_second_half': 0.028, 'steady': False, 're': 69.6253, 'cd': 1.7675, 'cd_unbounded': 1.4052, 'ratio': 1.2578}
+{'medium': 'air', 'width': 800, 'density': 0.1, 'g': 0.0, 'disc_cells': 52, 'diameter': 24.41, 'blockage': 0.0305, 'sub': 18, 'reached': True, 'speed': 0.0066, 'speed_first_half': 0.0066, 'speed_second_half': 0.0067, 'steady': True, 're': 1.0746, 'cd': 16.9617, 'cd_unbounded': 10.0524, 'ratio': 1.6873}
+{'medium': 'air', 'width': 800, 'density': 0.5, 'g': 0.0, 'disc_cells': 52, 'diameter': 24.41, 'blockage': 0.0305, 'sub': 18, 'reached': True, 'speed': 0.0108, 'speed_first_half': 0.0101, 'speed_second_half': 0.0114, 'steady': False, 're': 1.752, 'cd': 32.2254, 'cd_unbounded': 7.476, 'ratio': 4.3105}
+{'medium': 'air', 'width': 800, 'density': 2.0, 'g': 0.0, 'disc_cells': 52, 'diameter': 24.41, 'blockage': 0.0305, 'sub': 18, 'reached': True, 'speed': 0.012, 'speed_first_half': 0.0111, 'speed_second_half': 0.013, 'steady': False, 're': 1.9597, 'cd': 103.2191, 'cd_unbounded': 6.9855, 'ratio': 14.7762}
+{'wall_s': 309.5, 'code': 'ee8dab093f53'}
+Tue Dec 22 05:21:40 UTC 2026
+DONE

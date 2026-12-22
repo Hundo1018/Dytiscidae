@@ -950,7 +950,7 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.
     C = _run(D, "aloft", 3 if G_DIV == 1.0 else AIR_PERIODS, lambda t: 0.0, period=period, slow=slow, shift=shift)
     T = _run(D, "afloat", swim_periods, lambda t: 0.0, period=period, slow=slow, shift=shift)       # the afloat episode's still twin
     G = _run(D, "launch", 3 if G_DIV == 1.0 else 6, lambda t: 0.0, period=period, slow=slow, shift=shift)     # let go moving, the actuation off: a glide
-    soar, soar_t, landed_g = read_glide(G, period * slow, slow)
+    soar_b, soar_t, landed_g = read_glide(G, period * slow, slow)
     # Lengths are in the design domain's length, the same for every design (修訂八).  Until 2026-12-22 they were in the body's
     # own, and a body 4 cells long that moved 2.4 cells a period read 0.20, the top of its search arm.
     BL = np.full(n, float(BX * H0))
@@ -982,6 +982,15 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.
     hold = (Bq["y"][kc, ar] - C["y"][kc, ar]) / drop
     glide = np.abs((Bq["x"][kc, ar] - Bq["x"][0]) - (C["x"][kc, ar] - C["x"][0])) / drop
 
+    # Glide (修訂八): at the moment the dropped still body first touches the water, or at the end of the shorter of the two
+    # episodes, how much of that body's fall the launched one has not fallen.  Both are still; the launched one has speed, so
+    # what it keeps is what its shape does with speed.  The reading against a ballistic path (``soar_ballistic``, 修訂六) is not
+    # a null where the air is thick: drag slows the fall as well as the flight, and 12 random bodies in gravity 1/64 read a
+    # median of +0.18 with nothing lifting them.
+    kq = np.minimum(kc, len(G["t"]) - 1)
+    dropq = C["y"][0] - C["y"][kq, ar]
+    soar = (G["y"][kq, ar] - C["y"][kq, ar]) / np.maximum(dropq, 1e-6)
+    reach = (G["x"][kq, ar] - G["x"][0]) / np.maximum(dropq, 1e-6)
     # 修訂八: a reading is missing when the episodes it is read from could not be computed, and only then.  Until 2026-12-22 one
     # failed episode took every reading with it: a sheet that climbed in the air and could not be computed slapping the water
     # at the same strain had no ``hold``.  ``failed`` is now "none of it could be computed"; ``failed_in`` still names every
@@ -993,7 +1002,8 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.
         z, a_, b_, g_ = failed[i], za[i], zb[i], zg[i]
         rows.append(dict(swim=None if a_ else float(swim[i]), rise=None if a_ else float(rise[i]), air=None if b_ or not lc[i] else float(ab[i] - ac[i]), dive=None if b_ or not (lb[i] and lc[i]) else float((db[i] - dc[i]) / BL[i]),
                          hold=None if b_ or drop[i] < 1.0 else float(hold[i]), glide=None if b_ or drop[i] < 1.0 else float(glide[i]),
-                         exit=None if a_ else float(exit_[i]), soar=None if g_ or not landed_g[i] else float(soar[i]), soar_time=None if g_ or not landed_g[i] else float(soar_t[i]), out_time=None if a_ or w0[i] < 0.05 else float(out_time[i]), wet_float=float(w0[i]),
+                         exit=None if a_ else float(exit_[i]), soar=None if g_ or C["failed"][i] or dropq[i] < 1.0 else float(soar[i]), reach=None if g_ or C["failed"][i] or dropq[i] < 1.0 else float(reach[i]),
+                         soar_ballistic=None if g_ or not landed_g[i] else float(soar_b[i]), soar_time=None if g_ or not landed_g[i] else float(soar_t[i]), out_time=None if a_ or w0[i] < 0.05 else float(out_time[i]), wet_float=float(w0[i]),
                          cot=None if a_ or not np.isfinite(cot[i]) else float(cot[i]), dx=float(dx[i]), swim_until=float(until[i]), g_div=float(G_DIV),
                          vx=None if a_ else float(dx[i] / max(until[i] - 4.0, 1e-9) / BL[i]), pitch_range=float(np.ptp(A["pitch"][at(4.0):, i])),
                          air_time=float(ab[i]), air_time_still=float(ac[i]), landed=bool(lb[i]), landed_still=bool(lc[i]), depth=float(db[i]), depth_still=float(dc[i]),
