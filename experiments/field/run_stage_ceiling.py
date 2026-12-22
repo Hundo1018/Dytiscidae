@@ -2,21 +2,21 @@
 there, before any design is asked to do every stage.
 
     python experiments/field/run_stage_ceiling.py OUT STAGE[,STAGE] NORMS.json
-        [--start seed | fit:FILE.json:NAME | best:ROWS.jsonl:READING | row:ROWS.jsonl:N] [--score READING] [--move GROUP,GROUP]
+        [--start seed | fit:FILE.json:NAME[@STRAIN] | best:ROWS.jsonl:READING | row:ROWS.jsonl:N] [--score READING] [--move GROUP,GROUP]
         [--pop 16] [--generations 20] [--sigma 0.1] [--seed 0] [--minutes M] [--code SHA12]
 
-PREREG_CROSS2D.md 修訂十四 says what is asked and what each outcome decides, written before the first run.  Of 96 random
-designs the best keeps 0.02 of its fall in the air (2026-12-22, results/c2d_p3) and a hand-made flapping sheet kept 0.6 to
-0.8 (before the force of 修訂十一).  Whether a search can take the vector to a body that stays up is not something a search
-for every stage at once says cheaply: it computes seven episodes a design to learn from two.
+PREREG_CROSS2D.md 修訂十四 and 十七 say what is asked and what each outcome decides, written before the first run.  Of 96 random
+designs the best keeps 0.02 of its fall in the air (2026-12-22, results/c2d_p3), and a hand-made flapping sheet carries 0.86 to
+0.90 of its weight.  Whether a search can take the vector to a body that stays up is not something a search
+for every stage at once says cheaply: it computes seven episodes a design to learn from one.
 
 One covariance-adapting evolution strategy (`dytiscidae.evolution.cmaes.CMAES`) from one start vector.  It is told an order and
 nothing else: one stage's designs by their reading, several stages' by the stage each design does worst, as a search ranks
 them (`cross2d_search.scores`, among every design of the run so far).
 
 
-* only the stage's own episodes are computed (`STAGE_EPISODES`, `cross2d.evaluate(..., episodes=)`): the air stage's two
-  are 5.0 of a whole design's 14.4 seconds;
+* only the stage's own episodes are computed (`cross2d_search.READ_FROM`, `cross2d.evaluate(..., episodes=)`): the air stage's
+  one is 2.5 of a whole design's 14.4 seconds;
 * the numbers the stage's episodes never use stay as the start has them (`UNUSED_FIELDS`, `cross2d.field_numbers`): in the
   air a body is dry and its crossing and water fields weigh nothing, so the search has 32 numbers and not 48, and what it
   finds still has the start's fields for the water.  ``--move`` names the groups of numbers to search instead
@@ -44,7 +44,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))    # the repository: `dytiscidae.evolution.cmaes`
 import cross2d_search as cs                                        # noqa: E402
 
-STAGE_EPISODES = dict(water="AT", exit="AT", ascent="UV", air="BC", glide="CG")     # what each stage's reading is read from (`cross2d._evaluate`)
 # The media (0 air, 1 crossing, 2 water) whose actuation fields a stage's episodes never weigh: aloft a body is dry all
 # over, under water it is wet all over, and a glide is flown with the actuation off.
 UNUSED_FIELDS = dict(water=(), exit=(), ascent=(0, 1), air=(1, 2), glide=(0, 1, 2))
@@ -61,9 +60,9 @@ def frozen_numbers(stage, cross2d):
     return out
 
 
-def episodes_of(stage):
-    """The episodes the stages named are read from, each once."""
-    return "".join(sorted({e for q in stage.split(",") for e in STAGE_EPISODES[q]}))
+def episodes_of(stage, score=None):
+    """The episodes the stages named (or the reading ``score``) are read from, each once."""
+    return cs.episodes_for([score] if score else [cs.STAGES[q] for q in stage.split(",")])
 
 
 def numbers_to_keep(stage, cross2d, move=None):
@@ -82,12 +81,21 @@ def numbers_to_keep(stage, cross2d, move=None):
     return [i for i in range(cross2d.NZ) if i not in free]
 
 
+def fitted(path, name):
+    """A vector of fit_shape.py's file: ``V10``, or ``V10@0.035``, the same with its air field made that weak."""
+    kept = json.loads(Path(path).read_text())
+    if name in kept:
+        return kept[name], None
+    name, _, strain = name.rpartition("@")
+    return kept[name], float(strain)
+
+
 def start_rep(start):
     """The representation a start's vector is of, where its file says (a vector fitted or computed before there were two of its
     length is the second's); None for one that is made on the spot."""
     kind, *rest = start.split(":")
     if kind == "fit":
-        return int(json.loads(Path(rest[0]).read_text())[rest[1]].get("rep", 2))
+        return int(fitted(*rest)[0].get("rep", 2))
     if kind in ("best", "row"):
         reps = {r.get("rep") for r in cs.load(rest[0])} - {None}
         if len(reps) > 1:
@@ -98,7 +106,7 @@ def start_rep(start):
 
 def start_vector(start, cross2d):
     """``seed``: the arch `cross2d.seed_sheet` writes (the second representation's).  ``fit:FILE.json:NAME``: the vector
-    fit_shape.py found for that body.  ``best:ROWS.jsonl:READING``: of those rows, the design that read highest in it.
+    fit_shape.py found for that body; ``NAME@0.035``: with its air field weaker, so much strain on average.  ``best:ROWS.jsonl:READING``: of those rows, the design that read highest in it.
     ``row:ROWS.jsonl:N``: the file's row N, from 0."""
     kind, *rest = start.split(":")
     if kind == "seed" and not rest:
@@ -106,7 +114,8 @@ def start_vector(start, cross2d):
             raise ValueError("the seed vector is of the core and sheets, not of the first representation")
         return cross2d.seed_sheet()
     if kind == "fit" and len(rest) == 2:
-        return np.array(json.loads(Path(rest[0]).read_text())[rest[1]]["z"], float)
+        got, strain = fitted(*rest)
+        return np.array(got["z"], float) if strain is None else cross2d.with_strain(got["z"], strain)
     if kind in ("best", "row") and len(rest) == 2:
         rows = cs.load(rest[0])
         if kind == "row":
@@ -216,7 +225,7 @@ def run(outdir, stage, norms_file, start="seed", pop=16, generations=20, sigma=0
     if start_rep(start):                                        # a vector means its body only in its own representation; the norms give the rest
         cross2d.representation(start_rep(start))
     print("code", cs.code_sha(), flush=True)
-    eps, ladder = episodes_of(stage), tuple(n.get("ladder", cross2d.LADDER))
+    eps, ladder = episodes_of(stage, score), tuple(n.get("ladder", cross2d.LADDER))
     draws = (0.0,) if set(eps) <= set(cross2d.ONCE) else tuple(n.get("draws", cross2d.DRAWS))    # episodes that do not move with the start are read from one
     twins = {}                                                  # a body kept through the search has one still twin
     c = Ceiling(outdir, stage, start_vector(start, cross2d), seed, pop, sigma, lambda Z: cross2d.evaluate(Z, ladder=ladder, draws=draws, episodes=eps, twins=twins), numbers_to_keep(stage, cross2d, move), score)

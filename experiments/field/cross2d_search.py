@@ -56,12 +56,14 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))    # the repository: `dytiscidae.evolution` for the ``cma`` arm
 ARMS = ("elite", "qd", "sail", "cma", "rand")
-STAGES = dict(water="swim", ascent="ascend", exit="exit_mean", air="hold_late", glide="soar", entry="dive")     # the same as cross2d.STAGES; checked when cross2d is loaded
+STAGES = dict(water="swim", ascent="ascend", exit="exit_mean", air="lift", glide="soar", entry="dive")     # the same as cross2d.STAGES; checked when cross2d is loaded
+# The episodes each reading is read from (`cross2d._evaluate`): a search computes those its own readings need and no other.
+READ_FROM = dict(swim="AT", rise="AT", exit="AT", exit_share="AT", exit_mean="AT", out_time="AT", ascend="UV", lift="L", hold="BC", hold_late="BC", glide="BC", air="BC", dive="BC", soar="CG")
 NULL_REFERENCED = ("glide",)        # read with the actuation off against a known null (the ballistic path), so a still body is no control for it
 # What doing a stage's task reads, where that has a definition (修訂十四).  Not a scale and not part of the ranking: it says
 # which designs did the task.
 #   exit    1: over the whole reading none of the wetness the body floats at is left
-#   air     1: over the second half of the reading it has not fallen at all
+#   air     1: with its height held, its lift over the second half of the reading is its weight (修訂十七)
 # The levels proposed for the other stages on 2026-12-22 (water 0.2, ascent 0.5, glide 0.5) had no definition behind them and
 # were withdrawn the same day.  No design has come near either level yet, so none of them would have decided anything.
 LEVELS = dict(exit=1.0, air=1.0)
@@ -94,6 +96,11 @@ def at_level(rows, ladder):
         return rows
     L = float(ladder[0])
     return [r if r["failed"] or float(r.get("slow", L)) == L else dict(r, failed=True, not_at_level=True) for r in rows]
+
+
+def episodes_for(readings):
+    """The episodes that ``readings`` are read from, each once."""
+    return "".join(sorted({e for q in readings for e in READ_FROM[q]}))
 
 
 def value(r, q):
@@ -322,7 +329,8 @@ class Search:
                     return D["long"].astype(int) / np.maximum(D["tall"].astype(int), 1), D["density"], D["ok"]
         if evaluate is None:
             ladder, draws = tuple(self.n.get("ladder", cross2d.LADDER)), tuple(self.n.get("draws", cross2d.DRAWS))
-            evaluate, nz = (lambda Z: cross2d.evaluate(Z, ladder=ladder, draws=draws)), cross2d.NZ
+            read = episodes_for(v["score"] for v in self.n["stages"].values())
+            evaluate, nz = (lambda Z: cross2d.evaluate(Z, ladder=ladder, draws=draws, episodes=read)), cross2d.NZ
         if propose is None:
             from f2d import propose
         self.evaluate, self.propose, self.nz, self.describe = evaluate, propose, nz, describe

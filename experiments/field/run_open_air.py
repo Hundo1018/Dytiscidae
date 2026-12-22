@@ -2,8 +2,10 @@
 the tank's?
 
     python experiments/field/run_open_air.py run OUT.npz GDIV BODY,BODY,... [--tank NX NY DROP] [--periods 8] [--which both]
-        [--shifts 0,0.1,0.2,0.3] [--slow 2] [--code SHA12]
+        [--shifts 0,0.1,0.2,0.3] [--slow 2] [--tether] [--code SHA12]
     python experiments/field/run_open_air.py table OUT.json TRACES.npz [MORE.npz ...]
+    python experiments/field/run_open_air.py check OUT.json GDIV BODY
+    python experiments/field/run_open_air.py accept OUT.json GDIV BODY
 
 ``run`` lets each body go aloft, moving and still (``--which moving`` or ``still``: one of the two, for a machine where one takes
 long), all in one batch, and keeps the traces.  ``table`` pairs each body's two traces, from whichever files they are in, and
@@ -22,9 +24,20 @@ using that afternoon: the files in results/c2d_open were computed before that an
 
 ``--shifts``: each body let go from each of these starts, cells to the side.  ``--slow 2``: half the time step (the same motion
 in twice the steps).  With ``--tank`` they are what a body that keeps its height is asked before it counts (修訂十五).
+``--tether``: every body's height is held and its lift weighed (`cross2d.read_lift`, 修訂十七); ``table`` then needs no twin.
+
+``check`` asks one body all that a body is asked before it counts as one that flies (`BARS`, 修訂十七): its lift from four
+starts, at half the time step and in the open tank; sixteen periods of free flight in the open tank; and whether it is a body
+that could exist (`cross2d_verify.read`, over the held flight).
+
+``accept`` asks whether the lift of a held body is to be believed at all (修訂十七之二), of a body whose flight is worth a look:
+held up, actuated and still, and let go for sixteen periods.  It ends with status 1 when a still body carries more than the
+air it displaces, or the lift says one thing and the free flight another: a search that ranks by it does not follow then.
 
 The table's readings: ``hold`` after each whole period (the share of the still twin's fall until then that the body has not
-fallen) and ``hold_late`` (`cross2d.read_late`: over the second half only, so that the first strokes do not count).
+fallen), ``hold_late`` (`cross2d.read_late`: over the second half only) and ``carried`` (`carried`: the lift over the weight
+that the body's own rise says it had over the second half, whatever speed it came in with).  Of held bodies: ``lift``, and
+the lift between the middles of each two periods.
 """
 import hashlib
 import json
@@ -52,7 +65,19 @@ def body(spec, c):
     return c.hand_body(spec)
 
 
-def run(out, gdiv, specs, tank=None, periods=8, which="both", shifts=(0.0,), slow=1.0):
+def carried(t, y, gain_a_period):
+    """Lift over weight of a free body over the second half of its flight, from its mean heights over whole periods (120
+    readings each): one more than what its speed gained a period over what a free fall gains.  It takes in the drag of a
+    fall, which a body that sinks lives on, and it is short by the air the body has to speed up with it (some 14% of the
+    difference from 1, for a sheet as long as the design domain)."""
+    n = len(y) // 120
+    m = np.asarray(y[:120 * n], float).reshape(n, 120).mean(1)
+    v = np.diff(m)                                              # cells a period, from the middle of one period to the next
+    k = n // 2
+    return 1.0 + float(v[-1] - v[k - 1]) / (len(v) - k) / gain_a_period
+
+
+def run(out, gdiv, specs, tank=None, periods=8, which="both", shifts=(0.0,), slow=1.0, tether=False):
     import cross2d as c
     c.representation(2)
     c.regime(gdiv, drop=None if tank is None else int(tank[2]))
@@ -64,13 +89,82 @@ def run(out, gdiv, specs, tank=None, periods=8, which="both", shifts=(0.0,), slo
     n, on = len(specs), dict(both=(1.0, 0.0), moving=(1.0,), still=(0.0,))[which]
     gain = np.repeat(np.asarray(on), n)
     t = time.time()
-    R = c._run(c.join(*([D] * len(on))), "aloft", periods, lambda t: gain * float(np.clip(t / 0.1, 0.0, 1.0)), slow=float(slow), shift=np.tile(shift, len(on)))
-    about = dict(g_div=float(gdiv), gravity_number=round(float(c.gravity_number()), 4), tank=[int(c.AIR_NX), int(c.AIR_NY)], drop=int(c.DROP), periods=float(periods), slow=float(slow),
-                 code=hashlib.sha256(Path(c.__file__).read_bytes()).hexdigest()[:12], wall_s=round(time.time() - t, 1))
+    R = c._run(c.join(*([D] * len(on))), "aloft", periods, lambda t: gain * float(np.clip(t / 0.1, 0.0, 1.0)), slow=float(slow), shift=np.tile(shift, len(on)), tether=bool(tether))
+    about = dict(g_div=float(gdiv), gravity_number=round(float(c.gravity_number()), 4), tank=[int(c.AIR_NX), int(c.AIR_NY)], drop=int(c.DROP), periods=float(periods), slow=float(slow), tether=bool(tether),
+                 fall_a_period=float(c.gravity() * c.PERIOD ** 2), steps_a_period=int(round(c.PERIOD * slow)), code=hashlib.sha256(Path(c.__file__).read_bytes()).hexdigest()[:12], wall_s=round(time.time() - t, 1))
     Path(out).parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(out, about=json.dumps(about), name=np.array(list(specs) * len(on)), on=gain, t=R["t"], x=R["x"], y=R["y"], wet=R["wet"], pitch=R["pitch"], failed=R["failed"], fast=R["fast"],
+    np.savez_compressed(out, about=json.dumps(about), name=np.array(list(specs) * len(on)), on=gain, t=R["t"], x=R["x"], y=R["y"], wet=R["wet"], pitch=R["pitch"], gained=R["gained"], failed=R["failed"], fast=R["fast"],
                         cells=(np.tile(D["solid"].sum((1, 2)), len(on))), density=np.tile(D["density"], len(on)))
     print(about, dict(bodies=n, which=which, not_computed=int(R["failed"].sum())), flush=True)
+
+
+# What a body is asked before it counts as one that flies (PREREG_CROSS2D.md 修訂十七, written before the first was asked).
+BARS = dict(lift=(">=", 1.0), lift_slow2=(">=", 0.9), lift_spread=("<=", 0.05), lift_open=(">=", 0.9), carried_16=(">=", 0.95), turned_deg=("<=", 45.0),
+            elastic_strain=("<=", 0.2), smallest_area=(">=", 0.5), nodes_inside=("<=", 0))
+OPEN = (644, 602, 250)                                          # the open tank: its size, and how far over the water a body is let go
+
+
+def check(out, gdiv, spec, D=None, periods=8, free_periods=16):
+    """All of `BARS` for one body, by its name or as ``decode`` returns it (``D``).  A reading of an episode that could not be
+    computed is missing, and a bar with a missing reading is not passed."""
+    import cross2d as c
+    import cross2d_verify as cv
+    D = body(spec, c) if D is None else D
+    ramp = lambda t: float(np.clip(t / 0.1, 0.0, 1.0))
+    shifts, X, t0 = np.array([0.0, 0.1, 0.2, 0.3]), [], time.time()
+
+    def held(D, slow=1.0, **kw):
+        R = c._run(D, "aloft", periods, ramp, slow=slow, tether=True, **kw)
+        return [None if bad else float(v) for v, bad in zip(c.read_lift(R, periods / 2.0, c.PERIOD * slow, slow), R["failed"])], R
+
+    def look(w, k):
+        if k % 75 == 0:
+            X.append(w.X.numpy()[0].copy())
+    c.regime(gdiv)
+    four, R = held(c.join(*([D] * len(shifts))), shift=shifts, probe=look, book=(0.0, float(periods)))
+    _, area, inside = cv.read(np.array(X), D["solid"][0], float(c.H0))
+    twice, _ = held(D, slow=2.0)
+    c.regime(gdiv, drop=OPEN[2])
+    c.AIR_NX, c.AIR_NY = OPEN[0] * c.RES, OPEN[1] * c.RES
+    wide, _ = held(D)
+    F = c._run(D, "aloft", free_periods, ramp)
+    fall = float(c.gravity() * c.PERIOD ** 2)
+    c.regime(gdiv)
+    lost, all_four = bool(F["failed"][0]), None not in four
+    got = dict(lift=four[0], lift_slow2=twice[0], lift_spread=max(four) - min(four) if all_four else None, lift_open=wide[0], carried_16=None if lost else carried(F["t"], F["y"][:, 0], fall),
+               turned_deg=None if lost else float(np.degrees(np.abs(F["pitch"][:, 0] - F["pitch"][0, 0]).max())), elastic_strain=float(R["strain"][0]), smallest_area=area, nodes_inside=inside)
+    ok = {q: got[q] is not None and bool(got[q] >= at if how == ">=" else got[q] <= at) for q, (how, at) in BARS.items()}
+    free = None if lost else dict(rose=[round(float(F["y"][min(120 * T, len(F["y"])) - 1, 0] - F["y"][0, 0]), 2) for T in range(1, free_periods + 1)], sideways=round(float(F["x"][-1, 0] - F["x"][0, 0]), 2))
+    res = dict(body=spec, g_div=float(gdiv), open_tank=list(OPEN), read={q: None if v is None else round(float(v), 4) for q, v in got.items()}, lift_from_each_start=four, bars={q: list(v) for q, v in BARS.items()}, ok=ok, flies=all(ok.values()),
+               free=free, code=hashlib.sha256(Path(c.__file__).read_bytes()).hexdigest()[:12], wall_s=round(time.time() - t0, 1))
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    Path(out).write_text(json.dumps(res, indent=1))
+    print({k: res[k] for k in ("body", "read", "flies", "wall_s")}, "not passed:", [q for q, v in ok.items() if not v], flush=True)
+    return res
+
+
+def accept(out, gdiv, spec, periods=8, free_periods=16):
+    """Whether `cross2d.read_lift` may be used: (1) the body held up with its actuation off reads the air it displaces over its
+    weight, to 0.01; (2) a body said to carry its weight is not sinking at the end of a free flight, and one said to carry less
+    than 0.9 of it is.  Sinking: its mean speed over the last two periods is downwards."""
+    import cross2d as c
+    D, t0 = body(spec, c), time.time()
+    on = np.array([1.0, 0.0])
+    c.regime(gdiv)
+    H = c._run(c.join(D, D), "aloft", periods, lambda t: on * float(np.clip(t / 0.1, 0.0, 1.0)), tether=True)
+    F = c._run(D, "aloft", free_periods, lambda t: float(np.clip(t / 0.1, 0.0, 1.0)))
+    lift, fall = c.read_lift(H, periods / 2.0, c.PERIOD), float(c.gravity() * c.PERIOD ** 2)
+    m = F["y"][:120 * free_periods, 0].reshape(free_periods, 120).mean(1)
+    air, lost = (1.0 / 800.0) / float(D["density"][0]), bool(H["failed"].any() or F["failed"][0])
+    speed = float(m[-1] - m[-3]) / 2.0
+    ok = dict(computed=not lost, still=abs(float(lift[1]) - air) <= 0.01, same=not (lift[0] >= 1.0 and speed < 0.0) and not (lift[0] < 0.9 and speed >= 0.0))
+    res = dict(body=spec, g_div=float(gdiv), lift=round(float(lift[0]), 4), lift_still=round(float(lift[1]), 4), air_displaced=round(air, 4), free_last_speed=round(speed, 3), free_carried=round(carried(F["t"], F["y"][:, 0], fall), 4),
+               free_heights=[round(float(v - m[0]), 2) for v in m], held_drift=[round(float(H["y"][-120:, k].mean() - H["y"][:120, k].mean()), 2) for k in (0, 1)], ok=ok, accepted=all(ok.values()),
+               code=hashlib.sha256(Path(c.__file__).read_bytes()).hexdigest()[:12], wall_s=round(time.time() - t0, 1))
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    Path(out).write_text(json.dumps(res, indent=1))
+    print(res, flush=True)
+    return res
 
 
 def table(out, files):
@@ -80,11 +174,23 @@ def table(out, files):
         d = np.load(f)
         about.append(dict(json.loads(str(d["about"])), file=Path(f).name))
         for k, (name, on) in enumerate(zip(d["name"], d["on"])):
-            (moving if on > 0 else still)[str(name)] = {q: (d[q] if q == "t" else d[q][..., k]) for q in ("t", "x", "y", "wet", "pitch", "failed", "fast", "cells", "density")}
-    same = {(a["g_div"], tuple(a["tank"]), a["drop"], a.get("slow", 1.0)) for a in about}
+            (moving if on > 0 else still)[str(name)] = {q: (d[q] if q == "t" else d[q][..., k]) for q in ("t", "x", "y", "wet", "pitch", "gained", "failed", "fast", "cells", "density") if q in d}
+    same = {(a["g_div"], tuple(a["tank"]), a["drop"], a.get("slow", 1.0), a.get("tether", False)) for a in about}
     if len(same) > 1:
         raise ValueError(f"these files are of different tanks, gravities or time steps: {same}")
     rows = []
+    fall = about[0].get("fall_a_period") or 0.025 ** 2 / 40.0 / about[0]["g_div"] * 3000.0 ** 2      # cells a period, gained a period (files from before it was kept)
+    if about[0].get("tether"):
+        for name, A in list(moving.items()) + [(f"{q}, still", S) for q, S in still.items()]:
+            end = int(round(float(A["t"][-1])))
+            v = A["gained"][:120 * end].reshape(end, 120).mean(1) * about[0]["steps_a_period"]      # speed gained, cells a period, on average over each
+            rows.append(dict(name=name, cells=int(A["cells"]), density=round(float(A["density"]), 3), failed=bool(A["failed"]),
+                             lift=None if A["failed"] else round(1.0 + float(v[-1] - v[end // 2 - 1]) / (end - end // 2) / fall, 4),
+                             by_period=None if A["failed"] else {f"{T}-{T + 1}": round(1.0 + float(v[T] - v[T - 1]) / fall, 3) for T in range(1, end)},
+                             sideways=round(float(A["x"][-1] - A["x"][0]), 2), turned_deg=round(float(np.degrees(A["pitch"][-1] - A["pitch"][0])), 1), fastest=round(float(min(A["fast"], 9.0)), 3)))
+            print(rows[-1], flush=True)
+        Path(out).write_text(json.dumps(dict(runs=about, bodies=rows), indent=1))
+        return
     for name in moving:
         if name not in still:
             print(name, "has no still twin yet")
@@ -99,6 +205,7 @@ def table(out, files):
         rows.append(dict(name=name, cells=int(A["cells"]), density=round(float(A["density"]), 3), failed=lost, read_until=round(float(t[k]), 2),
                          still_fell=round(float(ys[0] - ys[k]), 2), moving_rose=round(float(ya[k] - ya[0]), 2), hold=None if lost else round(hold(t[k]), 4),
                          hold_late=None if lost else round(float(c.read_late(ya[:, None], ys[:, None], [k])[0]), 4),
+                         carried=None if lost or k < 479 else round(carried(t[:k + 1], ya[:k + 1], fall), 4),
                          by_period=None if lost else {str(T): round(hold(T), 3) for T in range(1, int(round(t[k])) + 1)},
                          sideways=round(float(A["x"][k] - A["x"][0]), 2), turned_deg=round(float(np.degrees(A["pitch"][k] - A["pitch"][0])), 1), fastest=round(float(min(A["fast"], 9.0)), 3)))
         print({q: v for q, v in rows[-1].items()}, flush=True)
@@ -113,6 +220,9 @@ if __name__ == "__main__":
         if got != a[k + 1]:
             sys.exit(f"cross2d.py is {got}, not {a[k + 1]}: not run")
         del a[k:k + 2]
+    if "--tether" in a:
+        kw["tether"] = True
+        a.remove("--tether")
     if "--tank" in a:
         k = a.index("--tank")
         kw["tank"] = tuple(int(v) for v in a[k + 1:k + 4])
@@ -126,5 +236,9 @@ if __name__ == "__main__":
         run(a[2], float(a[3]), a[4].split(","), **kw)
     elif a[1] == "table":
         table(a[2], a[3:])
+    elif a[1] == "check":
+        check(a[2], float(a[3]), a[4])
+    elif a[1] == "accept":
+        sys.exit(0 if accept(a[2], float(a[3]), a[4])["accepted"] else 1)
     else:
         sys.exit(f"unknown command {a[1]}")

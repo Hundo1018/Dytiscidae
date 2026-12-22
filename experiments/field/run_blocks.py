@@ -11,7 +11,8 @@ with all seven.  Each block is a run_stage_ceiling.py search of its own (`BLOCKS
 before it:
 
     1  air          the body's shape and stiffness and its air field, from the start given; of several (by default `SEEDS`,
-                    vectors fitted to hand-made inverted Vs) from the one that reads highest in the first block's stage
+                    vectors fitted to five hand-made inverted Vs at three strengths of stroke) from the one that reads
+                    highest in the first block's stage
     2  ascent       its water field
     3  water, exit  its crossing field, by the stage it does worse of the two
 
@@ -19,7 +20,8 @@ A block may say what its best design must read for the next to be worth its cost
 while it is still rising (``more``, ``rise``).  At the end the start and each block's best design are computed through every
 episode, from every start the norms name, and the last one also with its actuation off (final.jsonl); and what films of the
 start and of the last design are painted from is kept (film_start_air.npz, film_last_air.npz, ..._under.npz, ..._afloat.npz:
-render_frames.py paints them where a plotting library is).
+render_frames.py paints them where a plotting library is).  Then the start and the last design are asked what a body is asked
+before it counts as one that flies (check_start.json, check_last.json: `run_open_air.check`).
 
 Everything is on disk as it is computed: started again in the same folder the run goes on where it stopped.  ``--minutes``
 running out, or a file named STOP in the folder, ends it at a generation's end.  PREREG_CROSS2D.md 修訂十五.
@@ -39,13 +41,15 @@ import run_stage_ceiling as rc                                     # noqa: E402
 
 BLOCKS = (
     dict(stage="air", move=("shape", "stiffness", "air"), pop=16, generations=20, more=10, rise=0.05, need=0.5),
-    dict(stage="ascent", move=("water",), pop=12, generations=14),
+    dict(stage="ascent", move=("water",), pop=24, generations=10),
     dict(stage="water,exit", move=("crossing",), pop=12, generations=14),
 )
 
 
-FITS = Path(__file__).resolve().parent / "results" / "c2d_shape" / "fit3.json"
-SEEDS = f"fit:{FITS}:V10,fit:{FITS}:V8"
+FITS = Path(__file__).resolve().parent / "results" / "c2d_shape"
+# Inverted Vs from nearly flat to steep, each at three strengths of stroke (修訂十七): the vectors fit_shape.py found for them.
+SEEDS = ",".join(f"fit:{FITS / file}:{name}{strain}" for file, name in (("fit3.json", "V8"), ("fit3.json", "V10"), ("fit3_steep.json", "L40"), ("fit3_steep.json", "L30"), ("fit3_steep.json", "L22"))
+                 for strain in ("", "@0.035", "@0.02"))
 
 
 class OutOfTime(Exception):
@@ -59,7 +63,8 @@ def best_until(c, g):
 
 
 def search_block(c, block, go_on):
-    """Runs one block's search ``c`` to its last generation; returns its best row."""
+    """Runs one block's search ``c`` to its last generation; returns its best row (None when none of its designs could be
+    computed) and its summary."""
     last = block["generations"]
     while True:
         while c.es.generation < last:
@@ -74,7 +79,7 @@ def search_block(c, block, go_on):
         break
     s = c.summary()
     (c.out / f"{c.name}.json").write_text(json.dumps(s, indent=1))
-    return (c.lead + c.rows)[s["best_row"]], s
+    return None if s["best_row"] is None else (c.lead + c.rows)[s["best_row"]], s
 
 
 def best_start(out, starts, stage, evaluate, draws):
@@ -139,6 +144,10 @@ def run(outdir, norms, starts, seed=0, minutes=None, blocks=BLOCKS, cross2d=None
             c = rc.Ceiling(out / f"block{k}", b["stage"], z, seed, b["pop"], sigma, lambda Z, eps=eps, at=at: evaluate(Z, draws=at, episodes=eps),
                            rc.numbers_to_keep(b["stage"], cross2d, list(b["move"])))
             row, s = search_block(c, b, go_on)
+            if row is None:                                     # what the blocks before it found is still computed whole below
+                report.append(dict(block=k, stage=b["stage"], generations=s["generations"], designs=s["designs"], stopped="none of its designs could be computed"))
+                print(report[-1], flush=True)
+                break
             z = np.array(row["z"], float)
             made.append((f"after {b['stage']}", z))
             report.append(dict(block=k, stage=b["stage"], move=list(b["move"]), generations=s["generations"], designs=s["designs"], start=s["start"], best=s["best"], best_generation=s["best_generation"]))
@@ -155,7 +164,7 @@ def run(outdir, norms, starts, seed=0, minutes=None, blocks=BLOCKS, cross2d=None
         with open(out / "final.jsonl", "w") as fh:
             for (name, v), r in zip(made + [(f"{made[-1][0]}, still", made[-1][1])], rows + still):
                 fh.write(json.dumps(dict(r, name=name, z=[float(x) for x in v])) + "\n")
-                print(name, {q: (None if cs.value(r, q) is None else round(float(cs.value(r, q)), 4)) for q in ("swim", "ascend", "exit_mean", "exit_share", "hold", "hold_late", "soar")}, flush=True)
+                print(name, {q: (None if cs.value(r, q) is None else round(float(cs.value(r, q)), 4)) for q in ("swim", "ascend", "exit_mean", "exit_share", "lift", "hold", "soar")}, flush=True)
         if films:                                               # after the rows are on disk: a film that cannot be kept loses nothing else
             for name, v in (("start", made[0][1]), ("last", made[-1][1])):
                 print("kept", keep_films(out, name, cross2d.decode(v[None]), cross2d), flush=True)
@@ -201,4 +210,9 @@ if __name__ == "__main__":
     for k in reps:                                              # the vectors' own representation; the norms give the gravity, the draws and the time step
         cross2d.representation(k)
     print(dict(start=start, g_div=float(cross2d.G_DIV), rep=int(cross2d.REP), blocks=[(b["stage"], b["move"], b["pop"], b["generations"]) for b in BLOCKS], **kw), flush=True)
-    run(a[1], n, [(q.split("/")[-1], rc.start_vector(q, cross2d)) for q in starts], cross2d=cross2d, films=True, **kw)
+    done, _ = run(a[1], n, [(q.split("/")[-1], rc.start_vector(q, cross2d)) for q in starts], cross2d=cross2d, films=True, **kw)
+    if done:
+        import run_open_air as ro
+        g, rows = cross2d.G_DIV, cs.load(Path(a[1]) / "final.jsonl")
+        for name, r in (("start", rows[0]), ("last", rows[-2])):    # the last row is the last design's with its actuation off
+            ro.check(Path(a[1]) / f"check_{name}.json", g, r["name"], D=cross2d.decode(np.array(r["z"], float)[None]))
