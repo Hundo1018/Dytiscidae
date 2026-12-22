@@ -67,7 +67,7 @@ def rollout(z, slow, n, policy=None, twin=None):
         return 1.0 + np.concatenate([a_det, a])                 # held to 0..1 by cross2d._run: the policy can hold a field back, not push it
 
     A = cross2d._run(D, "afloat", PERIODS, lambda t: float(np.clip(t - 2.0, 0.0, 1.0)), book=(4.0, PERIODS), slow=slow, control=control)
-    dx, swim, rise, w0, exit_, out_time = cross2d.read_afloat(A, twin if twin is not None else still_twin(z, slow), D["long"] * cross2d.H0, PERIODS)
+    dx, swim, rise, w0, exit_, out_time = cross2d.read_afloat(A, twin if twin is not None else still_twin(z, slow), np.full(len(D["long"]), float(cross2d.BX * cross2d.H0)), PERIODS)
     return dict(swim=swim, exit=exit_, failed=A["failed"], fast=A["fast"]), trajs, (np.concatenate(seen) if seen else None)
 
 

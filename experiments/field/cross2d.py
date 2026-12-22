@@ -278,7 +278,8 @@ def k_solid_free(X: wp.array3d(dtype=wp.vec2d), V: wp.array3d(dtype=wp.vec2), Xn
                  Fs: wp.array3d(dtype=wp.vec2), Kn: wp.array3d(dtype=wp.vec2), V0: wp.array3d(dtype=wp.vec2),
                  inv_m: wp.array3d(dtype=float), kc: wp.array3d(dtype=float), strain: wp.array3d(dtype=float),
                  syy: wp.array3d(dtype=float), sxy: wp.array3d(dtype=float),
-                 h: float, dt: float, kdiag: float, cdamps: wp.array(dtype=float), grav: float, book: int, acc: wp.array2d(dtype=float)):
+                 h: float, dt: float, kdiag: float, cdamps: wp.array(dtype=float), grav: float, book: int, acc: wp.array2d(dtype=float),
+                 box: wp.vec4, kw: float):
     """f2d.k_solid for a free body: each cell's springs have the cell's own stiffness ``kc`` (0 outside the body), nodes have weight."""
     b, j, i = wp.tid()
     by = kc.shape[1]
@@ -336,6 +337,20 @@ def k_solid_free(X: wp.array3d(dtype=wp.vec2d), V: wp.array3d(dtype=wp.vec2), Xn
                 F += wp.vec2(r[0], r[1])
                 loss += r[2]
                 smax = wp.max(smax, r[3])
+    # The tank's two end walls, its floor and its ceiling push back a node that comes within a cell of them (``box``: where
+    # that is, x low, x high, y low, y high), as a spring of the stiffest kind with the body's own damping on the way in.
+    # Until 2026-12-22 nothing did, and a body that reached a wall went through it and could not be computed (12 of 32
+    # afloat runs in gravity 1/64, where bodies swim under the surface and fast: results/c2d_sens2).
+    px = float(x[0])
+    py = float(x[1])
+    if px < box[0]:
+        F += wp.vec2(kw * (box[0] - px) - cdamp * kw * wp.min(v[0], 0.0), 0.0)
+    if px > box[1]:
+        F += wp.vec2(-kw * (px - box[1]) - cdamp * kw * wp.max(v[0], 0.0), 0.0)
+    if py < box[2]:
+        F += wp.vec2(0.0, kw * (box[2] - py) - cdamp * kw * wp.min(v[1], 0.0))
+    if py > box[3]:
+        F += wp.vec2(0.0, -kw * (py - box[3]) - cdamp * kw * wp.max(v[1], 0.0))
     # The fluid's force was taken at the velocity V0 the node had when the fluid stepped, and falls by Kn for each unit the node
     # speeds up within the step.  That term is taken implicitly: explicitly a body of 0.15 the water's density diverged without
     # it (2026-12-21), and one of 0.04 diverged with it.
@@ -401,6 +416,7 @@ class World:
         self.Fxi, self.Fyi, self.Kxi, self.Kyi = (Zi((B, by + 1, bx + 1)) for _ in range(4))
         self.Facc, self.acc = wp.zeros((B, 1, 2), dtype=float, device=dev), wp.zeros((B, 3), dtype=float, device=dev)
         self.cdamp, self.kdiag, self.n, self.book = A(cdamp), kdiag, 0, 0
+        self.box, self.kw = wp.vec4(2.0, float(t.nx) - 2.0, 2.0, float(t.ny) - 2.0), float(k_hard)     # a cell inside the walls' faces (at 1 and n - 1)
         self.gainw = wp.array(np.ones(B, np.float32), dtype=float, device=dev)
         self.gm = wp.array(np.ones((B, MODES), np.float32), dtype=float, device=dev)   # a gain a field: 1 is the design's own pattern
         self.ns, self.area = int(h), 1.0
@@ -436,7 +452,7 @@ class World:
         for k in range(self.sub):
             a, b = ((self.X, self.V), (self.Xb, self.Vb)) if k % 2 == 0 else ((self.Xb, self.Vb), (self.X, self.V))
             wp.launch(k_solid_free, dim=nodes, inputs=[a[0], a[1], b[0], b[1], self.Fs, self.Kn, self.V0, self.inv_m, self.kc, self.strain, self.syy, self.sxy, self.h, 1.0 / self.sub,
-                                                       self.kdiag, self.cdamp, self.g, int(k == 0 and self.book == 1), self.acc], device=d)
+                                                       self.kdiag, self.cdamp, self.g, int(k == 0 and self.book == 1), self.acc, self.box, self.kw], device=d)
         self.n += 1
 
     def wetness(self):
@@ -535,6 +551,27 @@ def film(out, steps=18000, every=45, density=0.5):
                wet_mean=float(w.tot.numpy()[0, 0] / max(w.tot.numpy()[0, 1], 1.0)), strain_max=float(w.acc.numpy()[0, 2])), flush=True)
 
 
+def check_wall(steps=1500):
+    """A block thrown at an end wall in the air and a heavy one thrown at the floor under water stay inside the tank."""
+    by, bx = 4, 6
+    solid, zero = np.ones((2, by, bx), np.float32), np.zeros((2, MODES, by, bx), np.float32)
+    tank = still_tank(120, 80, 30)
+    w = World([tank, tank], solid, np.ones((2, by, bx)), zero, zero, origin=np.array([[99.0, 40.0], [40.0, 4.0]]), density=np.array([0.5, 3.0]))
+    v = np.zeros((2, by + 1, bx + 1, 2), np.float32)
+    v[0, ..., 0], v[1, ..., 1] = 0.05, -0.05
+    w.V.assign(v)
+    far = [-1e9, 1e9]
+    for n in range(steps):
+        w.step()
+        if n % 25 == 0:
+            X = w.X.numpy()
+            far = [max(far[0], float(X[0, ..., 0].max())), min(far[1], float(X[1, ..., 1].min()))]
+    X = w.X.numpy()
+    out = dict(farthest_right=far[0], wall_face=119, lowest=far[1], floor_face=1, finite=bool(np.isfinite(X).all()))
+    out["passed"] = bool(out["finite"] and 118.0 < far[0] < 119.0 and far[1] > 1.0)     # it met the wall's spring and did not pass the face
+    return out
+
+
 # ------------------------------------------------------------------ PREREG_CROSS2D.md: design vector, episodes, scores
 BX, BY, EPS = 28, 14, 0.10
 NM, NS, NA = 12, 6, 5
@@ -545,6 +582,8 @@ RHO_MIN = 0.1                                                   # the lightest b
 FROUDE = 0.025                                                  # sqrt(g x 40 cells): half of the benchmarks' 0.05, with the period doubled
 _BASE = dict(H0=H0, NX=NX, NY=NY, DEPTH=DEPTH, DROP=DROP, PERIOD=PERIOD, FROUDE=FROUDE, K_HARD=K_HARD, V_LAUNCH=V_LAUNCH)
 RES = 1
+DROP0 = DROP                                                    # base cells a body is let go above the water
+AIR_PERIODS = 8                                                 # periods the moving body is watched aloft (and the still one when gravity is weak)
 G_DIV = 1.0                                                     # gravity is the base's over this (修訂八): see `gravity_number`
 AIR_NU = 15.0                                                   # the air's kinematic viscosity in the water's (15 is air's)
 
@@ -562,10 +601,14 @@ def gravity_number():
     return gravity() * PERIOD ** 2 / (BX * H0)
 
 
-def regime(g_div=1.0, air_nu=15.0):
-    """Gravity ``g_div`` times weaker, the air ``air_nu`` times as viscous as the water (kinematic)."""
-    global G_DIV, AIR_NU
+def regime(g_div=1.0, air_nu=15.0, drop=None):
+    """Gravity ``g_div`` times weaker, the air ``air_nu`` times as viscous as the water (kinematic), a body let go ``drop`` base
+    cells above the water (50 at the base gravity; 20 when gravity is weak, where a fall of 50 outlasts the episode: a still
+    sheet sank 30 cells in 12 periods at 1/64)."""
+    global G_DIV, AIR_NU, DROP0
     G_DIV, AIR_NU = float(g_div), float(air_nu)
+    DROP0 = int(drop) if drop is not None else (_BASE["DROP"] if G_DIV < 4.0 else 20)
+    _derive()
 
 
 def resolution(r):
@@ -575,10 +618,19 @@ def resolution(r):
     fluid's relaxation time where it is (the ladder of 修訂二 cut time alone and drove it to its limit).  What sets the
     motion keeps its ratios: gravity x 1/r^3, speeds x 1/r, the springs x 1/r^2 (Reynolds and Froude numbers and stiffness
     against weight unchanged).  A design costs r^4 as much.  Functions read these names when they are called."""
-    global H0, NX, NY, DEPTH, DROP, PERIOD, FROUDE, K_HARD, V_LAUNCH, RES
-    b, r = _BASE, int(r)
-    H0, NX, NY, DEPTH, DROP = b["H0"] * r, b["NX"] * r, b["NY"] * r, b["DEPTH"] * r, b["DROP"] * r
-    PERIOD, FROUDE, K_HARD, V_LAUNCH, RES = b["PERIOD"] * r * r, b["FROUDE"] / r ** 1.5, b["K_HARD"] / r ** 2, b["V_LAUNCH"] / r, r
+    global RES
+    RES = int(r)
+    _derive()
+
+
+def _derive():
+    global H0, NX, NY, DEPTH, DROP, PERIOD, FROUDE, K_HARD, V_LAUNCH
+    b, r = _BASE, RES
+    H0, NX, NY, DEPTH, DROP = b["H0"] * r, b["NX"] * r, b["NY"] * r, b["DEPTH"] * r, DROP0 * r
+    PERIOD, FROUDE, K_HARD = b["PERIOD"] * r * r, b["FROUDE"] / r ** 1.5, b["K_HARD"] / r ** 2
+    V_LAUNCH = b["V_LAUNCH"] / r / math.sqrt(G_DIV)             # a launch as fast against a fall as it was (the same Froude number)
+
+
 SCORES = ("swim", "rise", "air", "dive")
 N_OBS = 7                                                       # what a controller is shown: see _run
 STAGES = dict(water="swim", exit="exit", air="hold", glide="soar", entry="dive")     # PREREG_CROSS2D.md 修訂三: one continuous score a stage
@@ -598,8 +650,8 @@ EDGE = 4.0 * np.clip(1.0 - np.minimum.reduce([_xx, BX - _xx, _yy, BY - _yy]) / 2
 CUT = -0.3
 
 
-def decode(Z):
-    """Design vectors [n, NZ] -> dict(solid, stiff [n, BY, BX], amp, ph [n, MODES, BY, BX], density [n], ok [n], long, tall in body cells)."""
+def decode1(Z):
+    """Design vectors [n, NZ1] -> dict(solid, stiff [n, BY, BX], amp, ph [n, MODES, BY, BX], density [n], ok [n], long, tall in body cells)."""
     from scipy import ndimage
     Z = np.atleast_2d(np.asarray(Z, float))
     n = len(Z)
@@ -681,6 +733,46 @@ def decode2(Z):
     density = RHO_MIN * (1.0 / RHO_MIN) ** ((Z[:, -1] + 1.0) / 2.0)
     return dict(solid=solid.astype(np.float32), stiff=stiff.astype(np.float32), amp=amp, ph=ph, density=density, ok=ok, long=long_, tall=tall, low=low,
                 dirs=dirs, sheet=sheet, core=core)
+
+
+def sheet_flapper(drop_rows=10, strain=0.07, density=0.1, stiff=0.7, apex_up=True, travel=0.0):
+    """A hand-made body in ``decode``'s form, for checks and films: a sheet two cells thick across the whole design domain, bent
+    as an inverted V whose ends are ``drop_rows`` lower than its apex (a V with ``apex_up`` off, flat with 0), the upper cell
+    of each column straining against the lower so that both arms flap together (``travel``: wavelengths of phase from the
+    apex to an end).  At strain 0.07 and a tenth of the water's density it kept 0.6 of a still twin's sink in gravity 1/16
+    and climbed in 1/64; the V drove itself down and the flat sheet did nothing (RESULT_CROSS2D.md, 2026-12-22)."""
+    solid, side, ph = np.zeros((BY, BX), np.float32), np.zeros((BY, BX), np.float32), np.zeros((BY, BX), np.float32)
+    for col in range(BX):
+        d = abs(col - (BX - 1) / 2.0)
+        r0 = int(round(11 - drop_rows * (d - 0.5) / 13.0)) if apex_up else int(round(1 + drop_rows * (d - 0.5) / 13.0))
+        solid[r0:r0 + 2, col], side[r0, col], side[r0 + 1, col] = 1.0, -1.0, 1.0
+        ph[:, col] = 2.0 * math.pi * travel * d / 13.5
+    rows = np.where(solid.any(1))[0]
+    dirs = np.zeros((1, 3, BY, BX), np.float32)
+    dirs[:, 0] = 1.0
+    return dict(solid=solid[None], stiff=np.full((1, BY, BX), stiff, np.float32), amp=np.repeat((strain * side)[None], MODES, 0)[None].astype(np.float32),
+                ph=np.repeat(ph[None], MODES, 0)[None], density=np.array([float(density)]), ok=np.ones(1, bool), long=np.array([float(BX)]),
+                tall=np.array([float(len(rows))]), low=np.array([int(rows.min())]), dirs=dirs, sheet=solid[None] > 0, core=np.zeros((1, BY, BX), bool))
+
+
+def join(*Ds):
+    """Several batches of decoded designs as one."""
+    return {k: np.concatenate([np.asarray(d[k]) for d in Ds]) for k in Ds[0] if all(k in d for d in Ds)}
+
+
+NZ1, REP = NZ, 1
+
+
+def representation(k):
+    """Which design vector the names ``NZ`` and ``decode`` mean: 1, one field (``decode1``, 40 numbers, what was searched until
+    2026-12-22); 2, a core and sheets (``decode2``, 48 numbers).  Functions read the names when they are called."""
+    global REP, NZ
+    REP = int(k)
+    NZ = NZ2 if REP == 2 else NZ1
+
+
+def decode(Z):
+    return decode2(Z) if REP == 2 else decode1(Z)
 
 
 def shape_numbers(D):
@@ -812,43 +904,59 @@ def read_glide(G, steps_a_period, slow=1.0):
     return soar, took / np.maximum(tb, 1e-9), landed
 
 
-def read_afloat(A, T, BL, swim_periods):
+def read_afloat(A, T, BL, swim_periods, room=0.25):
     """(dx, swim, rise, wetness afloat, exit, out_time) of an afloat episode ``A`` against its still twin ``T`` (the same body,
     the same start, the actuation off): PREREG_CROSS2D.md 修訂四.  Every reading is what the actuation added to what the body
     does by itself (it drifts, rolls to the side it floats on, bobs), so a still body reads zero.  In one place, so that a
-    search's row and a controller's rollout are read by the same lines."""
+    search's row and a controller's rollout are read by the same lines.
+
+    The swim is read from period 4 to the end, or to the moment an end of the body is within ``room`` x BL of an end wall
+    if that comes first (修訂八: at a grid twice as fine a design covered all the room the tank leaves, 120 cells, in every
+    start, and read the same 0.34 whatever it would have done next).  ``read_afloat.until`` keeps when each body's reading
+    ended, in periods."""
     t = A["t"]
     at = lambda tt: int(np.argmin(np.abs(t - tt)))
-    span = swim_periods - 4.0
-    dx = (A["x"][at(swim_periods)] - A["x"][at(4.0)]) - (T["x"][at(swim_periods)] - T["x"][at(4.0)])
+    k4, kend, n = at(4.0), at(swim_periods), A["x"].shape[1]
+    ar = np.arange(n)
+    ke = np.full(n, kend)
+    if "lo" in A:
+        near = np.minimum(A["lo"] - 1.0, (NX - 1.0) - A["hi"]) < room * BL[None]
+        near[:k4 + 1] = False                                   # a reading has at least the step after period 4
+        ke = np.where(near[:kend + 1].any(0), near[:kend + 1].argmax(0), kend)
+    span = np.maximum(t[ke] - t[k4], 1e-9)
+    read_afloat.until = t[ke]
+    dx = (A["x"][ke, ar] - A["x"][k4]) - (T["x"][ke, ar] - T["x"][k4])
     swim = np.abs(dx) / span / BL
     rise = (A["y"][at(2.0):].max(0) - T["y"][at(2.0):].max(0)) / BL
     w0 = T["wet"][at(1.0):at(2.0) + 1].mean(0)
     exit_ = np.clip(T["wet"][at(4.0):].min(0) - A["wet"][at(4.0):].min(0), 0.0, None)
-    out_time = (A["wet"][at(4.0):] < 0.05).mean(0) * span
+    out_time = (A["wet"][at(4.0):] < 0.05).mean(0) * (swim_periods - 4.0)
     return dx, swim, rise, w0, exit_, out_time
 
 
-def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.0, shift=0.0):
+def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.0, shift=0.0, bodies=None):
     """The three episodes and four scores of PREREG_CROSS2D.md for design vectors ``Z`` at one time resolution; one dict a design.
     A design that could not be computed has ``failed`` set and no score (None): not computed is not a measured zero.
     ``air`` is None when the still body did not reach the water within its episode (there is no still time to compare with),
     ``dive`` when either body did not; a moving body that stays up to the end of its episode has that length as its air time."""
     period = PERIOD if period is None else period
-    D = decode(Z)
+    D = decode(Z) if bodies is None else bodies                # ``bodies``: what ``decode`` returns, made by hand (``sheet_flapper``)
     n = len(D["density"])
     on = 0.0 if still else 1.0
     A = _run(D, "afloat", swim_periods, lambda t: on * float(np.clip(t - 2.0, 0.0, 1.0)), book=(4.0, swim_periods), period=period, record=record and record.get("A"), slow=slow, shift=shift)
-    Bq = _run(D, "aloft", 8, lambda t: on * float(np.clip(t / 0.1, 0.0, 1.0)), period=period, record=record and record.get("B"), slow=slow, shift=shift)
-    C = _run(D, "aloft", 3, lambda t: 0.0, period=period, slow=slow, shift=shift)
+    Bq = _run(D, "aloft", AIR_PERIODS, lambda t: on * float(np.clip(t / 0.1, 0.0, 1.0)), period=period, record=record and record.get("B"), slow=slow, shift=shift)
+    C = _run(D, "aloft", 3 if G_DIV == 1.0 else AIR_PERIODS, lambda t: 0.0, period=period, slow=slow, shift=shift)
     T = _run(D, "afloat", swim_periods, lambda t: 0.0, period=period, slow=slow, shift=shift)       # the afloat episode's still twin
-    G = _run(D, "launch", 3, lambda t: 0.0, period=period, slow=slow, shift=shift)                  # let go moving, the actuation off: a glide
+    G = _run(D, "launch", 3 if G_DIV == 1.0 else 6, lambda t: 0.0, period=period, slow=slow, shift=shift)     # let go moving, the actuation off: a glide
     soar, soar_t, landed_g = read_glide(G, period * slow, slow)
-    BL = D["long"] * H0
+    # Lengths are in the design domain's length, the same for every design (修訂八).  Until 2026-12-22 they were in the body's
+    # own, and a body 4 cells long that moved 2.4 cells a period read 0.20, the top of its search arm.
+    BL = np.full(n, float(BX * H0))
     t = A["t"]
     at = lambda tt: int(np.argmin(np.abs(t - tt)))
     span = swim_periods - 4.0
     dx, swim, rise, w0, exit_, out_time = read_afloat(A, T, BL, swim_periods)
+    until = read_afloat.until
     work = A["work"][-1]
     cot = np.where(swim >= 0.02, work / (A["mass"] * np.maximum(np.abs(dx), 1e-9)), np.nan)
     surface = 1.0 + DEPTH
@@ -862,8 +970,9 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.
         return air_t, depth, wet.any(0), first
     ac, dc, lc, kc = fall(C)
     ab, db, lb, _ = fall(Bq, len(C["t"]) - kc)                  # as long after its entry as the still body had after its own
-    # Dense readings (修訂三).  Air: at the moment the still body first touches the water, how much of that fall the moving body
-    # has not fallen (``hold``; below zero when it drove itself down) and how far it has gone sideways (``glide``), both over the
+    # Dense readings (修訂三).  Air: at the moment the still body first touches the water (or at the end of its episode if it has
+    # not by then: 修訂八, a still sheet in weak gravity does not), how much of that fall the moving body
+    # has not fallen (``hold``; below zero when it drove itself down, 1 when it kept its height, above 1 when it climbed) and how far it has gone sideways (``glide``), both over the
     # still body's drop.  Exit: how much less wet the floating body gets than it floats (``exit``, 0..1), and for how long it is
     # out of the water altogether (``out_time``, periods).  With the actuation off every one of them is zero.
     ar = np.arange(n)
@@ -876,9 +985,10 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.
     for i in range(n):
         z = failed[i]
         rows.append(dict(swim=None if z else float(swim[i]), rise=None if z else float(rise[i]), air=None if z or not lc[i] else float(ab[i] - ac[i]), dive=None if z or not (lb[i] and lc[i]) else float((db[i] - dc[i]) / BL[i]),
-                         hold=None if z or not lc[i] else float(hold[i]), glide=None if z or not lc[i] else float(glide[i]),
+                         hold=None if z or drop[i] < 1.0 else float(hold[i]), glide=None if z or drop[i] < 1.0 else float(glide[i]),
                          exit=None if z else float(exit_[i]), soar=None if z or not landed_g[i] else float(soar[i]), soar_time=None if z or not landed_g[i] else float(soar_t[i]), out_time=None if z or w0[i] < 0.05 else float(out_time[i]), wet_float=float(w0[i]),
-                         cot=None if z or not np.isfinite(cot[i]) else float(cot[i]), dx=float(dx[i]), pitch_range=float(np.ptp(A["pitch"][at(4.0):, i])),
+                         cot=None if z or not np.isfinite(cot[i]) else float(cot[i]), dx=float(dx[i]), swim_until=float(until[i]), g_div=float(G_DIV),
+                         vx=None if z else float(dx[i] / max(until[i] - 4.0, 1e-9) / BL[i]), pitch_range=float(np.ptp(A["pitch"][at(4.0):, i])),
                          air_time=float(ab[i]), air_time_still=float(ac[i]), landed=bool(lb[i]), landed_still=bool(lc[i]), depth=float(db[i]), depth_still=float(dc[i]),
                          strain=float(max(A["strain"][i], Bq["strain"][i])), failed=bool(z), failed_in="".join(q for q, R in (("A", A), ("B", Bq), ("C", C), ("T", T), ("G", G)) if R["failed"][i]),
                          fastest=[round(float(R["fast"][i]), 3) for R in (A, Bq, C)], density=float(D["density"][i]), empty=not bool(D["ok"][i]), slow=float(slow), sub=int(A["sub"]),
@@ -889,15 +999,23 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.
 LADDER = (1.0,)
 DRAWS = (0.0,)                                                  # starts a design is computed from, cells to the side of the middle
 MEDIAN_OF = ("swim", "rise", "air", "dive", "hold", "glide", "exit", "out_time", "cot", "soar", "soar_time")
+ROBUST = ("swim", "exit", "hold", "soar", "dive")               # the stage scores: over several starts, their lower quartile (修訂八)
 
 
 def evaluate(Z, record=None, still=False, swim_periods=14, period=None, ladder=LADDER, draws=DRAWS):
-    """``_ladder`` from each start of ``draws``; a design's scores are the medians over the starts it could be computed from.
+    """``_ladder`` from each start of ``draws``; a design's scores are read over the starts it could be computed from.
 
     One start is not a measurement: with the body a tenth of a cell to the side, a swim of 0.20 read 0.10, 0.34 and 0.17
     (2026-12-22, RESULT_CROSS2D.md), though the same start now gives the same number every time.  A row keeps each start's
     scores (``by_draw``) and their spread (``spread``: largest less smallest); a design not computed from half its starts or
-    more has no score."""
+    more has no score.
+
+    修訂八: a stage score (``ROBUST``) is the lower quartile over the starts, not the median, and ``swim`` is taken with its
+    direction: the quartile of the signed speeds along the direction most starts went, never below zero.  With the positions
+    in double precision the still twin reads the same from every start, and the moving body still does not: of eight designs
+    two went left from two starts and right from the other two.  A body whose direction is settled by where it starts has
+    no mechanism that sets it, and this reads it as not swimming.  The other readings keep their median (``median`` has
+    every reading's)."""
     Z = np.atleast_2d(np.asarray(Z, float))
     if len(draws) == 1:
         return _ladder(Z, record, still, swim_periods, period, ladder, float(draws[0]))
@@ -909,9 +1027,18 @@ def evaluate(Z, record=None, still=False, swim_periods=14, period=None, ladder=L
         ok = 2 * len(got) > len(draws)
         base.update(failed=not ok, computed_draws=len(got), draws=[float(v) for v in draws], failed_in="".join(sorted(set("".join(p[i]["failed_in"] for p in per)))),
                     by_draw={q: [p[i].get(q) for p in per] for q in MEDIAN_OF}, spread={})
+        base["median"] = {}
         for q in MEDIAN_OF:
             v = [g[q] for g in got if g.get(q) is not None]
-            base[q] = float(np.median(v)) if ok and 2 * len(v) > len(draws) else None
+            enough = ok and 2 * len(v) > len(draws)
+            base["median"][q] = float(np.median(v)) if enough else None
+            if not enough:
+                base[q] = None
+            elif q == "swim":
+                sv = np.array([g["vx"] for g in got if g.get("vx") is not None])
+                base[q] = float(max(0.0, np.quantile((1.0 if np.median(sv) >= 0.0 else -1.0) * sv, 0.25)))
+            else:
+                base[q] = float(np.quantile(v, 0.25)) if q in ROBUST else base["median"][q]
             if len(v) > 1:
                 base["spread"][q] = float(max(v) - min(v))
         rows.append(base)
@@ -965,6 +1092,8 @@ if __name__ == "__main__":
     if sys.argv[1] == "float":
         for rho in (float(v) for v in (sys.argv[2:] or ["0.5"])):
             print(check_float(rho), flush=True)
+    elif sys.argv[1] == "wall":
+        print(check_wall(), flush=True)
     elif sys.argv[1] == "film":
         film(sys.argv[2], *(int(v) for v in sys.argv[3:4]))
     elif sys.argv[1] == "pilot":

@@ -4,7 +4,7 @@
 
 Six of the pilot's designs (0, 21, 5, 14, 52, 44: the ones measured on the laptop on 2026-12-22), each from four starts
 0, 0.1, 0.2 and 0.3 base cells to the side, afloat for 14 periods, actuated and still, as one batch of 24.  ``swim`` is
-PREREG_CROSS2D.md's (actuated less still, body lengths a period).  R is the grid: 1 as searched, 2 twice as fine
+PREREG_CROSS2D.md's (actuated less still; in the design domain's lengths a period from 修訂八, the body's own before).  R is the grid: 1 as searched, 2 twice as fine
 (`cross2d.resolution`, sixteen times the work).  ``--wide K`` makes the tank K times as long with the body still in its
 middle (K times the work): the tank searched is 3.8 design domains long, so a body that swims 0.2 of its length a period
 can be at an end wall inside the 10 periods its swim is read over.  What each is read for is written in
@@ -37,7 +37,7 @@ def main(out, r, wide=1, extra=(), gdiv=1.0):
     t = time.time()
     A = c._run(D, "afloat", 14, lambda t: float(np.clip(t - 2.0, 0.0, 1.0)), shift=shift)
     T = c._run(D, "afloat", 14, lambda t: 0.0, shift=shift)
-    BL = D["long"] * c.H0
+    BL = np.full(len(D["long"]), float(c.BX * c.H0))            # the design domain's length, as `cross2d._evaluate` reads (修訂八)
     dx, swim, rise, w0, exit_, out_time = c.read_afloat(A, T, BL, 14)
     bad = A["failed"] | T["failed"]
     tt = A["t"]
