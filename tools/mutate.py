@@ -107,6 +107,45 @@ MUTATIONS: tuple = (
         defect="a stage counts as reached above the pilot's median even when a still body reads higher",
         suites=("test_field::test_thresholds_come_from_the_still_body_and_the_pilot",), item="field search"),
     Mutation(
+        id="field-starts-given-to-the-wrong-designs",
+        path="experiments/field/cross2d.py",
+        find="np.repeat(np.asarray(draws, float), n))",
+        replace="np.tile(np.asarray(draws, float), n))",
+        defect="with every start in one batch, the starts are dealt out in the wrong order: a design's row holds "
+               "readings taken from other designs' starts, and its lower quartile is over the wrong four numbers",
+        suites=("test_field::test_every_start_of_a_design_is_in_one_batch_and_read_back_as_its_own",), item="field search"),
+    Mutation(
+        id="field-every-body-reads-the-first-designs-twin",
+        path="experiments/field/cross2d.py",
+        find="np.ascontiguousarray(np.asarray(v)[..., inv])",
+        replace="np.ascontiguousarray(np.asarray(v)[..., inv * 0])",
+        defect="an episode computed once a design is read back from the first design for every body, so a body's "
+               "swim is what its actuation added to another body's drift",
+        suites=("test_field::test_a_designs_unactuated_episodes_are_computed_once_and_read_for_each_of_its_starts",), item="field search"),
+    Mutation(
+        id="field-batch-limit-ignored",
+        path="experiments/field/cross2d.py",
+        find="parts = [todo] if not BATCH_MAX else",
+        replace="parts = [todo] if True else",
+        defect="a batch larger than the device's memory allows is sent whole",
+        suites=("test_field::test_every_start_of_a_design_is_in_one_batch_and_read_back_as_its_own",), item="field search"),
+    Mutation(
+        id="field-control-fitness-is-the-mean-over-starts",
+        path="experiments/field/cross2d_control.py",
+        find="            out[i] = np.quantile(reward[i][ok], 0.25)",
+        replace="            out[i] = np.mean(reward[i][ok])",
+        defect="a feedback law is ranked by its mean reward over the starts: one that does well from two starts and "
+               "nothing from the other two outranks one that does moderately from all four",
+        suites=("test_field::test_the_control_search_ranks_whole_episodes_and_keeps_only_what_beats_the_open_loop",), item="field search"),
+    Mutation(
+        id="field-control-keeps-a-law-that-does-not-beat-the-open-loop",
+        path="experiments/field/cross2d_control.py",
+        find="        if np.isfinite(f[top]) and (best[\"fitness\"] is None or f[top] > best[\"fitness\"]):",
+        replace="        if np.isfinite(f[top]):",
+        defect="each generation's top law replaces the best so far whether or not it reads higher, so a design ends "
+               "with a law worse than its own open-loop pattern",
+        suites=("test_field::test_the_control_search_ranks_whole_episodes_and_keeps_only_what_beats_the_open_loop",), item="field search"),
+    Mutation(
         id="field-resume-starts-from-the-pilot",
         path="dytiscidae/adapters/trainers/field.py",
         find="            search.restore({k: v for k, v in payload.items()})\n",

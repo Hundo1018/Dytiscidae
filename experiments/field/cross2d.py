@@ -16,6 +16,7 @@ springs, deposited on the fluid grid as cover and velocity and loaded with the f
 from __future__ import annotations
 
 import math
+import os
 import sys
 
 import numpy as np
@@ -221,7 +222,7 @@ def k_wet(X: wp.array3d(dtype=wp.vec2d), d: wp.array3d(dtype=float), wetg: wp.ar
 
 @wp.kernel
 def k_strain(d: wp.array3d(dtype=float), wetc: wp.array3d(dtype=float), tot: wp.array2d(dtype=float), amp: wp.array4d(dtype=float), ph: wp.array4d(dtype=float),
-             wt: float, gain: wp.array(dtype=float), gm: wp.array2d(dtype=float), dirs: wp.array4d(dtype=float),
+             om: wp.float64, nw: wp.array(dtype=int), gain: wp.array(dtype=float), gm: wp.array2d(dtype=float), dirs: wp.array4d(dtype=float),
              strain: wp.array3d(dtype=float), syy: wp.array3d(dtype=float), sxy: wp.array3d(dtype=float)):
     """A cell's active strain now: its air, crossing and water fields, weighed (1-w)^2, 2w(1-w), w^2 by its wetness w.
     The strain is along the cell's own direction t (``dirs`` holds tx^2, ty^2, tx ty): ``strain`` is its xx part, ``syy`` and
@@ -232,6 +233,7 @@ def k_strain(d: wp.array3d(dtype=float), wetc: wp.array3d(dtype=float), tot: wp.
     sxy[b, j, i] = 0.0
     if d[b, j, i] <= 0.0:
         return
+    wt = float(om * wp.float64(nw[0]))                          # the step count is on the device (World.step: a recorded step holds no number of its own)
     w = wetc[b, j, i]
     if w < 0.0:                                                 # a cell deep inside: the body's own mean
         w = tot[b, 0] / wp.max(tot[b, 1], 1.0)
@@ -278,8 +280,8 @@ def k_solid_free(X: wp.array3d(dtype=wp.vec2d), V: wp.array3d(dtype=wp.vec2), Xn
                  Fs: wp.array3d(dtype=wp.vec2), Kn: wp.array3d(dtype=wp.vec2), V0: wp.array3d(dtype=wp.vec2),
                  inv_m: wp.array3d(dtype=float), kc: wp.array3d(dtype=float), strain: wp.array3d(dtype=float),
                  syy: wp.array3d(dtype=float), sxy: wp.array3d(dtype=float),
-                 h: float, dt: float, kdiag: float, cdamps: wp.array(dtype=float), grav: float, book: int, acc: wp.array2d(dtype=float),
-                 box: wp.vec4, kw: float):
+                 h: float, dt: float, kdiag: float, cdamps: wp.array(dtype=float), grav: float, book: int, bookw: wp.array(dtype=int),
+                 acc: wp.array2d(dtype=float), acci: wp.array2d(dtype=wp.int64), box: wp.vec4, kw: float):
     """f2d.k_solid for a free body: each cell's springs have the cell's own stiffness ``kc`` (0 outside the body), nodes have weight."""
     b, j, i = wp.tid()
     by = kc.shape[1]
@@ -365,10 +367,19 @@ def k_solid_free(X: wp.array3d(dtype=wp.vec2d), V: wp.array3d(dtype=wp.vec2), Xn
                  (v[1] + dt * (im * (F[1] + kn[1] * v0[1]) - grav)) / (1.0 + dt * im * kn[1]))
     Vn[b, j, i] = vn
     Xn[b, j, i] = x + wp.vec2d(wp.float64(dt * vn[0]), wp.float64(dt * vn[1]))
-    if book == 1:
-        wp.atomic_add(acc, b, 0, -wp.dot(Fs[b, j, i], v))
-        wp.atomic_add(acc, b, 1, 0.5 * loss)
-        wp.atomic_max(acc, b, 2, smax)
+    if book == 1 and bookw[0] == 1:                             # ``book``: the first solid step of a fluid step; ``bookw``: work is being booked
+        wp.atomic_add(acci, b, 0, wp.int64(-wp.dot(Fs[b, j, i], v) * FIX))     # in fixed point, as every sum threads share: until
+        wp.atomic_add(acci, b, 1, wp.int64(0.5 * loss * FIX))                  # 2026-12-22 these two were float sums, and on a GPU the
+        wp.atomic_max(acc, b, 2, smax)                                         # work read differently (1e-7 of itself) from run to run
+
+
+@wp.kernel
+def k_tick(nw: wp.array(dtype=int)):
+    """One more fluid step taken: the count the actuation's phase is read from."""
+    nw[0] = nw[0] + 1
+
+
+CAPTURE = os.environ.get("DYTISCIDAE_FIELD_CAPTURE", "1") != "0"   # a fluid step recorded once and replayed (World.step); 0: launched kernel by kernel
 
 
 class World:
@@ -420,7 +431,12 @@ class World:
         self.Wi, self.Mxi, self.Myi, self.toti = Zi((B, t.ny, t.nx)), Zi((B, t.ny, t.nx)), Zi((B, t.ny, t.nx)), Zi((B, 2))
         self.Fxi, self.Fyi, self.Kxi, self.Kyi = (Zi((B, by + 1, bx + 1)) for _ in range(4))
         self.Facc, self.acc = wp.zeros((B, 1, 2), dtype=float, device=dev), wp.zeros((B, 3), dtype=float, device=dev)
-        self.cdamp, self.kdiag, self.n, self.book = A(cdamp), kdiag, 0, 0
+        self.acci = Zi((B, 2))                                  # work against the fluid, and lost in the body's damping, since booking began
+        self.cdamp, self.kdiag, self.n = A(cdamp), kdiag, 0
+        # What changes from step to step is on the device, so that a step is the same list of launches every time and can be
+        # recorded once and replayed (``step``): the step count the phase is read from, and whether work is being booked.
+        self.nw, self.bookw, self._book = wp.zeros(1, dtype=int, device=dev), wp.zeros(1, dtype=int, device=dev), 0
+        self.capture, self.graphs, self._gain = bool(CAPTURE and wp.get_device(dev).is_cuda), [None, None], np.ones(B, np.float32)
         self.box, self.kw = wp.vec4(2.0, float(t.nx) - 2.0, 2.0, float(t.ny) - 2.0), float(k_hard)     # a cell inside the walls' faces (at 1 and n - 1)
         self.gainw = wp.array(np.ones(B, np.float32), dtype=float, device=dev)
         self.gm = wp.array(np.ones((B, MODES), np.float32), dtype=float, device=dev)   # a gain a field: 1 is the design's own pattern
@@ -432,9 +448,43 @@ class World:
 
     @gain.setter
     def gain(self, v):
-        self.gainw.assign(np.broadcast_to(np.asarray(v, np.float32), (self.B,)).copy())
+        v = np.broadcast_to(np.asarray(v, np.float32), (self.B,))
+        if not np.array_equal(v, self._gain):                   # sent to the device only when it changes: a copy from the host waits for the device
+            self._gain = v.copy()
+            self.gainw.assign(self._gain)
+
+    @property
+    def book(self):
+        return self._book
+
+    @book.setter
+    def book(self, v):
+        if int(v) != self._book:
+            self._book = int(v)
+            self.bookw.assign(np.array([self._book], np.int32))
 
     def step(self):
+        """One fluid step.  On a GPU the step's launches are recorded once (a CUDA graph) and replayed: some fifty launches
+        a step cost about a millisecond of the host's time however small the batch, and the device waited for them
+        (run_throughput.py).  The tank swaps two of its arrays every step, so there are two recordings, one for each parity;
+        what a recording cannot hold (the step count, the book flag, the gains) is read from the device.  The numbers are
+        the same either way (run_throughput.py compares them bit for bit); ``DYTISCIDAE_FIELD_CAPTURE=0`` launches as before."""
+        t = self.tank
+        if not self.capture:
+            self._launch()
+        else:
+            p = self.n % 2
+            if self.graphs[p] is None:
+                with wp.ScopedCapture(device=wp.get_device(t.dev)) as cap:
+                    self._launch()                              # recorded, not run; the tank's swap on the host happens here
+                self.graphs[p] = cap.graph
+            else:
+                t.typ, t.typ2 = t.typ2, t.typ                   # what TankW.step does on the host
+                t.t += 1
+            wp.capture_launch(self.graphs[p])
+        self.n += 1
+
+    def _launch(self):
         t, d, B = self.tank, self.tank.dev, self.B
         nodes, cells, grid = (B, self.by + 1, self.bx + 1), (B, self.by, self.bx), (B, t.ny, t.nx)
         for a in (self.Wi, self.Mxi, self.Myi, self.Fxi, self.Fyi, self.Kxi, self.Kyi, self.toti):
@@ -453,12 +503,16 @@ class World:
         wp.launch(k_filter, dim=nodes, inputs=[self.Ff, self.F1, self.F2, self.Fs], device=d)
         wp.launch(k_wet, dim=cells, inputs=[self.X, self.d, self.wetg, self.h, self.wetc, self.toti], device=d)
         wp.launch(k_tot_float, dim=B, inputs=[self.toti, self.tot], device=d)
-        wp.launch(k_strain, dim=cells, inputs=[self.d, self.wetc, self.tot, self.amp, self.ph, self.om * self.n, self.gainw, self.gm, self.dirs, self.strain, self.syy, self.sxy], device=d)
+        wp.launch(k_strain, dim=cells, inputs=[self.d, self.wetc, self.tot, self.amp, self.ph, wp.float64(self.om), self.nw, self.gainw, self.gm, self.dirs, self.strain, self.syy, self.sxy], device=d)
         for k in range(self.sub):
             a, b = ((self.X, self.V), (self.Xb, self.Vb)) if k % 2 == 0 else ((self.Xb, self.Vb), (self.X, self.V))
             wp.launch(k_solid_free, dim=nodes, inputs=[a[0], a[1], b[0], b[1], self.Fs, self.Kn, self.V0, self.inv_m, self.kc, self.strain, self.syy, self.sxy, self.h, 1.0 / self.sub,
-                                                       self.kdiag, self.cdamp, self.g, int(k == 0 and self.book == 1), self.acc, self.box, self.kw], device=d)
-        self.n += 1
+                                                       self.kdiag, self.cdamp, self.g, int(k == 0), self.bookw, self.acc, self.acci, self.box, self.kw], device=d)
+        wp.launch(k_tick, dim=1, inputs=[self.nw], device=d)
+
+    def work(self):
+        """The work booked so far, a body: against the fluid plus what the body's own damping took."""
+        return self.acci.numpy().sum(1) / float(FIX)
 
     def wetness(self):
         """How wet each body's surroundings are, on average over its cells (0 in air, 1 under water)."""
@@ -914,8 +968,7 @@ def _run(D, start, periods, schedule, book=None, period=None, record=None, slow=
                                 np.full(n, math.sin(ph_)), np.full(n, math.cos(ph_))], 1)
                 w.gm.assign(np.clip(np.asarray(control(np.nan_to_num(obs), (k + 1) / period), np.float32), 0.0, 1.0))
             reads += 1
-            a = w.acc.numpy()
-            tr["work"].append(a[:, 0] + a[:, 1])
+            tr["work"].append(w.work())
             if record is not None and (k + 1) % max(every, int(round(record["every"] * slow))) == 0:
                 record["frames"].append(frame(w, zoom=record.get("zoom", 3), b=record.get("b", 0)))
     out = {q: np.array(v) for q, v in tr.items()}
@@ -941,9 +994,15 @@ def read_glide(G, steps_a_period, slow=1.0):
     return soar, took / np.maximum(tb, 1e-9), landed
 
 
+def _spread(R, inv):
+    """A run of one body a design as a run of one body a start: body ``inv[k]``'s traces stand for body k."""
+    # (in C order, as a run's own traces are: numpy sums a column of another layout in another order, and a mean then differs in its last digit)
+    return {q: (v if q in ("t", "sub") else np.ascontiguousarray(np.asarray(v)[..., inv])) for q, v in R.items()}
+
+
 def read_afloat(A, T, BL, swim_periods, room=0.25):
     """(dx, swim, rise, wetness afloat, exit, out_time) of an afloat episode ``A`` against its still twin ``T`` (the same body,
-    the same start, the actuation off): PREREG_CROSS2D.md 修訂四.  Every reading is what the actuation added to what the body
+    the actuation off; since 修訂九 from the design's first start, `ONCE`): PREREG_CROSS2D.md 修訂四.  Every reading is what the actuation added to what the body
     does by itself (it drifts, rolls to the side it floats on, bobs), so a still body reads zero.  In one place, so that a
     search's row and a controller's rollout are read by the same lines.
 
@@ -980,11 +1039,25 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.
     D = decode(Z) if bodies is None else bodies                # ``bodies``: what ``decode`` returns, made by hand (``sheet_flapper``)
     n = len(D["density"])
     on = 0.0 if still else 1.0
-    A = _run(D, "afloat", swim_periods, lambda t: on * float(np.clip(t - 2.0, 0.0, 1.0)), book=(4.0, swim_periods), period=period, record=record and record.get("A"), slow=slow, shift=shift)
-    Bq = _run(D, "aloft", AIR_PERIODS, lambda t: on * float(np.clip(t / 0.1, 0.0, 1.0)), period=period, record=record and record.get("B"), slow=slow, shift=shift)
-    C = _run(D, "aloft", 3 if G_DIV == 1.0 else AIR_PERIODS, lambda t: 0.0, period=period, slow=slow, shift=shift)
-    T = _run(D, "afloat", swim_periods, lambda t: 0.0, period=period, slow=slow, shift=shift)       # the afloat episode's still twin
-    G = _run(D, "launch", 3 if G_DIV == 1.0 else 6, lambda t: 0.0, period=period, slow=slow, shift=shift)     # let go moving, the actuation off: a glide
+    # 修訂九: an episode named in ``ONCE`` is computed once a design, from the first of its starts, and read for each of its
+    # bodies (bodies with the same vector are one design's starts, `evaluate`).  Hand-made bodies have no vector: each its own.
+    sh = np.broadcast_to(np.asarray(shift, float), (n,))
+    first = inv = np.arange(n)
+    if bodies is None and ONCE:
+        _, f, v = np.unique(np.asarray(Z, float).reshape(n, -1), axis=0, return_index=True, return_inverse=True)
+        if len(f) < n:
+            first, inv = f, np.asarray(v).reshape(-1)
+    Du = D if len(first) == n else {k: np.asarray(v)[first] for k, v in D.items()}
+
+    def run(name, start, periods, schedule, **kw):
+        if name in ONCE and len(first) < n:
+            return _spread(_run(Du, start, periods, schedule, period=period, slow=slow, shift=sh[first], **kw), inv)
+        return _run(D, start, periods, schedule, period=period, slow=slow, shift=sh, **kw)
+    A = run("A", "afloat", swim_periods, lambda t: on * float(np.clip(t - 2.0, 0.0, 1.0)), book=(4.0, swim_periods), record=record and record.get("A"))
+    Bq = run("B", "aloft", AIR_PERIODS, lambda t: on * float(np.clip(t / 0.1, 0.0, 1.0)), record=record and record.get("B"))
+    C = run("C", "aloft", 3 if G_DIV == 1.0 else AIR_PERIODS, lambda t: 0.0)
+    T = run("T", "afloat", swim_periods, lambda t: 0.0)        # the afloat episode's still twin
+    G = run("G", "launch", 3 if G_DIV == 1.0 else 6, lambda t: 0.0)     # let go moving, the actuation off: a glide
     soar_b, soar_t, landed_g = read_glide(G, period * slow, slow)
     # Lengths are in the design domain's length, the same for every design (修訂八).  Until 2026-12-22 they were in the body's
     # own, and a body 4 cells long that moved 2.4 cells a period read 0.20, the top of its search arm.
@@ -1053,6 +1126,13 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.
 
 
 LADDER = (1.0,)
+# Episodes computed once a design and not once a start (修訂九).  T, the afloat still twin: over 14 periods in gravity 1/64 its
+# drift from the starts 0 to 0.3 differed by 0.07 cells at most (8 designs, results/c2d_sens2).  The air's three (B actuated,
+# C still, G launched): eight bodies aloft from the same four starts read ``hold`` within 0.006 of each other (0.777 to 0.783
+# at the most) and fell within 0.03 cells of 37 to 68 (results/c2d_air_starts, 2026-12-22).  Only the actuated afloat episode
+# moves with the start, and only it is computed from each.  ``DYTISCIDAE_FIELD_ONCE=`` (empty) computes every episode from each.
+ONCE = tuple(os.environ.get("DYTISCIDAE_FIELD_ONCE", "TBCG"))
+BATCH_MAX = int(os.environ.get("DYTISCIDAE_FIELD_BATCH_MAX", "0"))   # most bodies in one batch (0: no limit); more are computed in parts (the device's memory)
 DRAWS = (0.0,)                                                  # starts a design is computed from, cells to the side of the middle
 MEDIAN_OF = ("swim", "rise", "air", "dive", "hold", "glide", "exit", "out_time", "cot", "soar", "soar_time")
 ROBUST = ("swim", "exit", "hold", "soar", "dive")               # the stage scores: over several starts, their lower quartile (修訂八)
@@ -1075,7 +1155,11 @@ def evaluate(Z, record=None, still=False, swim_periods=14, period=None, ladder=L
     Z = np.atleast_2d(np.asarray(Z, float))
     if len(draws) == 1:
         return _ladder(Z, record, still, swim_periods, period, ladder, float(draws[0]))
-    per = [_ladder(Z, None, still, swim_periods, period, ladder, float(sh)) for sh in draws]
+    # Every start of every design in one batch (until 2026-12-22 one batch a start, one after the other): a body's numbers do
+    # not depend on what else is in its batch, and the device is the fuller for it (run_throughput.py measures both).
+    n = len(Z)
+    flat = _ladder(np.tile(Z, (len(draws), 1)), None, still, swim_periods, period, ladder, np.repeat(np.asarray(draws, float), n))
+    per = [flat[k * n:(k + 1) * n] for k in range(len(draws))]
     rows = []
     for i in range(len(Z)):
         got = [p[i] for p in per if not p[i]["failed"]]
@@ -1106,10 +1190,12 @@ def _ladder(Z, record=None, still=False, swim_periods=14, period=None, ladder=LA
     a step, or not finite) is run again at the next one, and only that design.  A row says at which resolution it was computed
     (``slow``) and what happened at each one tried (``tried``: resolution, the episodes that failed)."""
     Z = np.atleast_2d(np.asarray(Z, float))
+    sh = np.broadcast_to(np.asarray(shift, float), (len(Z),))  # one start for all, or one a design
     rows, todo = [None] * len(Z), np.arange(len(Z))
     tried = [[] for _ in Z]
     for s in ladder:
-        got = _evaluate(Z[todo], record if len(ladder) == 1 else None, still, swim_periods, period, slow=float(s), shift=shift)
+        parts = [todo] if not BATCH_MAX else [todo[k:k + BATCH_MAX] for k in range(0, len(todo), BATCH_MAX)]
+        got = [r for part in parts for r in _evaluate(Z[part], record if len(ladder) == 1 else None, still, swim_periods, period, slow=float(s), shift=sh[part])]
         for i, r in zip(todo, got):
             tried[i].append([float(s), r["failed_in"]])
             rows[i] = dict(r, tried=list(tried[i]))
@@ -1132,7 +1218,8 @@ def pilot(out, n=48, seed=0, period=None, ladder=LADDER, only=None, still=False,
         for i, r in zip(idx, rows):
             fh.write(json.dumps(dict(r, i=int(i), z=[round(float(v), 5) for v in Z[i]])) + "\n")
     ok = [r for r in rows if not r["failed"]]
-    print(dict(n=len(idx), wall_s=round(time.time() - t, 1), failed=len(rows) - len(ok), empty=int(sum(r["empty"] for r in rows)),
+    print(dict(n=len(idx), wall_s=round(time.time() - t, 1), s_a_design=round((time.time() - t) / max(len(idx), 1), 2), g_div=float(G_DIV), rep=int(REP), draws=list(draws), once="".join(ONCE),
+               failed=len(rows) - len(ok), empty=int(sum(r["empty"] for r in rows)),
                computed_at={str(s): int(sum(r["slow"] == s for r in ok)) for s in ladder},
                **{q: [round(float(v), 4) for v in np.quantile([r[q] for r in ok if r[q] is not None] or [np.nan], [0.0, 0.5, 0.9, 1.0])] for q in SCORES + ("exit", "out_time", "hold", "glide", "soar")}), flush=True)
 
@@ -1144,6 +1231,14 @@ if __name__ == "__main__":
         k = sys.argv.index("--code")
         if hashlib.sha256(open(__file__, "rb").read()).hexdigest()[:12] != sys.argv[k + 1]:
             sys.exit("cross2d.py is not the file asked for: not run")
+        del sys.argv[k:k + 2]
+    if "--rep" in sys.argv:                                     # --rep 2: the representation (the design vector's meaning and length)
+        k = sys.argv.index("--rep")
+        representation(int(sys.argv[k + 1]))
+        del sys.argv[k:k + 2]
+    if "--gdiv" in sys.argv:                                    # --gdiv 64: gravity a 64th, with its air tank (`regime`)
+        k = sys.argv.index("--gdiv")
+        regime(float(sys.argv[k + 1]))
         del sys.argv[k:k + 2]
     if sys.argv[1] == "float":
         for rho in (float(v) for v in (sys.argv[2:] or ["0.5"])):
