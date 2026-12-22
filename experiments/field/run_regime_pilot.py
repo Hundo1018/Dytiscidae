@@ -25,11 +25,11 @@ READ = ("swim", "exit", "hold", "soar", "dive")
 
 
 def quantiles(rows, q):
-    v = [r[q] for r in rows if not r["failed"] and r.get(q) is not None]
+    v = [r[q] for r in rows if r.get(q) is not None]
     return dict(n=len(v), q=[round(float(x), 4) for x in np.quantile(v, [0.0, 0.5, 0.9, 1.0])] if v else None)
 
 
-def main(out, gdiv, n, still=8):
+def main(out, gdiv, n, still=8, only_hand=False):
     import cross2d as c
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -40,19 +40,21 @@ def main(out, gdiv, n, still=8):
         with open(out / f"{name}.jsonl", "w") as fh:
             for i, r in enumerate(rows):
                 fh.write(json.dumps(dict(r, i=i, **(extra[i] if extra else {}))) + "\n")
-        bad = [r for r in rows if r["failed"]]
-        part = dict(n=len(rows), not_computed=len(bad), failed_in={e: int(sum(e in r["failed_in"] for r in bad)) for e in "ABCTG"}, **{q: quantiles(rows, q) for q in READ})
+        part = dict(n=len(rows), nothing_computed=int(sum(r["failed"] for r in rows)), some_episode_failed=int(sum(bool(r["failed_in"]) for r in rows)),
+                    failed_in={e: int(sum(e in r["failed_in"] for r in rows)) for e in "ABCTG"}, **{q: quantiles(rows, q) for q in READ})
         summary["parts"][name] = part
         print(name, part, flush=True)
 
     t = time.time()
     names = ["inverted V 0.07", "inverted V 0.04", "V 0.07", "flat 0.07"]
-    hand = c.join(c.sheet_flapper(strain=0.07), c.sheet_flapper(strain=0.04), c.sheet_flapper(strain=0.07, apex_up=False), c.sheet_flapper(strain=0.07, drop_rows=0))
+    wet = 0.02                                                  # in the water and at the crossing these sheets strain less than in the air
+    hand = c.join(c.sheet_flapper(strain=0.07, wet_strain=wet), c.sheet_flapper(strain=0.04, wet_strain=wet), c.sheet_flapper(strain=0.07, apex_up=False, wet_strain=wet),
+                  c.sheet_flapper(strain=0.07, drop_rows=0, wet_strain=wet))
     rows = c._evaluate(None, bodies=hand)
     keep("hand", rows, [dict(name=v) for v in names])
     for v, r in zip(names, rows):
         print("  ", v, {q: (None if r[q] is None else round(r[q], 4)) for q in READ}, "failed_in", r["failed_in"], "landed still", r["landed_still"], flush=True)
-    for rep in (1, 2):
+    for rep in (() if only_hand else (1, 2)):
         c.representation(rep)
         Z = np.random.default_rng(0).uniform(-1.0, 1.0, (n, c.NZ))
         shapes = c.shape_numbers(c.decode(Z))
@@ -77,4 +79,6 @@ if __name__ == "__main__":
         k = a.index("--still")
         still = int(a[k + 1])
         del a[k:k + 2]
-    main(a[1], float(a[2]), int(a[3]), still)
+    only_hand = "--hand" in a                                    # the hand-made sheets alone
+    a = [v for v in a if v != "--hand"]
+    main(a[1], float(a[2]), int(a[3]), still, only_hand)

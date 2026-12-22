@@ -735,12 +735,13 @@ def decode2(Z):
                 dirs=dirs, sheet=sheet, core=core)
 
 
-def sheet_flapper(drop_rows=10, strain=0.07, density=0.1, stiff=0.7, apex_up=True, travel=0.0):
+def sheet_flapper(drop_rows=10, strain=0.07, density=0.1, stiff=0.7, apex_up=True, travel=0.0, wet_strain=None):
     """A hand-made body in ``decode``'s form, for checks and films: a sheet two cells thick across the whole design domain, bent
     as an inverted V whose ends are ``drop_rows`` lower than its apex (a V with ``apex_up`` off, flat with 0), the upper cell
     of each column straining against the lower so that both arms flap together (``travel``: wavelengths of phase from the
     apex to an end).  At strain 0.07 and a tenth of the water's density it kept 0.6 of a still twin's sink in gravity 1/16
-    and climbed in 1/64; the V drove itself down and the flat sheet did nothing (RESULT_CROSS2D.md, 2026-12-22)."""
+    and climbed in 1/64; the V drove itself down and the flat sheet did nothing (RESULT_CROSS2D.md, 2026-12-22).  ``wet_strain``:
+    the strain of the crossing and water fields when it is not the air's (at 0.07 the sheet could not be computed afloat)."""
     solid, side, ph = np.zeros((BY, BX), np.float32), np.zeros((BY, BX), np.float32), np.zeros((BY, BX), np.float32)
     for col in range(BX):
         d = abs(col - (BX - 1) / 2.0)
@@ -750,7 +751,8 @@ def sheet_flapper(drop_rows=10, strain=0.07, density=0.1, stiff=0.7, apex_up=Tru
     rows = np.where(solid.any(1))[0]
     dirs = np.zeros((1, 3, BY, BX), np.float32)
     dirs[:, 0] = 1.0
-    return dict(solid=solid[None], stiff=np.full((1, BY, BX), stiff, np.float32), amp=np.repeat((strain * side)[None], MODES, 0)[None].astype(np.float32),
+    amp = np.stack([s_ * side for s_ in (strain,) + (strain if wet_strain is None else wet_strain,) * (MODES - 1)])
+    return dict(solid=solid[None], stiff=np.full((1, BY, BX), stiff, np.float32), amp=amp[None].astype(np.float32),
                 ph=np.repeat(ph[None], MODES, 0)[None], density=np.array([float(density)]), ok=np.ones(1, bool), long=np.array([float(BX)]),
                 tall=np.array([float(len(rows))]), low=np.array([int(rows.min())]), dirs=dirs, sheet=solid[None] > 0, core=np.zeros((1, BY, BX), bool))
 
@@ -980,15 +982,20 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.
     hold = (Bq["y"][kc, ar] - C["y"][kc, ar]) / drop
     glide = np.abs((Bq["x"][kc, ar] - Bq["x"][0]) - (C["x"][kc, ar] - C["x"][0])) / drop
 
-    failed = A["failed"] | Bq["failed"] | C["failed"] | T["failed"] | G["failed"]
+    # 修訂八: a reading is missing when the episodes it is read from could not be computed, and only then.  Until 2026-12-22 one
+    # failed episode took every reading with it: a sheet that climbed in the air and could not be computed slapping the water
+    # at the same strain had no ``hold``.  ``failed`` is now "none of it could be computed"; ``failed_in`` still names every
+    # episode that failed, and a stage that is missing earns nothing in a search (cross2d_search.combined).
+    za, zb, zg = A["failed"] | T["failed"], Bq["failed"] | C["failed"], G["failed"]
+    failed = za & zb & zg
     rows = []
     for i in range(n):
-        z = failed[i]
-        rows.append(dict(swim=None if z else float(swim[i]), rise=None if z else float(rise[i]), air=None if z or not lc[i] else float(ab[i] - ac[i]), dive=None if z or not (lb[i] and lc[i]) else float((db[i] - dc[i]) / BL[i]),
-                         hold=None if z or drop[i] < 1.0 else float(hold[i]), glide=None if z or drop[i] < 1.0 else float(glide[i]),
-                         exit=None if z else float(exit_[i]), soar=None if z or not landed_g[i] else float(soar[i]), soar_time=None if z or not landed_g[i] else float(soar_t[i]), out_time=None if z or w0[i] < 0.05 else float(out_time[i]), wet_float=float(w0[i]),
-                         cot=None if z or not np.isfinite(cot[i]) else float(cot[i]), dx=float(dx[i]), swim_until=float(until[i]), g_div=float(G_DIV),
-                         vx=None if z else float(dx[i] / max(until[i] - 4.0, 1e-9) / BL[i]), pitch_range=float(np.ptp(A["pitch"][at(4.0):, i])),
+        z, a_, b_, g_ = failed[i], za[i], zb[i], zg[i]
+        rows.append(dict(swim=None if a_ else float(swim[i]), rise=None if a_ else float(rise[i]), air=None if b_ or not lc[i] else float(ab[i] - ac[i]), dive=None if b_ or not (lb[i] and lc[i]) else float((db[i] - dc[i]) / BL[i]),
+                         hold=None if b_ or drop[i] < 1.0 else float(hold[i]), glide=None if b_ or drop[i] < 1.0 else float(glide[i]),
+                         exit=None if a_ else float(exit_[i]), soar=None if g_ or not landed_g[i] else float(soar[i]), soar_time=None if g_ or not landed_g[i] else float(soar_t[i]), out_time=None if a_ or w0[i] < 0.05 else float(out_time[i]), wet_float=float(w0[i]),
+                         cot=None if a_ or not np.isfinite(cot[i]) else float(cot[i]), dx=float(dx[i]), swim_until=float(until[i]), g_div=float(G_DIV),
+                         vx=None if a_ else float(dx[i] / max(until[i] - 4.0, 1e-9) / BL[i]), pitch_range=float(np.ptp(A["pitch"][at(4.0):, i])),
                          air_time=float(ab[i]), air_time_still=float(ac[i]), landed=bool(lb[i]), landed_still=bool(lc[i]), depth=float(db[i]), depth_still=float(dc[i]),
                          strain=float(max(A["strain"][i], Bq["strain"][i])), failed=bool(z), failed_in="".join(q for q, R in (("A", A), ("B", Bq), ("C", C), ("T", T), ("G", G)) if R["failed"][i]),
                          fastest=[round(float(R["fast"][i]), 3) for R in (A, Bq, C)], density=float(D["density"][i]), empty=not bool(D["ok"][i]), slow=float(slow), sub=int(A["sub"]),
