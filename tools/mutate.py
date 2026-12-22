@@ -495,6 +495,14 @@ MUTATIONS: tuple = (
                "all the same",
         suites=("test_field::test_a_design_is_made_in_blocks_each_leaving_what_the_others_found",), item="field search"),
     Mutation(
+        id="field-water-grids-in-any-order-pass",
+        path="experiments/field/run_grid.py",
+        find="passed=bool(np.isfinite(rho) and rho >= 0.7 and best))",
+        replace="passed=True)",
+        defect="the stages in and on the water are searched on a grid that puts their designs in another order than a finer "
+               "one does",
+        suites=("test_field::test_a_stage_is_searched_only_where_a_finer_grid_ranks_its_designs_alike",), item="field search"),
+    Mutation(
         id="field-support-counted-as-lift",
         path="experiments/field/cross2d.py",
         find="        given = given - prop\n",

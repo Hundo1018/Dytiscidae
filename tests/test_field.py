@@ -928,6 +928,41 @@ def test_a_grid_that_puts_bodies_in_another_order_than_a_finer_one_is_not_search
         c.regime(g)
 
 
+def test_a_stage_is_searched_only_where_a_finer_grid_ranks_its_designs_alike() -> None:
+    print("\nwhether the water stages' grid ranks as a finer one does (run_grid.py, 修訂十九)")
+    c = solver()
+    if c is None:
+        SKIPS.append("grid of the water stages")
+        return
+    import run_grid as rg
+    rep, root, log = c.REP, temp(), []
+    c.representation(3)
+    try:
+        g = c.number_groups()
+        z = c.seed_sheet()
+
+        def world(finer):
+            def ev(Z, draws, episodes):                          # a design's readings are two of the numbers that were moved, and on the finer grid what ``finer`` makes of them
+                log.append((len(Z), tuple(draws), episodes, c.RES, bool(np.array_equal(Z[0], np.round(z, 5)))))
+                own = [dict(swim=float(q[g["crossing"]][0]), exit_mean=float(q[g["crossing"]][1])) for q in Z]
+                return [dict(v if c.RES == 1 else finer(v), failed=False, failed_in="") for v in own]
+            return ev
+        go = lambda finer: rg.run(root / "g.json", c, z, ["water", "exit"], ["crossing"], designs=12, fine=6, draws=(0.0, 0.1), evaluate=world(finer))
+        res = go(lambda v: dict(swim=0.5 * v["swim"], exit_mean=v["exit_mean"] - 0.1))
+        Z = np.array(res["z"])
+        check("designs that differ in the numbers named and in no other are computed as the search computes them, and some again on a grid twice as fine from the same starts",
+              log[0] == (12, (0.0, 0.1), "AT", 1, True) and log[1][1:4] == ((0.0, 0.2), "AT", 2) and 6 <= log[1][0] <= 12 and c.RES == 1 and np.array_equal(np.delete(Z, np.r_[g["crossing"]], 1), np.tile(np.delete(np.round(z, 5), np.r_[g["crossing"]]), (len(Z), 1))), str(log))
+        check("readings that shrink or shift alike pass: a search ranks", res["passed"] and res["stages"]["water"]["rank_correlation"] == 1.0 and res["stages"]["exit"]["median_difference"] == 0.1, str({k: v["passed"] for k, v in res["stages"].items()}))
+        res = go(lambda v: dict(swim=-v["swim"], exit_mean=v["exit_mean"]))
+        check("one stage that ranks the other way round does not, and the other is still said to", not res["passed"] and not res["stages"]["water"]["passed"] and res["stages"]["exit"]["passed"])
+        res = go(lambda v: dict(swim=None, exit_mean=v["exit_mean"]))
+        check("a stage none of whose readings could be had there does not pass", not res["stages"]["water"]["passed"] and res["stages"]["water"]["rank_correlation"] is None)
+        top = rg.compare([1.0, 0.9, 0.8, 0.5, 0.3, 0.1], [0.75, 0.9, 0.8, 0.5, 0.3, 0.1])
+        check("nor one whose best here is third there, however alike the rest", top["rank_correlation"] > 0.8 and not top["passed"], str(top))
+    finally:
+        c.representation(rep)
+
+
 def test_the_hand_made_sheet_is_a_v_by_default_and_an_arch_when_asked() -> None:
     print("\nhand-made bodies: the V, and an arch with the same ends")
     c = solver()
