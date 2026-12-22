@@ -849,7 +849,7 @@ FieldSearchTrainer:
     - tests.test_field::test_the_trainer_checkpoints_every_round_and_its_checkpoint_carries_the_search
     - tests.test_field::test_the_search_arms_ask_where_the_archive_gains_and_go_on_from_disk
     - tests.test_field::test_designs_are_ranked_by_the_stage_they_do_worst
-  note: steps experiments/field/cross2d_search.Search (outside the package, so not a symbol here). Its arms are elite, qd, sail, cma and rand since 2026-12-22; the trainer runs the default two, elite and rand, or those its ``arms`` names. Designs are ranked by their place in the stage they do worst (cross2d_search.scores, PREREG_CROSS2D.md 修訂十四). The cma arm is the one consumer of evolution.cmaes.Emitter. Stages and their readings are cross2d.STAGES (water, ascent, exit, air, glide, entry; PREREG_CROSS2D.md 修訂三, 十二, 十三, 十四)
+  note: steps experiments/field/cross2d_search.Search (outside the package, so not a symbol here). Its arms are elite, qd, sail, cma and rand since 2026-12-22; the trainer runs the default two, elite and rand, or those its ``arms`` names. Designs are ranked by their place in the stage they do worst (cross2d_search.scores, PREREG_CROSS2D.md 修訂十四). The cma arm is the one consumer of evolution.cmaes.Emitter. Stages and their readings are cross2d.STAGES (water, ascent, exit, air, glide, entry; PREREG_CROSS2D.md 修訂三, 十二, 十三, 十四, 十七)
 
 Storage:
   implementation:
