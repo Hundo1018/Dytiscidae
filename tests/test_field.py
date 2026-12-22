@@ -816,13 +816,13 @@ def test_a_body_counts_as_flying_only_when_it_passes_every_bar() -> None:
 
     def world(**kw):
         """Every reading at its bar's good side, but for what ``kw`` says."""
-        v = dict(dict(lift=1.1, slow2=1.05, starts=(0.0, 0.01, 0.02, 0.01), wide=1.02, carried=1.0, turned=5.0, strain=0.1, squeeze=1.0, lost=""), **kw)
+        v = dict(dict(lift=1.1, slow2=1.05, fine=1.07, starts=(0.0, 0.01, 0.02, 0.01), wide=1.02, carried=1.0, turned=5.0, strain=0.1, squeeze=1.0, lost=""), **kw)
 
         def run(D, start, periods, schedule, slow=1.0, shift=0.0, tether=False, probe=None, book=None, **_):
             n = len(D["density"])
-            log.append((start, n, periods, slow, tether, c.AIR_NX, c.AIR_NY, c.DROP, round(schedule(1.0), 3)))
+            log.append((start, n, periods, slow, tether, c.AIR_NX, c.AIR_NY, c.DROP, round(schedule(1.0), 3), c.RES))
             t = np.arange(1, int(periods * 120) + 1) / 120.0
-            what = "wide" if tether and c.AIR_NY == 602 else "slow2" if slow == 2.0 else "lift"
+            what = "wide" if tether and c.AIR_NY == 602 else "slow2" if slow == 2.0 else "fine" if c.RES == 2 else "lift"
             lift = np.full(n, v[what]) - (np.array(v["starts"]) if n == 4 else 0.0)
             gained = (lift[None] - 1.0) * t[:, None] * c.gravity(slow) * c.PERIOD * slow
             y = 200.0 + 3.0 * t + 0.5 * (v["carried"] - 1.0) * c.gravity() * c.PERIOD ** 2 * t ** 2
@@ -838,17 +838,18 @@ def test_a_body_counts_as_flying_only_when_it_passes_every_bar() -> None:
         c._run = world()
         res = ra.check(root / "a.json", 64, "V10", D=D)
         check("a body on the good side of every bar flies", res["flies"] and all(res["ok"].values()) and set(res["ok"]) == set(ra.BARS), str(res["read"]))
-        check("the lift is weighed from four starts, at half the time step and in the open tank, and the body flown free in the open tank for sixteen periods",
-              [q[:8] for q in log] == [("aloft", 4, 8, 1.0, True, 644, 402, 150), ("aloft", 1, 8, 2.0, True, 644, 402, 150), ("aloft", 1, 8, 1.0, True, 644, 602, 250), ("aloft", 1, 16, 1.0, False, 644, 602, 250)] and all(q[8] == 1.0 for q in log), str(log))
-        check("...and the tank is the search's own again afterwards", (c.AIR_NX, c.AIR_NY, c.DROP) == (644, 402, 150))
-        check("what is read is what was there", abs(res["read"]["lift"] - 1.1) < 1e-4 and abs(res["read"]["lift_slow2"] - 1.05) < 1e-4 and abs(res["read"]["lift_open"] - 1.02) < 1e-4 and abs(res["read"]["lift_spread"] - 0.02) < 1e-4 and
+        check("the lift is weighed from four starts, at half the time step, on a grid twice as fine and in the open tank, and the body flown free in the open tank for sixteen periods",
+              [q[:8] + q[9:] for q in log] == [("aloft", 4, 8, 1.0, True, 644, 402, 150, 1), ("aloft", 1, 8, 2.0, True, 644, 402, 150, 1), ("aloft", 1, 8, 1.0, True, 1288, 804, 300, 2), ("aloft", 1, 8, 1.0, True, 644, 602, 250, 1),
+                                               ("aloft", 1, 16, 1.0, False, 644, 602, 250, 1)] and all(q[8] == 1.0 for q in log), str(log))
+        check("...and the tank and the grid are the search's own again afterwards", (c.AIR_NX, c.AIR_NY, c.DROP, c.RES, c.G_DIV) == (644, 402, 150, 1, 64.0))
+        check("what is read is what was there", abs(res["read"]["lift"] - 1.1) < 1e-4 and abs(res["read"]["lift_slow2"] - 1.05) < 1e-4 and abs(res["read"]["lift_fine"] - 1.07) < 1e-4 and abs(res["read"]["lift_open"] - 1.02) < 1e-4 and abs(res["read"]["lift_spread"] - 0.02) < 1e-4 and
               abs(res["read"]["carried_16"] - 1.0) < 1e-4, str(res["read"]))
-        for q, bad in (("lift", dict(lift=0.99)), ("lift_slow2", dict(slow2=0.89)), ("lift_spread", dict(starts=(0.0, 0.0, 0.06, 0.0))), ("lift_open", dict(wide=0.85)), ("carried_16", dict(carried=0.94)), ("turned_deg", dict(turned=-50.0)),
+        for q, bad in (("lift", dict(lift=0.99)), ("lift_slow2", dict(slow2=0.89)), ("lift_fine", dict(fine=0.89)), ("lift_spread", dict(starts=(0.0, 0.0, 0.06, 0.0))), ("lift_open", dict(wide=0.85)), ("carried_16", dict(carried=0.94)), ("turned_deg", dict(turned=-50.0)),
                        ("elastic_strain", dict(strain=0.21)), ("smallest_area", dict(squeeze=0.4))):
             c._run = world(**bad)
             res = ra.check(root / "b.json", 64, "V10", D=D)
             check(f"...one that misses only {q} does not", not res["flies"] and [k for k, v in res["ok"].items() if not v] == [q], str((res["read"], res["ok"])))
-        for name, gone in (("slow2", ["lift_slow2"]), ("wide", ["lift_open"]), ("free", ["carried_16", "turned_deg"])):
+        for name, gone in (("slow2", ["lift_slow2"]), ("fine", ["lift_fine"]), ("wide", ["lift_open"]), ("free", ["carried_16", "turned_deg"])):
             c._run = world(lost=name)
             res = ra.check(root / "b.json", 64, "V10", D=D)
             check(f"...nor one that could not be computed there ({name}): not computed is not passed, and not a number", not res["flies"] and [k for k, v in res["ok"].items() if not v] == gone and all(res["read"][q] is None for q in gone), str(res["read"]))
@@ -869,22 +870,22 @@ def test_a_lift_that_the_free_flight_contradicts_is_not_accepted() -> None:
     import run_open_air as ra
     saved, g, root, log = c._run, c.G_DIV, temp(), []
 
-    def world(lift, sinks, still=0.0125, lost=False):
+    def world(lift, sinks, still=0.0125, lost="", fine=None):
         def run(D, start, periods, schedule, tether=False, **_):
             n = len(D["density"])
-            log.append((start, n, periods, tether, np.atleast_1d(schedule(1.0)).tolist()))
+            log.append((start, n, periods, tether, np.atleast_1d(schedule(1.0)).tolist(), c.RES))
             t = np.arange(1, int(periods * 120) + 1) / 120.0
-            up = np.array([lift, still])[:n]
+            up = np.array([lift if c.RES == 1 or fine is None else fine, still])[:n]
             y = 200.0 + 6.0 * t - (0.4 if sinks else 0.1) * t ** 2       # up at first; at sixteen periods downwards by 6.4 a period, or still upwards by 2.9
-            return dict(t=t, y=np.tile(y[:, None], n), gained=(up[None] - 1.0) * t[:, None] * c.gravity() * c.PERIOD, failed=np.full(n, lost and not tether))
+            return dict(t=t, y=np.tile(y[:, None], n), gained=(up[None] - 1.0) * t[:, None] * c.gravity() * c.PERIOD, failed=np.full(n, lost == ("free" if not tether else "fine" if c.RES == 2 else "held")))
         return run
     try:
-        for lift, sinks, kw, good in ((0.7, True, {}, True), (1.2, False, {}, True), (0.95, True, {}, True), (0.95, False, {}, True), (1.2, True, {}, False), (0.7, False, {}, False), (0.7, True, dict(still=0.03), False),
-                                      (0.7, True, dict(lost=True), False)):
+        for lift, sinks, kw, good in ((0.7, True, {}, True), (1.2, False, {}, True), (0.95, True, {}, True), (0.95, False, {}, True), (1.2, True, {}, False), (0.7, False, {}, False), (0.7, True, dict(still=0.03), False), (0.7, True, dict(fine=0.85), True), (0.7, True, dict(fine=0.45), False), (0.7, True, dict(fine=0.95), False),
+                                      (0.7, True, dict(lost="free"), False), (0.7, True, dict(lost="held"), False), (0.7, True, dict(lost="fine"), False)):
             c._run = world(lift, sinks, **kw)
             res = ra.accept(root / "a.json", 64, "V10")
-            check(f"a lift of {lift} of a body that at the end {'sinks' if sinks else 'does not sink'}{', ' + str(kw) if kw else ''}: {'accepted' if good else 'not accepted'}", res["accepted"] is good and abs(res["lift"] - lift) < 1e-3, str(res["ok"]))
-        check("the body is held up beside itself with its actuation off, and let go for sixteen periods", log[:2] == [("aloft", 2, 8, True, [1.0, 0.0]), ("aloft", 1, 16, False, [1.0])], str(log[:2]))
+            check(f"a lift of {lift} of a body that at the end {'sinks' if sinks else 'does not sink'}{', ' + str(kw) if kw else ''}: {'accepted' if good else 'not accepted'}", res["accepted"] is good and (res["lift"] is None if kw.get("lost") == "held" else abs(res["lift"] - lift) < 1e-3), str(res["ok"]))
+        check("the body is held up beside itself with its actuation off, let go for sixteen periods, and held up on a grid twice as fine", log[:3] == [("aloft", 2, 8, True, [1.0, 0.0], 1), ("aloft", 1, 16, False, [1.0], 1), ("aloft", 1, 8, True, [1.0], 2)], str(log[:3]))
     finally:
         c._run = saved
         c.regime(g)

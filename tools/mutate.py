@@ -465,11 +465,19 @@ MUTATIONS: tuple = (
     Mutation(
         id="field-lift-accepted-against-the-flight",
         path="experiments/field/run_open_air.py",
-        find="same=not (lift[0] >= 1.0 and speed < 0.0) and not (lift[0] < 0.9 and speed >= 0.0))",
-        replace="same=True)",
+        find="same=not lost and not (lift[0] >= 1.0 and speed < 0.0) and not (lift[0] < 0.9 and speed >= 0.0),",
+        replace="same=True,",
         defect="a body said to carry more than its weight sinks at the end of its free flight, and the search that ranks "
                "by what was said goes on",
         suites=("test_field::test_a_lift_that_the_free_flight_contradicts_is_not_accepted",), item="field search"),
+    Mutation(
+        id="field-finer-grid-is-the-same-grid",
+        path="experiments/field/run_open_air.py",
+        find="        c.resolution(res)\n",
+        replace="        c.resolution(1)\n",
+        defect="the lift on a grid twice as fine is the search's own grid's again: whatever the grid gets wrong passes the "
+               "check that was written to find it",
+        suites=("test_field::test_a_body_counts_as_flying_only_when_it_passes_every_bar",), item="field search"),
     Mutation(
         id="field-support-counted-as-lift",
         path="experiments/field/cross2d.py",
