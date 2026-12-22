@@ -28,7 +28,6 @@ from fs2d_wp import FIX
 from fs2d import BODY, WALL
 
 MODES = 3                                                       # air, crossing, water
-CV = 0.0                                                        # added mass of a wet surface node, in rho h^2 (World.cv, k_added); 0 until it is checked
 H0, SUB = 3, 8                                                  # fluid cells a body cell; fewest solid steps a fluid step
 K_HARD = 9.0                                                    # the stiffest spring: what 8 solid steps carry at half the water's density
 T_BODY, T_WALL = wp.constant(BODY), wp.constant(WALL)
@@ -267,47 +266,6 @@ def k_filter(Ff: wp.array3d(dtype=wp.vec2), F1: wp.array3d(dtype=wp.vec2), F2: w
     F1[b, j, i] = Ff[b, j, i]
 
 
-@wp.kernel
-def k_added(d: wp.array3d(dtype=float), wetc: wp.array3d(dtype=float), tot: wp.array2d(dtype=float), cv: float, h: float,
-            V0: wp.array3d(dtype=wp.vec2), V0p: wp.array3d(dtype=wp.vec2), ma: wp.array3d(dtype=float), ap: wp.array3d(dtype=wp.vec2)):
-    """The water a node on the body's wet surface carries with it, and the acceleration the fluid last saw of that node.
-
-    The fluid's force on an accelerating body holds a part -(added mass) x acceleration, and it reaches the solid a step
-    late.  Taken as it comes, that loop diverges once the added mass is more than the node's own: a sheet two cells thick
-    of a tenth of the water's density carries about a hundred times its own mass when it moves broadside (rho pi a^2
-    against rho_s 2a t), and it could not be computed afloat at any strain (2026-12-22).  The cure is the usual one for a
-    light structure: the node is stepped as if it had the mass m + ma, and ma x (the acceleration the fluid saw) is given
-    back, so that at any steady acceleration nothing has changed, and the loop's gain is |ma - ma_true| / (m + ma) < 1.
-    ``ma`` is ``cv`` x rho h^2 x the wetness of the node's cells, on nodes that have a cell of the body and a cell not of
-    it next to them; 0 in the air and inside the body.  ``ap``: this fluid step's mean velocity less the last one's."""
-    b, j, i = wp.tid()
-    by = d.shape[1]
-    bx = d.shape[2]
-    ns = float(0.0)
-    no = float(0.0)
-    sw = float(0.0)
-    for oy in range(2):
-        for ox in range(2):
-            cj = j - oy
-            ci = i - ox
-            if cj < 0 or ci < 0 or cj >= by or ci >= bx:
-                no += 1.0
-            elif d[b, cj, ci] <= 0.0:
-                no += 1.0
-            else:
-                ns += 1.0
-                w = wetc[b, cj, ci]
-                if w < 0.0:
-                    w = tot[b, 0] / wp.max(tot[b, 1], 1.0)
-                sw += w
-    if ns > 0.0 and no > 0.0:
-        ma[b, j, i] = cv * h * h * sw / ns
-    else:
-        ma[b, j, i] = 0.0
-    ap[b, j, i] = V0[b, j, i] - V0p[b, j, i]
-    V0p[b, j, i] = V0[b, j, i]
-
-
 @wp.func
 def cell_v(a: wp.array3d(dtype=float), b: int, j: int, i: int):
     if j < 0 or i < 0 or j >= a.shape[1] or i >= a.shape[2]:
@@ -321,7 +279,7 @@ def k_solid_free(X: wp.array3d(dtype=wp.vec2d), V: wp.array3d(dtype=wp.vec2), Xn
                  inv_m: wp.array3d(dtype=float), kc: wp.array3d(dtype=float), strain: wp.array3d(dtype=float),
                  syy: wp.array3d(dtype=float), sxy: wp.array3d(dtype=float),
                  h: float, dt: float, kdiag: float, cdamps: wp.array(dtype=float), grav: float, book: int, acc: wp.array2d(dtype=float),
-                 box: wp.vec4, kw: float, ma: wp.array3d(dtype=float), ap: wp.array3d(dtype=wp.vec2)):
+                 box: wp.vec4, kw: float):
     """f2d.k_solid for a free body: each cell's springs have the cell's own stiffness ``kc`` (0 outside the body), nodes have weight."""
     b, j, i = wp.tid()
     by = kc.shape[1]
@@ -398,11 +356,13 @@ def k_solid_free(X: wp.array3d(dtype=wp.vec2d), V: wp.array3d(dtype=wp.vec2), Xn
     # it (2026-12-21), and one of 0.04 diverged with it.
     kn = Kn[b, j, i]
     v0 = V0[b, j, i]
-    mv = ma[b, j, i]                                            # see k_added; with mv = 0 this is the step as it was
-    ime = im / (1.0 + im * mv)
-    aq = ap[b, j, i]
-    vn = wp.vec2((v[0] + dt * ime * (F[0] + kn[0] * v0[0] + mv * aq[0])) / (1.0 + dt * ime * kn[0]),
-                 (v[1] + dt * (ime * (F[1] + kn[1] * v0[1] + mv * aq[1]) - grav * ime / im)) / (1.0 + dt * ime * kn[1]))
+    # (An added mass on wet surface nodes with the last step's acceleration given back, the usual cure for a light structure,
+    # was tried on 2026-12-22 and taken out: with the added mass a broadside sheet needs, 117 against a node's 0.9, a still
+    # sheet afloat grew from rest by about 0.15 a step and was gone in 120 steps, at 0.8 of the water's density as well as
+    # at 0.1.  The acceleration that is given back is a step or two old, and against the springs that lag acts as a jerk
+    # term of the wrong sign wherever the true added mass is less than the one assumed.  RESULT_CROSS2D.md.)
+    vn = wp.vec2((v[0] + dt * im * (F[0] + kn[0] * v0[0])) / (1.0 + dt * im * kn[0]),
+                 (v[1] + dt * (im * (F[1] + kn[1] * v0[1]) - grav)) / (1.0 + dt * im * kn[1]))
     Vn[b, j, i] = vn
     Xn[b, j, i] = x + wp.vec2d(wp.float64(dt * vn[0]), wp.float64(dt * vn[1]))
     if book == 1:
@@ -415,7 +375,7 @@ class World:
     """``B`` tanks, one free body in each.  ``solid`` [B, BY, BX] 0/1; ``stiff`` [B, BY, BX] in 0..1 (soft..stiff);
     ``amp``, ``ph`` [B, MODES, BY, BX]; ``origin`` (x, y) of the lattice's lower-left node on the fluid grid."""
 
-    def __init__(self, tanks, solid, stiff, amp, ph, origin, density=0.5, period=1800, soft=0.05, cdamp=0.4, kdiag=1.0, device=None, k_hard=K_HARD, sub_min=SUB, dirs=None, cv=None):
+    def __init__(self, tanks, solid, stiff, amp, ph, origin, density=0.5, period=1800, soft=0.05, cdamp=0.4, kdiag=1.0, device=None, k_hard=K_HARD, sub_min=SUB, dirs=None):
         self.tank = t = fw.TankW(tanks, device)
         dev = t.dev
         self.B, (self.by, self.bx) = t.B, solid.shape[1:]
@@ -462,8 +422,6 @@ class World:
         self.Facc, self.acc = wp.zeros((B, 1, 2), dtype=float, device=dev), wp.zeros((B, 3), dtype=float, device=dev)
         self.cdamp, self.kdiag, self.n, self.book = A(cdamp), kdiag, 0, 0
         self.box, self.kw = wp.vec4(2.0, float(t.nx) - 2.0, 2.0, float(t.ny) - 2.0), float(k_hard)     # a cell inside the walls' faces (at 1 and n - 1)
-        self.cv = float(CV if cv is None else cv)               # the added mass a wet surface node is stepped with (k_added); 0: none
-        self.ma, self.ap, self.V0p = wp.zeros((B, by + 1, bx + 1), dtype=float, device=dev), Zn(), Zn()
         self.gainw = wp.array(np.ones(B, np.float32), dtype=float, device=dev)
         self.gm = wp.array(np.ones((B, MODES), np.float32), dtype=float, device=dev)   # a gain a field: 1 is the design's own pattern
         self.ns, self.area = int(h), 1.0
@@ -496,12 +454,10 @@ class World:
         wp.launch(k_wet, dim=cells, inputs=[self.X, self.d, self.wetg, self.h, self.wetc, self.toti], device=d)
         wp.launch(k_tot_float, dim=B, inputs=[self.toti, self.tot], device=d)
         wp.launch(k_strain, dim=cells, inputs=[self.d, self.wetc, self.tot, self.amp, self.ph, self.om * self.n, self.gainw, self.gm, self.dirs, self.strain, self.syy, self.sxy], device=d)
-        if self.cv > 0.0:
-            wp.launch(k_added, dim=nodes, inputs=[self.d, self.wetc, self.tot, self.cv, self.h, self.V0, self.V0p, self.ma, self.ap], device=d)
         for k in range(self.sub):
             a, b = ((self.X, self.V), (self.Xb, self.Vb)) if k % 2 == 0 else ((self.Xb, self.Vb), (self.X, self.V))
             wp.launch(k_solid_free, dim=nodes, inputs=[a[0], a[1], b[0], b[1], self.Fs, self.Kn, self.V0, self.inv_m, self.kc, self.strain, self.syy, self.sxy, self.h, 1.0 / self.sub,
-                                                       self.kdiag, self.cdamp, self.g, int(k == 0 and self.book == 1), self.acc, self.box, self.kw, self.ma, self.ap], device=d)
+                                                       self.kdiag, self.cdamp, self.g, int(k == 0 and self.book == 1), self.acc, self.box, self.kw], device=d)
         self.n += 1
 
     def wetness(self):
