@@ -27,7 +27,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-STAGES = dict(water="swim", exit="exit", air="hold", entry="dive")     # the same as cross2d.STAGES; checked when cross2d is loaded
+STAGES = dict(water="swim", exit="exit", air="hold", glide="soar", entry="dive")     # the same as cross2d.STAGES; checked when cross2d is loaded
+NULL_REFERENCED = ("glide",)        # read with the actuation off against a known null (the ballistic path), so a still body is no control for it
 
 
 def code_sha():
@@ -58,7 +59,8 @@ def norms(pilot, still, out=None, ladder=None, draws=None):
         if len(v) < 8 or len(s) < 4:
             n["dropped"].append(dict(stage=st, why="not measured: %d pilot and %d still values" % (len(v), len(s))))
             continue
-        scale, med, null = float(np.quantile(v, 0.9)), float(np.median(v)), float(s.max())
+        scale, med = float(np.quantile(v, 0.9)), float(np.median(v))
+        null = 0.0 if st in NULL_REFERENCED else float(s.max())
         n["stages"][st] = dict(score=q, scale=scale, threshold=max(null, med), still_max=null, still_median=float(np.median(s)), pilot_median=med,
                                pilot_quantiles=[float(x) for x in np.quantile(v, [0.0, 0.25, 0.5, 0.75, 0.9, 1.0])], n=len(v))
         if not scale > max(null, 0.0):                           # nine in ten random designs do no better than a still body

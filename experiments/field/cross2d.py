@@ -507,11 +507,27 @@ BX, BY, EPS = 28, 14, 0.10
 NM, NS, NA = 12, 6, 5
 NZ = NM + NS + MODES * (NA + 2) + 1
 NX, NY, DEPTH, DROP, PERIOD = 322, 202, 80, 50, 3000
+V_LAUNCH = 0.04                                                 # the speed a body is let go with for a glide, cells a step (修訂六)
 RHO_MIN = 0.1                                                   # the lightest body, in the water's density (修訂四; 0.03 until then)
 FROUDE = 0.025                                                  # sqrt(g x 40 cells): half of the benchmarks' 0.05, with the period doubled
+_BASE = dict(H0=H0, NX=NX, NY=NY, DEPTH=DEPTH, DROP=DROP, PERIOD=PERIOD, FROUDE=FROUDE, K_HARD=K_HARD, V_LAUNCH=V_LAUNCH)
+RES = 1
+
+
+def resolution(r):
+    """The same bodies in the same water on a grid ``r`` times as fine (r a whole number; 1 puts it back).
+
+    Every length is r times as many cells and a period r^2 times as many steps, which is the refinement that leaves the
+    fluid's relaxation time where it is (the ladder of 修訂二 cut time alone and drove it to its limit).  What sets the
+    motion keeps its ratios: gravity x 1/r^3, speeds x 1/r, the springs x 1/r^2 (Reynolds and Froude numbers and stiffness
+    against weight unchanged).  A design costs r^4 as much.  Functions read these names when they are called."""
+    global H0, NX, NY, DEPTH, DROP, PERIOD, FROUDE, K_HARD, V_LAUNCH, RES
+    b, r = _BASE, int(r)
+    H0, NX, NY, DEPTH, DROP = b["H0"] * r, b["NX"] * r, b["NY"] * r, b["DEPTH"] * r, b["DROP"] * r
+    PERIOD, FROUDE, K_HARD, V_LAUNCH, RES = b["PERIOD"] * r * r, b["FROUDE"] / r ** 1.5, b["K_HARD"] / r ** 2, b["V_LAUNCH"] / r, r
 SCORES = ("swim", "rise", "air", "dive")
 N_OBS = 7                                                       # what a controller is shown: see _run
-STAGES = dict(water="swim", exit="exit", air="hold", entry="dive")     # PREREG_CROSS2D.md 修訂三: one continuous score a stage
+STAGES = dict(water="swim", exit="exit", air="hold", glide="soar", entry="dive")     # PREREG_CROSS2D.md 修訂三: one continuous score a stage
 
 
 def _basis(lc, m):
@@ -568,7 +584,7 @@ def _draught(solid, density):
     return out
 
 
-def _run(D, start, periods, schedule, book=None, period=PERIOD, record=None, slow=1.0, control=None, decide=15, shift=0.0):
+def _run(D, start, periods, schedule, book=None, period=None, record=None, slow=1.0, control=None, decide=15, shift=0.0):
     """One kind of episode for every design in ``D``; returns the traces read 120 times a period.
 
     ``slow`` is the time resolution: the same motion in ``slow`` times as many steps.  A period has ``slow`` x ``period`` steps,
@@ -578,7 +594,7 @@ def _run(D, start, periods, schedule, book=None, period=PERIOD, record=None, slo
 
     ``control(obs [n, N_OBS], t)`` -> gains [n, MODES] in 0..1 for the air, crossing and water fields, asked every ``decide``
     readings (8 times a period): what a learned controller does.  Without it every gain is 1, the design's own pattern."""
-    period = int(round(period * slow))
+    period = int(round((PERIOD if period is None else period) * slow))
     every = max(1, period // 120)
     n = len(D["density"])
     surface = 1.0 + DEPTH
@@ -586,12 +602,17 @@ def _run(D, start, periods, schedule, book=None, period=PERIOD, record=None, slo
         oy = surface - _draught(D["solid"], D["density"]) * H0
     else:
         oy = surface + DROP - D["low"] * H0
-    origin = np.stack([np.full(n, NX / 2 - BX * H0 / 2 + shift), oy], 1)    # ``shift``: the start, this many cells to the side
+    x0 = 16.0 * RES if start == "launch" else NX / 2 - BX * H0 / 2    # a launched body starts at the left and has the tank's length ahead
+    origin = np.stack([x0 + np.zeros(n) + shift, oy], 1)        # ``shift``: the start, this many cells to the side (one number, or one a body)
     tank = still_tank(NX, NY, DEPTH, froude_speed=FROUDE / slow, nu=0.01 / slow)
     # The solid's step count is that of the lightest body a design may have, not of the lightest in this batch: with the
     # batch's own, a design's result moved with its batch-mates (0.869 in one batch, 0.439 in another, RESULT_CROSS2D.md).
     sub = int(2 * math.ceil(math.sqrt(8.0 * (K_HARD / slow ** 2) / (RHO_MIN * H0 * H0))))
     w = World([tank] * n, D["solid"], D["stiff"], D["amp"], D["ph"], origin, density=D["density"], period=period, k_hard=K_HARD / slow ** 2, sub_min=sub)
+    if start == "launch":                                       # let go moving: every node at V_LAUNCH to the right (1/slow of it at a finer time)
+        v = np.zeros((n, BY + 1, BX + 1, 2), np.float32)
+        v[..., 0] = V_LAUNCH / slow
+        w.V.assign(v)
     m = w.node_mass
     M = np.maximum(m.sum((1, 2)), 1e-9)
     left = m * (np.arange(BX + 1)[None, None] <= (D["long"][:, None, None] / 2 + np.array([np.where(s.any(0))[0].min() if s.any() else 0 for s in D["solid"]])[:, None, None]))
@@ -631,6 +652,24 @@ def _run(D, start, periods, schedule, book=None, period=PERIOD, record=None, slo
     return out
 
 
+def read_glide(G, steps_a_period, slow=1.0):
+    """(soar, time aloft over the ballistic time, landed) of a launched episode.  ``soar`` is how much farther the body went
+    than a body with no air would have by the time it had dropped as far, over that drop: a stone reads 0, drag alone reads
+    below 0, and only lift that keeps the body up while it keeps its speed reads above.  The null is the ballistic path, not a
+    still twin: gliding is something a shape does with its actuation off (PREREG_CROSS2D.md 修訂六)."""
+    n = G["x"].shape[1]
+    ar = np.arange(n)
+    wet = G["wet"] > 0.05
+    landed = wet.any(0)
+    k = np.where(landed, wet.argmax(0), len(G["t"]) - 1)
+    drop = np.maximum(G["y"][0] - G["y"][k, ar], 1e-6)
+    g = (FROUDE / slow) ** 2 / 40.0
+    tb = np.sqrt(2.0 * drop / g)                                # steps a body with no air takes to drop that far
+    took = (G["t"][k] - G["t"][0]) * steps_a_period
+    soar = ((G["x"][k, ar] - G["x"][0]) - V_LAUNCH / slow * tb) / drop
+    return soar, took / np.maximum(tb, 1e-9), landed
+
+
 def read_afloat(A, T, BL, swim_periods):
     """(dx, swim, rise, wetness afloat, exit, out_time) of an afloat episode ``A`` against its still twin ``T`` (the same body,
     the same start, the actuation off): PREREG_CROSS2D.md 修訂四.  Every reading is what the actuation added to what the body
@@ -648,11 +687,12 @@ def read_afloat(A, T, BL, swim_periods):
     return dx, swim, rise, w0, exit_, out_time
 
 
-def _evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD, slow=1.0, shift=0.0):
+def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.0, shift=0.0):
     """The three episodes and four scores of PREREG_CROSS2D.md for design vectors ``Z`` at one time resolution; one dict a design.
     A design that could not be computed has ``failed`` set and no score (None): not computed is not a measured zero.
     ``air`` is None when the still body did not reach the water within its episode (there is no still time to compare with),
     ``dive`` when either body did not; a moving body that stays up to the end of its episode has that length as its air time."""
+    period = PERIOD if period is None else period
     D = decode(Z)
     n = len(D["density"])
     on = 0.0 if still else 1.0
@@ -660,6 +700,8 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD, slow=
     Bq = _run(D, "aloft", 8, lambda t: on * float(np.clip(t / 0.1, 0.0, 1.0)), period=period, record=record and record.get("B"), slow=slow, shift=shift)
     C = _run(D, "aloft", 3, lambda t: 0.0, period=period, slow=slow, shift=shift)
     T = _run(D, "afloat", swim_periods, lambda t: 0.0, period=period, slow=slow, shift=shift)       # the afloat episode's still twin
+    G = _run(D, "launch", 3, lambda t: 0.0, period=period, slow=slow, shift=shift)                  # let go moving, the actuation off: a glide
+    soar, soar_t, landed_g = read_glide(G, period * slow, slow)
     BL = D["long"] * H0
     t = A["t"]
     at = lambda tt: int(np.argmin(np.abs(t - tt)))
@@ -687,16 +729,16 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD, slow=
     hold = (Bq["y"][kc, ar] - C["y"][kc, ar]) / drop
     glide = np.abs((Bq["x"][kc, ar] - Bq["x"][0]) - (C["x"][kc, ar] - C["x"][0])) / drop
 
-    failed = A["failed"] | Bq["failed"] | C["failed"] | T["failed"]
+    failed = A["failed"] | Bq["failed"] | C["failed"] | T["failed"] | G["failed"]
     rows = []
     for i in range(n):
         z = failed[i]
         rows.append(dict(swim=None if z else float(swim[i]), rise=None if z else float(rise[i]), air=None if z or not lc[i] else float(ab[i] - ac[i]), dive=None if z or not (lb[i] and lc[i]) else float((db[i] - dc[i]) / BL[i]),
                          hold=None if z or not lc[i] else float(hold[i]), glide=None if z or not lc[i] else float(glide[i]),
-                         exit=None if z else float(exit_[i]), out_time=None if z or w0[i] < 0.05 else float(out_time[i]), wet_float=float(w0[i]),
+                         exit=None if z else float(exit_[i]), soar=None if z or not landed_g[i] else float(soar[i]), soar_time=None if z or not landed_g[i] else float(soar_t[i]), out_time=None if z or w0[i] < 0.05 else float(out_time[i]), wet_float=float(w0[i]),
                          cot=None if z or not np.isfinite(cot[i]) else float(cot[i]), dx=float(dx[i]), pitch_range=float(np.ptp(A["pitch"][at(4.0):, i])),
                          air_time=float(ab[i]), air_time_still=float(ac[i]), landed=bool(lb[i]), landed_still=bool(lc[i]), depth=float(db[i]), depth_still=float(dc[i]),
-                         strain=float(max(A["strain"][i], Bq["strain"][i])), failed=bool(z), failed_in="".join(q for q, R in (("A", A), ("B", Bq), ("C", C), ("T", T)) if R["failed"][i]),
+                         strain=float(max(A["strain"][i], Bq["strain"][i])), failed=bool(z), failed_in="".join(q for q, R in (("A", A), ("B", Bq), ("C", C), ("T", T), ("G", G)) if R["failed"][i]),
                          fastest=[round(float(R["fast"][i]), 3) for R in (A, Bq, C)], density=float(D["density"][i]), empty=not bool(D["ok"][i]), slow=float(slow), sub=int(A["sub"]),
                          area=float(D["solid"][i].mean()), long=int(D["long"][i]), tall=int(D["tall"][i]), stiff_mean=float((D["stiff"][i] * D["solid"][i]).sum() / max(D["solid"][i].sum(), 1.0))))
     return rows
@@ -704,10 +746,10 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD, slow=
 
 LADDER = (1.0,)
 DRAWS = (0.0,)                                                  # starts a design is computed from, cells to the side of the middle
-MEDIAN_OF = ("swim", "rise", "air", "dive", "hold", "glide", "exit", "out_time", "cot")
+MEDIAN_OF = ("swim", "rise", "air", "dive", "hold", "glide", "exit", "out_time", "cot", "soar", "soar_time")
 
 
-def evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD, ladder=LADDER, draws=DRAWS):
+def evaluate(Z, record=None, still=False, swim_periods=14, period=None, ladder=LADDER, draws=DRAWS):
     """``_ladder`` from each start of ``draws``; a design's scores are the medians over the starts it could be computed from.
 
     One start is not a measurement: with the body a tenth of a cell to the side, a swim of 0.20 read 0.10, 0.34 and 0.17
@@ -734,7 +776,7 @@ def evaluate(Z, record=None, still=False, swim_periods=14, period=PERIOD, ladder
     return rows
 
 
-def _ladder(Z, record=None, still=False, swim_periods=14, period=PERIOD, ladder=LADDER, shift=0.0):
+def _ladder(Z, record=None, still=False, swim_periods=14, period=None, ladder=LADDER, shift=0.0):
     """``_evaluate`` at the first time resolution of ``ladder``; a design that could not be computed there (a node past 0.2 cells
     a step, or not finite) is run again at the next one, and only that design.  A row says at which resolution it was computed
     (``slow``) and what happened at each one tried (``tried``: resolution, the episodes that failed)."""
@@ -752,7 +794,7 @@ def _ladder(Z, record=None, still=False, swim_periods=14, period=PERIOD, ladder=
     return rows
 
 
-def pilot(out, n=48, seed=0, period=PERIOD, ladder=LADDER, only=None, still=False, draws=DRAWS):
+def pilot(out, n=48, seed=0, period=None, ladder=LADDER, only=None, still=False, draws=DRAWS):
     """Random designs through the whole evaluation: does it run, and how are the four scores spread before any search?"""
     import json
     import time
@@ -767,7 +809,7 @@ def pilot(out, n=48, seed=0, period=PERIOD, ladder=LADDER, only=None, still=Fals
     ok = [r for r in rows if not r["failed"]]
     print(dict(n=len(idx), wall_s=round(time.time() - t, 1), failed=len(rows) - len(ok), empty=int(sum(r["empty"] for r in rows)),
                computed_at={str(s): int(sum(r["slow"] == s for r in ok)) for s in ladder},
-               **{q: [round(float(v), 4) for v in np.quantile([r[q] for r in ok if r[q] is not None] or [np.nan], [0.0, 0.5, 0.9, 1.0])] for q in SCORES + ("exit", "out_time", "hold", "glide")}), flush=True)
+               **{q: [round(float(v), 4) for v in np.quantile([r[q] for r in ok if r[q] is not None] or [np.nan], [0.0, 0.5, 0.9, 1.0])] for q in SCORES + ("exit", "out_time", "hold", "glide", "soar")}), flush=True)
 
 
 if __name__ == "__main__":
