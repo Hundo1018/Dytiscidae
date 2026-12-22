@@ -1,0 +1,134 @@
+"""Step 7 of the search in 3D: the best machines without their mirror, let go in air and in water, beside the same machines with their drives still.
+
+    python experiments/field/free3.py fly DIR AGAIN.json OUT [cells=48] [beats=20] [still=1] [flow=2] [picks=name:index,...]    # on the card
+    python experiments/field/free3.py tell OUT
+
+DIR is the search's folder and AGAIN.json what `evolve3.py again` made of its archive.  Each machine stands in a box without images, every sheet of its
+own (`design3.unfold`), so its left side need not do what its right side does.  It beats held for three beats, is let go with its attitude held, and
+goes where its strokes take it: in air under its weight, against the way it was found to push while it was held; in water with none, as its
+body is as heavy as the water it pushes aside.  How hard the flow would turn it is written down (``turns``: the mean moment about its body over weight
+times wing length), but not acted on.
+"""
+from __future__ import annotations
+
+import json
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import design3 as d3                                                # noqa: E402
+import evaluate3 as e3                                              # noqa: E402
+import trial3 as t3                                                 # noqa: E402
+
+HELD, LAST = 3.0, 5.0                                               # beats before it is let go; the beats at the end that are read
+
+
+def choose(R, count=5):
+    """The best design of each of the ``count`` starts whose best is worth most, by the finer grid: [(name, index)]."""
+    best = {}
+    for q in R:
+        if q["worth"] is not None and (q["name"] not in best or q["worth"] > best[q["name"]]["worth"]):
+            best[q["name"]] = q
+    return [(q["name"], q["index"]) for q in sorted(best.values(), key=lambda q: -q["worth"])[:count]]
+
+
+def stilled(D):
+    """The same machine with every drive where its mean is."""
+    E = D.copy()
+    for q in (*E.root.values(), *E.act.values()):
+        q[..., 1:] = 0.0
+    E.name = D.name + " still"
+    return E
+
+
+def fly(designs, b, medium, cells=48.0, tip=0.1, beats=20.0, still=True, flow=2.0, looks=24, room=0.10, cut=0.6):
+    """(what each did [dict], arrays for the films {key: array})."""
+    E = [d3.unfold(D) for D in designs]
+    jobs = E + ([stilled(D) for D in E] if still else [])
+    box = t3.reach(jobs, medium, b, cells)
+    L, o, ax = e3.nest(box[:, 0].min(0) - room * cells, box[:, 1].max(0) + room * cells, "open", grow=[tuple(np.asarray(v) * cells / 48.0 for v in g) for g in ((16, 16), (72, 72))])
+    R = e3.Run([(D, medium) for D in jobs], cells, L, o, ax, backend=b, tip=tip, looks=looks)
+    R.go(HELD)
+    F = np.array([R.reading(d % len(E), 1.5)["force"] for d in range(len(jobs))])                    # (a still one falls the way the beating one does)
+    W = np.array([t3.weight(D) for D in jobs])
+    up = F / np.linalg.norm(F, axis=1, keepdims=True)
+    if medium == "air":
+        mass, pull = W / t3.G - d3.RHO["air"] * 4 / 3 * np.pi * np.array([np.prod(D.body) * D.size ** 3 for D in jobs]), -up * W[:, None]
+    else:
+        mass, pull = [t3.wings(D) for D in jobs], None
+    held = [R.reading(d, 1.5) for d in range(len(jobs))]
+    R.free(mass, axes=(1, 1, 1), pull=pull)
+    free = R.B.fl.steps
+    R.go(beats - flow)
+    arrays = {}
+    if flow:
+        import look3
+        n = max(1, int(round(R.T.min() / looks / R.every)))
+        pic = {d: ([], []) for d in range(len(E))}
+        for _ in range(int(np.ceil(flow * R.T.max() / (n * R.every)))):
+            R.B.advance(n)
+            R.log.append(R.B.read()); R.at.append(R.B.fl.steps); R.gone.append(R.B.going()); R.shape.append(R.b.get(R.B.S[R.B.cur][:, :3]).copy())
+            for d in pic:
+                side, nose = look3.slices(R.B, d, int(round(o[1] + cut * cells)), cells / tip)
+                pic[d][0].append(side); pic[d][1].append(nose)
+        for d in pic:
+            arrays[f"{medium}|{d}|side"], arrays[f"{medium}|{d}|nose"] = np.array(pic[d][0]), np.array(pic[d][1])
+    out, last = [], min(LAST, 0.8 * beats)
+    at = np.array(R.at)
+    for d, D in enumerate(jobs):
+        dx, dt, rho = d3.units(D, medium, cells, R.T[d])
+        T = R.T[d]
+        r = R.reading(d, last)
+        way = np.array([q[d, 3:6] for q in R.gone]) * dx
+        J = R.log
+        w = [k for k in range(1, len(at)) if at[k] > at[-1] - last * T]
+        turn = sum(J[k][d, :, 6:9].sum(0) for k in w) / (at[-1] - at[w[0] - 1]) * rho * dx ** 5 / dt ** 2
+        v = R.pace(d, last)
+        q = dict(name=D.name, medium=medium, cells=cells, beat=1 / (T * dt), weight=float(W[d]), held=float(np.linalg.norm(held[d]["force"]) / W[d]), side=float(abs(held[d]["force"][1]) / W[d]), up=up[d].tolist(), watt=r["muscle"], held_watt=held[d]["muscle"],
+                 beats=float((at[-1] - free) / T), pace=v.tolist(), climbs=float(v @ up[d]), speed=float(np.linalg.norm(v)), gone=(way[-1]).tolist(), rises=float(way[-1] @ up[d]), aside=float(way[-1][1]), turns=(turn / (W[d] * D.size)).tolist(),
+                 metre=float(r["muscle"] / max(np.linalg.norm(v), 1e-3)), outside=float(sum(q[d, :, 2].sum() for q in R.log)) / (at[-1] * sum(len(s.mk) for s in R.M[d]["sheets"])), fine=bool(np.isfinite(v).all() and np.isfinite(r["muscle"])), wing=D.size,
+                 cells_a_step=float(np.linalg.norm(v) * dt / dx))
+        out.append(q)
+        for k, s in enumerate(R.M[d]["sheets"]):
+            arrays[f"{medium}|{d}|X{k}"] = np.array([S[R.B.K * d + k, :, :s.n1 * s.n2].T.reshape(s.n1, s.n2, 3) for S in R.shape]).astype(np.float32)
+            arrays[f"{medium}|{d}|near{k}"] = s.near.astype(np.float32)
+        arrays.update({f"{medium}|{d}|t": (at - free) * dt, f"{medium}|{d}|way": way, f"{medium}|{d}|at": np.asarray(o), f"{medium}|{d}|body": np.array(D.body) * cells, f"{medium}|{d}|lean": D.lean, f"{medium}|{d}|dx": dx, f"{medium}|{d}|up": up[d], f"{medium}|{d}|y": cut * cells})
+    return out, arrays
+
+
+def tell(out):
+    R = json.loads((Path(out) / "free.json").read_text())
+    for q in R:
+        s = f"{q['name']:18s} {q['medium']:5s} {q['cells']:.0f} cells, {q['beat']:5.1f} beats/s: "
+        s += f"held it pushes {q['held']:.2f} of its weight ({q['side']:.3f} to the side); let go for {q['beats']:.0f} beats it "
+        s += (f"rises {q['rises']:+.2f} m, at the end {q['climbs']:+.2f} m/s, {q['aside']:+.3f} m to the side" if q["medium"] == "air" else f"goes {np.linalg.norm(q['gone']):.2f} m, at the end {q['speed']:.2f} m/s, {q['metre']:.3f} J/m, {q['aside']:+.3f} m to the side")
+        print(s + f"; {q['watt']:.2f} W; would turn by {np.linalg.norm(q['turns']):.2f} weight x wing" + ("" if q["fine"] and q["outside"] < 0.002 else f"; NOT FINE (outside {q['outside']:.1%})"), flush=True)
+
+
+if __name__ == "__main__":
+    what, *arg = sys.argv[1:]
+    k = dict(a.split("=", 1) for a in arg if "=" in a)
+    arg = [a for a in arg if "=" not in a]
+    if what == "tell":
+        sys.exit(tell(arg[0]))
+    import evolve3 as v3
+    folder, again, out = arg
+    b = t3.ready(sheets=4)
+    S = v3.Search(folder)
+    picks = [(p.split(":")[0], int(p.split(":")[1])) for p in k["picks"].split(",")] if "picks" in k else choose(json.loads(Path(again).read_text()))
+    D = [S.kinds[n].G.make(S.kinds[n].X[i]) for n, i in picks]
+    print("machines:", picks, flush=True)
+    Path(out).mkdir(parents=True, exist_ok=True)
+    rows, arrays = [], {}
+    for medium in d3.MEDIA:
+        t = time.time()
+        r, a = fly(D, b, medium, cells=float(k.get("cells", 48)), beats=float(k.get("beats", 20)), still=k.get("still", "1") == "1", flow=float(k.get("flow", 2)))
+        rows += r
+        arrays.update(a)
+        print(medium, round(time.time() - t), "s", flush=True)
+        (Path(out) / "free.json").write_text(json.dumps(rows))
+    np.savez_compressed(Path(out) / "free.npz", names=np.array([n for n, _ in picks]), index=np.array([i for _, i in picks]), **arrays)
+    tell(out)

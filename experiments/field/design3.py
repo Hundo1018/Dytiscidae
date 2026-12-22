@@ -183,6 +183,33 @@ class Design:
         return copy.deepcopy(self)
 
 
+def half(D, q):
+    """The share of a sheet that stands in the box: a half for one that stands across the box's mirror."""
+    return 0.5 if q.whole and "mirror-y" in D.kind else 1.0
+
+
+def unfold(D, keep=()):
+    """The same machine with the sheets that stood for their images each its own, but for the images in ``keep``: with none kept, nothing makes its
+    left side do what its right side does.  A sheet's image in a mirror has its normal the other way round, so what turns it towards its
+    normal changes sign."""
+    E, words, M = D.copy(), [w for w in D.kind.split("+") if w != "open"], [np.eye(3)]
+    for w in words:
+        if w not in keep:
+            S = np.diag({"mirror-x": (-1.0, 1, 1), "mirror-y": (1, -1.0, 1), "mirror-z": (1, 1, -1.0), "half-turn": (-1.0, -1.0, 1)}[w])
+            M = M + [m @ S for m in M]
+    E.skins, act, root = [], {m: [] for m in MEDIA}, {m: [] for m in MEDIA}
+    for k, q in enumerate(D.skins):
+        for S in M[:1] if q.whole else M:                           # (one that stands across the mirror is whole already)
+            c = copy.deepcopy(q)
+            c.X = q.X @ S
+            E.skins.append(c)
+            for m in MEDIA:
+                act[m].append(np.linalg.det(S).round() * D.act[m][k])
+                root[m].append(np.linalg.det(S).round() * D.root[m][k])
+    E.kind, E.act, E.root = "+".join(w for w in words if w in keep) or "open", {m: np.array(v) for m, v in act.items()}, {m: np.array(v) for m, v in root.items()}
+    return E
+
+
 def start(name):
     d, how = S.STARTS[name], HOW[name]
     skins = []
@@ -271,7 +298,7 @@ def sheets(D, medium, cells, T=None, tip=0.1, n1=17, gap=2.5, push=0.15, coarse=
         fixed = np.zeros((n1, n2), bool)
         fixed[:held] = True
         scale = (hard if hard is not None else 1.0) * dt ** 2 / (rho * dx ** 5)
-        sheet = m3.Sheet(X0, (q1, q2), cover, mass, np.moveaxis(stiff, -1, 0) * scale, fixed=fixed, bend=bend, twist=twist, camber=camber, period=T, ramp=T, damp=damp * 2 * np.pi / T, gap=gap, push=push, cap=cap, share=0.5 if q.whole else 1.0, inside=inside, closed=(not q.whole, False, False, False),
+        sheet = m3.Sheet(X0, (q1, q2), cover, mass, np.moveaxis(stiff, -1, 0) * scale, fixed=fixed, bend=bend, twist=twist, camber=camber, period=T, ramp=T, damp=damp * 2 * np.pi / T, gap=gap, push=push, cap=cap, share=half(D, q), inside=inside, closed=(not q.whole, False, False, False),
                          flap=D.root[medium][k, 0], lead=D.root[medium][k, 1], axis=_axis(q, v, there),
                          wall=(0, 0, 0) if q.whole else (0, "mirror-y" in D.kind, "mirror-z" in D.kind))
         sheet.whole, sheet.drawn, sheet.at = q.whole, whole, (um, vm)

@@ -918,12 +918,13 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
         if (P[FIX * SN + n] > 0.5f && P[FIX * SN + n] < 1.5f) set(V, n, held(H, P, n, B, t + 1.0f) - x);       // 2: the driver has written the velocity
         if (H.push > 0.0f) {                                   // what comes near: the other sheets, far parts of this one, mirrors
             int j = n % H.n2, i = n / H.n2, reach1 = (int)(2.0f * H.gap / H.a1) + 1, reach2 = (int)(2.0f * H.gap / H.a2) + 1;
-            for (int s = 0; s < SHEETS; s++) {
+            int turn = Y.on[2] && Y.S[2][0] < 0;               // half a turn on stand the sheets' images
+            for (int s = 0; s < SHEETS; s++) for (int g = 0; g <= turn; g++) {
                 if (!Hs[s].on) continue;
                 const float *Q = Ss + (i64)s * SS * SN, *PQ = Ps + (i64)s * SF * SN;
-                int side = s != me;
+                int side = s != me || g;
                 for (int o = 0, m = Hs[s].n1 * Hs[s].n2; o < m; o++) {
-                    V3 r = x - v3(Q[o], Q[SN + o], Q[2 * SN + o]);
+                    V3 r = x - (g ? v3(Y.t[2][0] - Q[o], -Q[SN + o], Q[2 * SN + o]) : v3(Q[o], Q[SN + o], Q[2 * SN + o]));
                     float q = dot(r, r);
                     if (q >= H.gap * H.gap || q < 1e-8f) continue;
                     if (!side) { int dj = o % H.n2 - j, di = o / H.n2 - i; if (di <= reach1 && di >= -reach1 && dj <= reach2 && dj >= -reach2) continue; }

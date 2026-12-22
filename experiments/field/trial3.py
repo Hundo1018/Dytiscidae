@@ -55,7 +55,7 @@ def wings(D):
     for q in D.skins:
         X = q.X
         cell = 0.5 * np.linalg.norm(np.cross(X[1:, 1:] - X[:-1, :-1], X[1:, :-1] - X[:-1, 1:]), axis=-1)
-        a += (cell * (0.25 * (q.inside[1:, 1:] + q.inside[:-1, 1:] + q.inside[1:, :-1] + q.inside[:-1, :-1]) > 0)).sum() * (0.5 if q.whole else 1.0)
+        a += (cell * (0.25 * (q.inside[1:, 1:] + q.inside[:-1, 1:] + q.inside[1:, :-1] + q.inside[:-1, :-1]) > 0)).sum() * d3.half(D, q)
     return a * D.size ** 2 * D.areal * f3.copies(D.kind)
 
 
@@ -74,7 +74,7 @@ def reach(designs, medium, b, cells=CELLS, frames=20, beats=2.0, damp=1.5):
         E.act["air"], E.root["air"], E.beat["air"] = D.act[medium], D.root[medium], D.beat["air"]
         jobs.append(((E, "air", cells, (0, 0, 0)), dict(damp=damp)))
     M = d3.machines(jobs)
-    B = m3.Batch([dict(tiles=(1, 1, 1))], [dict(sheets=m["sheets"]) for m in M], nu=0.01, backend=b, sponge=0)
+    B = m3.Batch([dict(tiles=(1, 1, 1))], [dict(sheets=m["sheets"], kind="half-turn" if "half-turn" in m["kind"] else "open") for m in M], nu=0.01, backend=b, sponge=0, axis=0)
     T = np.array([m["period"] for m in M])
     for i, D in enumerate(designs):
         if D.turn:
@@ -302,6 +302,50 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), bea
     return (T, runs) if keep else T
 
 
+def glide(designs, b, angles=(2.0, 4.0, 7.0, 10.0, 14.0), cells=CELLS, pace=0.07, far=9.0, room=0.12):
+    """How each glides: its drives still where their mean is, its body turned along the stream, and the stream at these angles to the first
+    sheet's plane.  [dict(ratio, speed, sink, angle)] at the best of them: lift over drag, and the speed (m/s) at which that lift carries it.
+    The stream's own speed is that at which a lift coefficient of 0.7 would.  None for machines that go round, and where nothing lifts."""
+    out, jobs = [None] * len(designs), []
+    for i, D in enumerate(designs):
+        if "half-turn" in D.kind:
+            continue
+        E = d3.unfold(D, keep=("mirror-y",))
+        E.lean = 0.0
+        for q in (*E.root.values(), *E.act.values()):
+            q[..., 1:] = 0.0
+        area = sum((0.5 * np.linalg.norm(np.cross(q.X[1:, 1:] - q.X[:-1, :-1], q.X[1:, :-1] - q.X[:-1, 1:]), axis=-1) * (q.inside[1:, 1:] > 0)).sum() * d3.half(E, q) for q in E.skins) * f3.copies(E.kind) * E.size ** 2
+        U = np.sqrt(2 * weight(D) / (d3.RHO["air"] * 0.7 * area))
+        E.speed["air"] = U * TIP / pace                              # so that the stream is ``pace`` cells a step
+        jobs += [(i, a, E, U) for a in angles]
+    if not jobs:
+        return out
+    D = [j[2] for j in jobs]
+    boxes = reach(D, "air", b, cells)
+    got = {}
+
+    def one(group):
+        at, lo, hi = group
+        L, o, ax = e3.nest(lo - room * cells, hi + room * cells, D[at[0]].kind)
+        a = np.radians([jobs[k][1] for k in at])
+        R = e3.Run([(D[k], "air") for k in at], cells, L, o, ax, backend=b, tip=TIP, far=np.stack([np.cos(a), 0 * a, np.sin(a)], 1) * pace)
+        n = far * cells * 0.35 / pace / R.T.max()                    # until the stream has gone some nine chords by
+        R.go(n)
+        for d, k in enumerate(at):
+            r = R.reading(d, n / 3)
+            u = np.array([np.cos(a[d]), 0.0, np.sin(a[d])])
+            drag = float(np.dot(r["force"], u))
+            got[k] = float(np.dot(r["force"], [-np.sin(a[d]), 0.0, np.cos(a[d])])), drag
+    side_by_side(one, groups(D, boxes, 60, None, [d3.period(q, "air", cells) for q in D]), b)
+    for i in range(len(designs)):
+        mine = [(got[k][0] / got[k][1], k) for k, j in enumerate(jobs) if j[0] == i and got[k][1] > 0 and np.isfinite(got[k]).all()]
+        if mine and max(mine)[0] > 0:
+            r, k = max(mine)
+            v = jobs[k][3] * np.sqrt(weight(designs[i]) / got[k][0])
+            out[i] = dict(ratio=r, speed=float(v), sink=float(v / np.hypot(1, r)), angle=jobs[k][1], all=[(jobs[q][1], *got[q]) for q in got if jobs[q][0] == i])
+    return out
+
+
 LANES = 3                                                           # batches on the card at a time
 
 
@@ -397,7 +441,7 @@ def line(name, q):
     return (f"{name:22s} lift/weight {v('lift_weight', '6.2f')}  lift a watt {v('lift_watt', '6.3f')} N/W  swims {v('speed', '6.2f')} m/s  {v('metre', '6.3f')} J/m  pull/weight {v('pull_weight', '6.2f')}  worth {v('worth', '6.3f')}")
 
 
-def ready():
+def ready(sheets=2):
     """The card, and as many processes beside it as there are processors to build machines (started first: they must not hold the card).
     Not before the solver has passed its known answers as it now stands."""
     import known3
@@ -409,7 +453,7 @@ def ready():
     n = len(os.sched_getaffinity(0))
     if n > 3:
         d3.POOL = mp.get_context("fork").Pool(min(n - 1, 16))
-    return f3.backend(1)
+    return f3.backend(1, sheets=sheets)
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 
     python experiments/field/evolve3.py run DIR [rounds=10] [each=16] [names=alcid,bat] [seconds=S]     # goes on where DIR stands
     python experiments/field/evolve3.py tell DIR
+    python experiments/field/evolve3.py again DIR OUT.json [cells=72]                                   # the archive once more, all beats, on a finer grid, and how it glides
     python experiments/field/evolve3.py try [rounds=12] [each=16]                                       # on made-up landscapes, no flow
 
 Every start has the same share of each round.  Of its designs a quarter are the control: a change of some blocks of the start's numbers,
@@ -481,6 +482,35 @@ def tell(S, full=True):
         print(t3.line(f"{c[0]} {c[1]}", q), f" {S.kinds[c[0]].how[i]} of round {S.kinds[c[0]].round[i]}, openings {q['holes']}, lobes {q['lobes']};  start {base[c[0]]['worth'] or 0:.3f}", flush=True)
 
 
+def again(S, b, cells=72.0, most=24):
+    """The best of each start in each cell, and the starts themselves, through the whole trial on a finer grid; and how each glides."""
+    base = {n: next(i for i, h in enumerate(k.how) if h == "start") for n, k in S.kinds.items()}
+    jobs = [(n, None, i) for n, i in base.items()] + [(n, c, i) for (n, c), (i, _) in S.archive().items() if i != base[n]]
+    D = [S.kinds[n].G.make(S.kinds[n].X[i]) for n, _, i in jobs]
+    T = t3.trial(D, b, cells=cells, most=most, say=True)
+    G = t3.glide(D, b)
+    out = []
+    for (n, c, i), d, q, g in zip(jobs, D, T, G):
+        k = S.kinds[n]
+        holes, lobes = g3.count(d)
+        out.append(dict(name=n, start=c is None, index=i, how=k.how[i], round=k.round[i], found={v: k.Q[i].get(v) for v in (*t3.FIVE, "worth")}, was=k.Q[i].get("cell"), holes=holes, lobes=lobes, glide=g, **dict(q, cell=s3.cell(q, d))))
+    return out
+
+
+def tell_again(R):
+    from scipy.stats import spearmanr
+    v = np.array([[q["found"]["worth"] or np.nan, q["worth"] or np.nan] for q in R], float)
+    ok = np.isfinite(v).all(1)
+    print(f"{len(R)} designs once more, {ok.sum()} with all five numbers: rank correlation of the worths {spearmanr(*v[ok].T).statistic:.3f}, median ratio {np.median(v[ok, 1] / v[ok, 0]):.3f}")
+    for k in t3.FIVE:
+        w = np.array([[q["found"][k] or np.nan, q[k] or np.nan] for q in R], float)
+        w = w[np.isfinite(w).all(1)]
+        print(f"  {k:12s} rank correlation {spearmanr(*w.T).statistic:.3f}, median ratio {np.median(w[:, 1] / w[:, 0]):.2f}, middle half {np.quantile(w[:, 1] / w[:, 0], 0.25):.2f} .. {np.quantile(w[:, 1] / w[:, 0], 0.75):.2f}")
+    for q in sorted(R, key=lambda q: -(q["worth"] or 0)):
+        g = q["glide"]
+        print(t3.line(f"{q['name']} {'start' if q['start'] else q['cell']}", q), f" (found {q['found']['worth'] or 0:.3f}); openings {q['holes']}, lobes {q['lobes']}; " + (f"glides {g['ratio']:.1f} to 1 at {g['speed']:.1f} m/s, {g['angle']:.0f} deg" if g else "no glide"), flush=True)
+
+
 class Made:
     """Made-up landscapes in place of the flow, to try the search on: every logarithm has a slope and falls off to all sides, each block of
     numbers with a weight of its own, about as much as the first 432 designs in the flow did (a draw of width `WIDTH` in every number: a
@@ -532,8 +562,12 @@ if __name__ == "__main__":
                 S.step(None, int(k.get("each", 16)), made)
             tell(S, full=False)
         sys.exit()
-    b = t3.ready() if what == "run" else None
+    b = t3.ready() if what in ("run", "again") else None
     S = Search(arg[0], names)
+    if what == "again":
+        r = again(S, b, float(k.get("cells", 72)))
+        Path(arg[1]).write_text(json.dumps(r, default=s3.plain))
+        sys.exit(tell_again(r))
     if what == "run":
         until = time.time() + float(k.get("seconds", 1e9))
         t = 0.0

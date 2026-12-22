@@ -26,6 +26,30 @@ def vorticity(q):
     return np.stack([dy[..., 2] - dz[..., 1], dz[..., 0] - dx[..., 2], dx[..., 1] - dy[..., 0]], -1)
 
 
+def velocity(B, design, l=0):
+    """[NZ, NY, NX, 3] of a level where it lies, on the card or here: what `flow3.from_tiles` reads, but only the velocity."""
+    raw, L = B.fl.buf[l][B.fl.cur[l]][design], B.fl.L[l]
+    if isinstance(raw, np.ndarray):
+        return B.fl.state(l, design)[..., 1:4]
+    import torch
+    assert B.b.pack, "only for packed numbers"
+    w = raw.view(L.nt, 24 * 256)[:, :2048].contiguous().view(torch.int64)
+    t = torch.stack([((w >> (21 * k)) & 0x1FFFFF).to(torch.float32) / 2097152 - 0.5 for k in range(3)], 1)
+    return t.reshape(L.nz, L.ny, L.nx, 3, 4, 8, 8).permute(0, 4, 1, 5, 2, 6, 3).reshape(4 * L.nz, 8 * L.ny, 8 * L.nx, 3)[:L.NZ, :L.NY, :L.NX]
+
+
+def slices(B, design, y, k):
+    """(vorticity along the span across the cut at node ``y`` [NZ, NX], the strongest along the machine's length [NZ, NY]), times ``k``."""
+    u = velocity(B, design)
+    if isinstance(u, np.ndarray):
+        w = vorticity(np.concatenate([u[..., :1], u], -1)) * k
+        return w[:, y, :, 1].astype(np.float16), np.sqrt((w ** 2).sum(-1)).max(2).astype(np.float16)
+    import torch
+    (xz, xy), (yz, yx), (zy, zx) = torch.gradient(u[..., 0], dim=(0, 1)), torch.gradient(u[..., 1], dim=(0, 2)), torch.gradient(u[..., 2], dim=(1, 2))
+    w = torch.stack([zy - yz, xz - zx, yx - xy], -1) * k
+    return w[:, y, :, 1].half().cpu().numpy(), w.norm(dim=-1).amax(2).half().cpu().numpy()
+
+
 def film(designs, medium, b, cells=48.0, tip=0.1, before=4.0, looks=48, cut=0.6, swim=False, room=0.25):
     """One dict a design: arrays over the last beat."""
     box = t3.reach(designs, medium, b, cells)
