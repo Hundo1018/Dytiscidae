@@ -1198,8 +1198,8 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 | `CMAES.converged` | property | 165 | `(self) -> bool` | True when further sampling is unlikely to find anything. |
 | `CMAES.state` | method | 169 | `(self) -> dict` | — |
 | `CMAES.tell` | method | 97 | `(self, pop: np.ndarray, scores: np.ndarray) -> None` | Update the distribution.  ``scores`` are maximised. |
-| `Emitter.rank_score` | method | 214 | `(self, status: str, fitness: float, previous: float) -> float` | Turn an archive outcome into something CMA-ES can maximise. |
-| `Emitter.yield_rate` | property | 230 | `(self) -> float` | — |
+| `Emitter.rank_score` | method | 217 | `(self, status: str, fitness: float, previous: float) -> float` | Turn an archive outcome into something CMA-ES can maximise. |
+| `Emitter.yield_rate` | property | 233 | `(self) -> float` | — |
 
 ## `evolution.critic` — `dytiscidae/evolution/critic.py`
 

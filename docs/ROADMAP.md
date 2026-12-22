@@ -7581,6 +7581,8 @@ single-process figure.
   weights, which is exactly what the distillation result says is necessary.
   The project is already MAP-Elites, it already discards every transition, and
   `evolution/cmaes.py` still holds an `Emitter` class nothing consumes.
+  (2026-12-22: the material-field search's `cma` arm consumes it,
+  `experiments/field/cross2d_search.py`; the module-graph search still does not.)
 - If a shared learner is revisited later: GePPO (arXiv 2111.00072) for
   principled sample reuse, APPO/IMPALA with V-trace for the 99.8%/0.1%
   simulation-to-learning cost ratio, dual-clip for the large negative advantages

@@ -209,8 +209,8 @@ def k_stream(typ: wp.array3d(dtype=int), g: wp.array4d(dtype=float), f: wp.array
                 if tn == T_IFACE:
                     part = wp.clamp(eps_[b, jj, ii], 0.0, 1.0)
                 give = (2.0 * back + push - 2.0 * w[k]) * part
-                hx -= float(cx[k]) * give
-                hy -= float(cy[k]) * give
+                hx += ubx * push * part - float(cx[k]) * give   # the momentum as the body sees it (fs2d.py, GALILEI)
+                hy += uby * push * part - float(cy[k]) * give
                 kx += 6.0 * w[k] * rho_[b, jj, ii] * part * float(cx[k] * cx[k])
                 ky += 6.0 * w[k] * rho_[b, jj, ii] * part * float(cy[k] * cy[k])
         Kx[b, j, i] = kx
@@ -512,8 +512,8 @@ def k_air_stream(typ: wp.array3d(dtype=int), a2: wp.array4d(dtype=float), a: wp.
                 if tn == T_IFACE:
                     part = 1.0 - wp.clamp(m[b, jj, ii] / rho_[b, jj, ii], 0.0, 1.0)
                 give = (2.0 * back + push - 2.0 * w[k]) * part
-                hx -= float(cx[k]) * give
-                hy -= float(cy[k]) * give
+                hx += wvx[b, j, i] * push * part - float(cx[k]) * give   # the momentum as the body sees it (fs2d.py, GALILEI)
+                hy += wvy[b, j, i] * push * part - float(cy[k]) * give
         Hx[b, j, i] = Hx[b, j, i] + r * hx
         Hy[b, j, i] = Hy[b, j, i] + r * hy
     if not is_air(t):

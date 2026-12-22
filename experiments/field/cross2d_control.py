@@ -94,7 +94,8 @@ def still_twin(z, slow, start=0.0):
 
 def rollout(z, slow, thetas, starts, twin=None):
     """Design ``z`` under each law of ``thetas`` from each of ``starts``, all in one batch (body = law x starts + start).
-    Returns the signed speed, the exit reading and whether it could be computed, each [laws, starts]."""
+    Returns the signed speed, the exit reading and whether it could be computed, each [laws, starts].  The exit is the stage's
+    reading (修訂十三): the share of the wetness the body floats at that it sheds at its driest moment, as a search's row has it."""
     import cross2d
     assert (cross2d.N_OBS, cross2d.MODES) == (N_OBS, MODES)
     thetas = np.atleast_2d(np.asarray(thetas, float))
@@ -108,7 +109,8 @@ def rollout(z, slow, thetas, starts, twin=None):
     BL = np.full(n, float(cross2d.BX * cross2d.H0))
     dx, swim, rise, w0, exit_, out_time = cross2d.read_afloat(A, T, BL, PERIODS)
     vx = dx / np.maximum(cross2d.read_afloat.until - 4.0, 1e-9) / BL
-    return dict(vx=vx.reshape(P, K), exit=np.asarray(exit_).reshape(P, K), failed=np.asarray(A["failed"]).reshape(P, K))
+    share = np.where(w0 >= 0.05, np.asarray(exit_) / np.maximum(w0, 0.05), np.nan)     # no share for a body that floats dry: not a zero
+    return dict(vx=vx.reshape(P, K), exit=share.reshape(P, K), failed=np.asarray(A["failed"]).reshape(P, K))
 
 
 def learn(out, norms_file, rows_file, row, generations, pop=12, starts=STARTS, seed=0, sigma0=0.3, rollout=rollout, twin=still_twin):

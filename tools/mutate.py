@@ -146,6 +146,121 @@ MUTATIONS: tuple = (
                "with a law worse than its own open-loop pattern",
         suites=("test_field::test_the_control_search_ranks_whole_episodes_and_keeps_only_what_beats_the_open_loop",), item="field search"),
     Mutation(
+        id="field-water-force-counted-in-the-lattice-frame-reference",
+        path="experiments/field/fs2d.py",
+        find="fx, fy = fx - CX[i] * give + bvx * carried, fy - CY[i] * give + bvy * carried",
+        replace="fx, fy = fx - CX[i] * give, fy - CY[i] * give",
+        defect="the reference counts the momentum a body exchanges with the water in the lattice's frame: the body is "
+               "also handed the momentum of the water passing its links, rho (u.n) u a unit of wet face, and a body at "
+               "a surface is pushed out of the water whichever way it moves",
+        suites=("test_field::test_a_body_moving_with_the_fluid_around_it_feels_no_force_from_it",), item="field search"),
+    Mutation(
+        id="field-water-force-counted-in-the-lattice-frame-kernels",
+        path="experiments/field/fs2d_wp.py",
+        find="                hx += ubx * push * part - float(cx[k]) * give   # the momentum as the body sees it (fs2d.py, GALILEI)\n"
+             "                hy += uby * push * part - float(cy[k]) * give",
+        replace="                hx -= float(cx[k]) * give\n"
+                "                hy -= float(cy[k]) * give",
+        defect="the kernels count the momentum a body exchanges with the water in the lattice's frame: light bodies "
+               "afloat are carried out of the water as du/dt ~ u^2 and lost (22 of 120, 2026-12-22)",
+        suites=("test_field::test_a_body_moving_with_the_fluid_around_it_feels_no_force_from_it",), item="field search"),
+    Mutation(
+        id="field-air-force-counted-in-the-lattice-frame-reference",
+        path="experiments/field/fs2d.py",
+        find="fx, fy = fx - CX[i] * give + (at(ux, OPP[i]) * push * part)[on].sum(), fy - CY[i] * give + (at(uy, OPP[i]) * push * part)[on].sum()",
+        replace="fx, fy = fx - CX[i] * give, fy - CY[i] * give",
+        defect="the reference counts the air's momentum on a body in the lattice's frame while the water's is counted in "
+               "the body's: the two sides of a body at a surface no longer answer to the same rule",
+        suites=("test_field::test_a_body_moving_with_the_fluid_around_it_feels_no_force_from_it",), item="field search"),
+    Mutation(
+        id="field-air-force-counted-in-the-lattice-frame-kernels",
+        path="experiments/field/fs2d_wp.py",
+        find="                hx += wvx[b, j, i] * push * part - float(cx[k]) * give   # the momentum as the body sees it (fs2d.py, GALILEI)\n"
+             "                hy += wvy[b, j, i] * push * part - float(cy[k]) * give",
+        replace="                hx -= float(cx[k]) * give\n"
+                "                hy -= float(cy[k]) * give",
+        defect="the kernels count the air's momentum on a body in the lattice's frame",
+        suites=("test_field::test_a_body_moving_with_the_fluid_around_it_feels_no_force_from_it",), item="field search"),
+    Mutation(
+        id="field-lost-body-rule-not-kept-every-step",
+        path="experiments/field/cross2d.py",
+        find="        wp.launch(k_fastest, dim=nodes, inputs=[self.V0, self.inv_m, self.top], device=d)\n",
+        replace="",
+        defect="no step's node speeds are kept: a body whose corner rings past what the fluid can follow is never "
+               "found lost, and its scores are read as if it had been computed",
+        suites=("test_field::test_a_node_too_fast_for_one_step_is_seen_at_the_next_reading",), item="field search"),
+    Mutation(
+        id="field-lost-body-rule-never-starts-afresh",
+        path="experiments/field/cross2d.py",
+        find="        v = self.top.numpy().copy()\n        self.top.zero_()\n",
+        replace="        v = self.top.numpy().copy()\n",
+        defect="the fastest step so far is reported at every later reading too",
+        suites=("test_field::test_a_node_too_fast_for_one_step_is_seen_at_the_next_reading",), item="field search"),
+    Mutation(
+        id="field-ascent-read-against-the-start-not-the-twin",
+        path="experiments/field/cross2d.py",
+        find='    ascend = (U["y"][-n:].mean(0) - V["y"][-n:].mean(0)) / SINK',
+        replace='    ascend = (U["y"][-n:].mean(0) - U["y"][0]) / SINK',
+        defect="the ascent is how far the body came up, not how much farther than its still twin: a light body that "
+               "floats up with its actuation off scores for it",
+        suites=("test_field::test_coming_up_from_under_water_is_read_against_a_still_twin_from_the_same_depth",), item="field search"),
+    Mutation(
+        id="field-ascent-starts-at-a-depth-that-depends-on-the-shape",
+        path="experiments/field/cross2d.py",
+        find='        return surface - SINK - (D["low"] + D["tall"]) * H0',
+        replace='        return surface - SINK - D["low"] * H0',
+        defect="the ascent starts with the body's lowest row, not its top, a fixed depth under the surface: a tall "
+               "body starts with its top out of the water and the stage is not the same task for every shape",
+        suites=("test_field::test_coming_up_from_under_water_is_read_against_a_still_twin_from_the_same_depth",), item="field search"),
+    Mutation(
+        id="field-ascent-scored-for-a-body-that-was-lost",
+        path="experiments/field/cross2d.py",
+        find="ascend=None if u_ else float(ascend[i]),",
+        replace="ascend=float(ascend[i]),",
+        defect="a body that could not be computed under water has an ascent score all the same: not computed is read "
+               "as a measurement",
+        suites=("test_field::test_coming_up_from_under_water_is_read_against_a_still_twin_from_the_same_depth",), item="field search"),
+    Mutation(
+        id="field-sail-gain-over-the-best-anywhere",
+        path="experiments/field/cross2d_search.py",
+        find="    floor = np.array([best.get(tuple(c), 0.0) for c in cells])",
+        replace="    floor = np.full(len(cells), max(best.values(), default=0.0))",
+        defect="the cell arm asks the model where the best design anywhere can be beaten, as the old arm did: a cell "
+               "with a poor best gets no proposals and the archive is not what is searched",
+        suites=("test_field::test_the_search_arms_ask_where_the_archive_gains_and_go_on_from_disk",), item="field search"),
+    Mutation(
+        id="field-emitter-ranked-by-score-not-by-the-archive",
+        path="experiments/field/cross2d_search.py",
+        find='    return -1.0 if status == "failed" else float(emitter.rank_score(status, c, previous))',
+        replace='    return -1.0 if status == "failed" else float(c)',
+        defect="an emitter's strategy is steered by how high a design scored, not by what it did to the archive: it "
+               "refines the design it started at instead of filling cells",
+        suites=("test_field::test_the_search_arms_ask_where_the_archive_gains_and_go_on_from_disk",), item="field search"),
+    Mutation(
+        id="field-emitters-not-kept-between-rounds",
+        path="experiments/field/cross2d_search.py",
+        find="        self.emit_path.write_bytes(pickle.dumps(self.emitters))\n",
+        replace="",
+        defect="the emitter arm's strategies are not on disk: a search started again begins new strategies and is no "
+               "longer the search that was stopped",
+        suites=("test_field::test_the_search_arms_ask_where_the_archive_gains_and_go_on_from_disk",), item="field search"),
+    Mutation(
+        id="field-task-level-not-used-as-the-bar",
+        path="experiments/field/cross2d_search.py",
+        find='            n["stages"][st].update(level=float(levels[st]), scale=float(levels[st]), threshold=float(levels[st]), pilot_90=scale)',
+        replace='            n["stages"][st].update(level=float(levels[st]), pilot_90=scale)',
+        defect="a stage's task level is written down and not used: a stage still counts as reached above the "
+               "median of random designs, and its score still tops out at twice their 90th percentile",
+        suites=("test_field::test_thresholds_come_from_the_still_body_and_the_pilot",), item="field search"),
+    Mutation(
+        id="field-actuation-follows-the-wetness-at-once",
+        path="experiments/field/cross2d.py",
+        find="        wets[b, j, i] = wets[b, j, i] + rate * (w - wets[b, j, i])",
+        replace="        wets[b, j, i] = w",
+        defect="a cell's actuation switches between its air and its water field the moment a splash reaches it: the "
+               "commanded strain jumps by its whole amplitude in a few steps and the body is struck by its own actuation",
+        suites=("test_field::test_the_wetness_an_actuation_goes_by_follows_its_surroundings_and_does_not_jump",), item="field search"),
+    Mutation(
         id="field-resume-starts-from-the-pilot",
         path="dytiscidae/adapters/trainers/field.py",
         find="            search.restore({k: v for k, v in payload.items()})\n",

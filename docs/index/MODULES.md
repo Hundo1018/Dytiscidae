@@ -2,7 +2,7 @@
 
 # Modules
 
-117 modules, 46,997 lines, 1,284 indexed symbols.
+117 modules, 47,000 lines, 1,284 indexed symbols.
 
 `depends on` lists modules of this project only; `third party` is
 the outside world.  The three packages named **inner** are the
@@ -124,7 +124,7 @@ is what makes a violation visible while reading.
 |---|---|---:|---|---|---|
 | `evolution.archive` | The MAP-Elites archive: a map of what is achievable, not a single winner. | 562 | — | `numpy` | — |
 | `evolution.auditor` | The third party: a check on both the designs and the judge. | 442 | — | `numpy` | — |
-| `evolution.cmaes` | CMA-ES for controller weights. | 231 | — | `numpy` | — |
+| `evolution.cmaes` | CMA-ES for controller weights. | 234 | — | `numpy` | — |
 | `evolution.critic` | The critic: a learned adversary trained to catch what cheap evaluation misses. | 435 | — | `numpy` | — |
 | `evolution.curator` | The curator: active management of the search, not just survival of the fittest. | 804 | — | `numpy` | `core.genome`, `evolution.archive` |
 | `evolution.curriculum` | Staged evaluation: learn one medium, then a crossing, then the chain. | 797 | — | `numpy` | — |

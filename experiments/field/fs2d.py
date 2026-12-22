@@ -141,9 +141,9 @@ class Tank:
             new_a[i] = np.where(src == WALL, s[OPP[i]], np.where((src == FLUID) | (src == BODY), s[OPP[i]] + push, at(s[i], OPP[i])))
             self.budget[0] += float(push[has & (src == FLUID)].sum())   # air pushed in or drawn out by the moving water
             on = has & (src == BODY)
-            if on.any():
+            if on.any():                                        # the momentum is counted as the body sees it (see ``step``)
                 give = ((s[OPP[i]] + new_a[i] - 2.0 * WQ[i]) * part)[on].sum()
-                fx, fy = fx - CX[i] * give, fy - CY[i] * give
+                fx, fy = fx - CX[i] * give + (at(ux, OPP[i]) * push * part)[on].sum(), fy - CY[i] * give + (at(uy, OPP[i]) * push * part)[on].sum()
         if self.body is not None:
             self.body.force_air = (self.r * fx, self.r * fy)
         self.a = np.where(has[None], new_a, feq(np.ones_like(rho), np.zeros_like(rho), np.zeros_like(rho)))
@@ -233,6 +233,15 @@ class Tank:
         fnew = np.empty_like(f)
         fnew[0] = fs[0]
         bvx, bvy = self.body.vel if self.body is not None else (0.0, 0.0)
+        # GALILEI.  The force on the body is the momentum its links exchange, and that momentum is counted as the body sees
+        # it: a population crossing a link moves at c - u against a body moving at u, not at c (Wen et al. 2014, J. Comput.
+        # Phys. 266:161; the same term in Guo et al. 2025, J. Comput. Phys. 114293, for floating bodies).  With c alone the
+        # body is also handed the momentum of the water that the moving-wall term passes through the link, rho (u.n) u a
+        # unit of face, though that water is only on its way into the cell the body is about to leave.  Round a body that
+        # is all under water this sums to nothing, which is why it went unseen; at a surface only the wet side has it.
+        # Measured 2026-12-22: a box rising, or sinking, at 0.05 with the water under it, nothing moving against anything,
+        # was pushed out of the water with 1.06 rho u^2 W, where W is its width; a light body afloat is carried by that
+        # push as du/dt ~ u^2 and is lost in a few hundred steps (22 of 120 afloat, none of 120 under water; run_diverge.py).
         fx = fy = 0.0
         part = np.where(typ == IFACE, np.clip(eps, 0.0, 1.0), 1.0)
         dmw = np.zeros_like(m)
@@ -245,7 +254,8 @@ class Tank:
                 on = wet & (src == BODY)
                 if on.any():                                    # what the link hands the body, over the pressure of still air; an interface
                     give = ((fs[OPP[i]] + fnew[i] - 2.0 * WQ[i]) * part)[on].sum()   # cell counts for the share of it that is water
-                    fx, fy = fx - CX[i] * give, fy - CY[i] * give
+                    carried = (push * part)[on].sum()           # the water the moving-wall term passes through the link in this step
+                    fx, fy = fx - CX[i] * give + bvx * carried, fy - CY[i] * give + bvy * carried   # GALILEI, above
                     dmw += np.where(on & (typ == IFACE), push * part, 0.0)
         m = m + dmw
         f = np.where(wet[None], fnew, fs)
