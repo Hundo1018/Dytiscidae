@@ -308,6 +308,18 @@ def machine(D, medium, cells, at, T=None, tip=0.1, **k):
     return dict(sheets=sh, body=body, at=at, kind=D.kind, period=sh[0].period)
 
 
+POOL = None                                                          # a multiprocessing pool, where there are processors to spare
+
+
+def _build(job):
+    return machine(*job[0], **job[1])
+
+
+def machines(jobs):
+    """`machine` for each (arguments, keywords), side by side where there is a `POOL`."""
+    return POOL.map(_build, jobs, chunksize=1) if POOL and len(jobs) > 2 else [_build(j) for j in jobs]
+
+
 # ---------------------------------------------------------------- how a stroke is read
 def angles(X, X0, chord=0.25, out=0.62):
     """Of points X [..., n1, n2, 3]: the angle (degrees) by which the tip has swept about the root across the sheet, and the angle by which the

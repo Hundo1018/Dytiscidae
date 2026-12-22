@@ -513,6 +513,9 @@ HD void band_patch(char* cb, const char* fb, const Level& F, const Level& C, con
 // stays stable, and what moves faster than the fluid's step is damped out instead of ringing against the exchange.
 // Between the sheet and the fluid stand markers, about one a fluid cell: their places are cubic in the points, what they carry
 // is bilinear.  A marker has a cover (its area, in cells) and a mass.
+#ifndef SHEETS
+#define SHEETS 2                                                 // a machine has at most so many
+#endif
 enum { SN = 256, SF = 41, SS = 6 };                            // points at most; numbers kept a point: fixed, and changing (place, velocity)
 enum { R11 = 0, R22 = 3, R12 = 6, K11 = 9, K22, K12, L1, KL1, L2, KL2, LD, LE, KD, MS, MA, ME, FIX, ACT, X00 = ACT + 15 };
 struct Shell {
@@ -873,7 +876,7 @@ HD void tally(i64* out, const float* B, V3 x, V3 J, V3 v) {
 }
 
 // One step of one shell: read the fluid, move, and say what each marker gives the fluid (js [3][stride] the impulses, xs [3][stride] where).
-//   P [SF][SN]: fixed numbers; S0, S1 [SS][SN]: the state before and after; PO, other: the same of the design's other shell (null: none)
+//   Hs, Ps [SHEETS][SF][SN], Ss [SHEETS][SS][SN]: the machine's sheets, their fixed numbers and their states before; me: which this is; S1: its state after
 //   mk [stride]: cover of its markers (the area they stand for);  ns [4][stride], E [SE][SN]: room, for `share_out`
 //   B: place, velocity and rate of turn about z of the body the clamped points ride on
 //   far: of the design's far field; its frame's acceleration pulls at the sheet as it does at the fluid
@@ -882,8 +885,10 @@ HD void tally(i64* out, const float* B, V3 x, V3 J, V3 v) {
 //   momentum gained by the sheet itself (3)
 enum { NO = 16 };
 struct Room { float X[3 * SN], V[3 * SN], F[3 * SN], M[9 * SN], A[6 * SN], C[3 * SN], Q[3 * SN], R[3 * SN], D[3 * SN], T[272]; int G[3 * SN]; };
-HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, const Shell& H, const float* P, const float* S0, float* S1, const Shell& HO, const float* PO, const float* other,
+HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, const Shell* Hs, const float* Ps, const float* Ss, int me, float* S1,
                    const float* mk, int stride, float* js, float* xs, float* ns, float* E, const float* far, const float* B, float t, i64* out, Room& W) {
+    const Shell H = Hs[me];
+    const float *P = Ps + (i64)me * SF * SN, *S0 = Ss + (i64)me * SS * SN;
     const int N = H.n1 * H.n2, marks = (H.n1 - 1) * H.q1 * (H.n2 - 1) * H.q2;
     const float QV = 16777216.0f;                              // 2^24 a unit of weight times velocity
     float *X = W.X, *V = W.V, *F = W.F, *M = W.M, *A = W.A, *C = W.C, *Q = W.Q, *R = W.R, *D = W.D;
@@ -911,12 +916,13 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
         V3 x = at(X, n), v = at(V, n), c = ms * (v + v3(far[3], far[4], far[5])) + (1.0f / QV) * v3(G[n], G[SN + n], G[2 * SN + n]);
         if (H.damp > 0.0f) c = c + (H.damp * ms) * ride(B, x);
         if (P[FIX * SN + n] > 0.5f && P[FIX * SN + n] < 1.5f) set(V, n, held(H, P, n, B, t + 1.0f) - x);       // 2: the driver has written the velocity
-        if (H.push > 0.0f) {                                   // what comes near: the other sheet, far parts of this one, mirrors
+        if (H.push > 0.0f) {                                   // what comes near: the other sheets, far parts of this one, mirrors
             int j = n % H.n2, i = n / H.n2, reach1 = (int)(2.0f * H.gap / H.a1) + 1, reach2 = (int)(2.0f * H.gap / H.a2) + 1;
-            for (int side = 0; side < 2; side++) {
-                const float *Q = side ? other : S0, *PQ = side ? PO : P;
-                if (!Q) continue;
-                for (int o = 0, m = side ? HO.n1 * HO.n2 : N; o < m; o++) {
+            for (int s = 0; s < SHEETS; s++) {
+                if (!Hs[s].on) continue;
+                const float *Q = Ss + (i64)s * SS * SN, *PQ = Ps + (i64)s * SF * SN;
+                int side = s != me;
+                for (int o = 0, m = Hs[s].n1 * Hs[s].n2; o < m; o++) {
                     V3 r = x - v3(Q[o], Q[SN + o], Q[2 * SN + o]);
                     float q = dot(r, r);
                     if (q >= H.gap * H.gap || q < 1e-8f) continue;
@@ -1091,10 +1097,13 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
 // Mv, a mass of no weight in the end, holds back a body much lighter than the water that moves with it, whose answer comes some steps late.
 //   q [16]: 1 if free now, M, Mv, copies, which axes (3, 0 or 1), a steady pull (3), steps of the finest level since the last time
 //   last [3]: what the sums were then;  way [4]: how far it has gone (3)
+// Faster than TOP, half the speed of sound, the lattice says nothing true any more (what drags starts to push), so there it goes on as it is
+#define TOP 0.29f
 HD void let_go(const float* q, const i64* o, const i64* b, i64* last, float* far, float* way) {
-    float k = q[2] / (q[1] + q[2]), n = q[10];
+    float k = q[2] / (q[1] + q[2]), n = q[10], was[3] = {far[0], far[1], far[2]};
     for (int c = 0; c < 3; c++) {
-        i64 sum = o[3 + c] + o[11 + c] + o[NO + 3 + c] + o[NO + 11 + c] + b[3 + c];
+        i64 sum = b[3 + c];
+        for (int s = 0; s < SHEETS; s++) sum += o[s * NO + 3 + c] + o[s * NO + 11 + c];
         float f = -(float)(sum - last[c]) / QF / n;
         last[c] = sum;
         if (q[0] < 0.5f) continue;
@@ -1102,13 +1111,14 @@ HD void let_go(const float* q, const i64* o, const i64* b, i64* last, float* far
         float a = q[4 + c] * ((q[3] * f + q[7 + c]) / (q[1] + q[2]) - k * far[3 + c]);
         far[3 + c] = -a; far[c] -= n * a;
     }
+    if (far[0] * far[0] + far[1] * far[1] + far[2] * far[2] > TOP * TOP) for (int c = 0; c < 3; c++) { far[c] = was[c]; far[3 + c] = 0.0f; }
 }
 
 // ---------------------------------------------------------------- on the GPU
 #ifdef __CUDACC__
 extern "C" __global__ void g_free(int designs, const float* q, const i64* out, const i64* bout, i64* last, float* fars, float* way) {
     int d = blockIdx.x * blockDim.x + threadIdx.x;
-    if (d < designs) let_go(q + 16 * d, out + 2 * NO * d, bout + NO * d, last + 4 * d, fars + FAR * d, way + 4 * d);
+    if (d < designs) let_go(q + 16 * d, out + SHEETS * NO * d, bout + NO * d, last + 4 * d, fars + FAR * d, way + 4 * d);
 }
 extern "C" __global__ void __launch_bounds__(256) g_step(const char* src, char* dst, const Level L0, const Sym* Ys, const float* fars, const float* r0, const float* r1, float w, int patches) {
     __shared__ float fs[27 * NC];
@@ -1121,15 +1131,14 @@ extern "C" __global__ void __launch_bounds__(256) g_step(const char* src, char* 
 extern "C" __global__ void __launch_bounds__(256) g_shells(const Level L, const Sym* Y, const char* buf, const Shell* H, const float* P, const float* S0, float* S1, const float* mk, int stride,
                                                             float* js, float* xs, float* ns, float* E, const float* fars, const float* bodies, const float* t, i64* out) {
     __shared__ Room W;
-    int q = blockIdx.x, d = q >> 1, o = q ^ 1;
+    int q = blockIdx.x, d = q / SHEETS, f = d * SHEETS;            // f: the machine's first sheet
     if (!H[q].on) return;
-    Shell h = H[q], ho = H[o];
-    shell_step(L, Y[d], (i64)d * L.nt, buf, h, P + (i64)q * SF * SN, S0 + (i64)q * SS * SN, S1 + (i64)q * SS * SN, ho, P + (i64)o * SF * SN, ho.on ? S0 + (i64)o * SS * SN : 0,
+    shell_step(L, Y[d], (i64)d * L.nt, buf, H + f, P + (i64)f * SF * SN, S0 + (i64)f * SS * SN, q - f, S1 + (i64)q * SS * SN,
                mk + (i64)q * stride, stride, js + (i64)q * 3 * stride, xs + (i64)q * 3 * stride, ns + (i64)q * 4 * stride, E + (i64)q * SE * SN, fars + FAR * d, bodies + 8 * d, t[d], out ? out + NO * q : 0, W);
 }
 // what the shells' markers give the fluid; then the rigid bodies, in two passes (all their markers read before any gives)
 extern "C" __global__ void g_give(const Level L, const Sym* Y, char* buf, const Shell* H, const float* mk, int stride, const float* js, const float* xs, i64* out) {
-    int q = blockIdx.x, d = q >> 1;
+    int q = blockIdx.x, d = q / SHEETS;
     if (!H[q].on) return;
     const float *j = js + (i64)q * 3 * stride, *x = xs + (i64)q * 3 * stride, *c = mk + (i64)q * stride;
     int marks = (H[q].n1 - 1) * H[q].q1 * (H[q].n2 - 1) * H[q].q2;
@@ -1213,7 +1222,7 @@ void c_step_card(const char* src, char* dst, const Level* L, const Sym* Y, const
     }
 }
 
-// every shell and rigid body of every design against the fluid in `buf` (null: no fluid).  shells: [design][2]; bodies: [design][8]; bm: [design][8][bstride] place, area, normal, friction
+// every shell and rigid body of every design against the fluid in `buf` (null: no fluid).  shells: [design][SHEETS]; bodies: [design][8]; bm: [design][8][bstride] place, area, normal, friction
 void c_shells(char* buf, const Level* L, const Sym* Y, int designs, const Shell* H, const float* P, const float* S0, float* S1, const float* mk, int stride, float* js, float* xs,
               float* ns, float* E, const float* far, const float* bodies, const float* bm, const int* bn, int bstride, float* bj, const float* t, i64* out, i64* bout) {
 #pragma omp parallel for schedule(dynamic, 1)
@@ -1222,14 +1231,14 @@ void c_shells(char* buf, const Level* L, const Sym* Y, int designs, const Shell*
         i64 base = (i64)d * L->nt;
         const float *B = bodies + 8 * d, *b = bm + (i64)d * 8 * bstride;
         float* bJ = bj + (i64)d * 3 * bstride;
-        for (int s = 0; s < 2; s++) {
-            i64 q = 2 * d + s, o = 2 * d + 1 - s;
-            if (H[q].on) shell_step(*L, Y[d], base, buf, H[q], P + q * SF * SN, S0 + q * SS * SN, S1 + q * SS * SN, H[o], P + o * SF * SN, H[o].on ? S0 + o * SS * SN : 0,
+        for (int s = 0; s < SHEETS; s++) {
+            i64 f = (i64)SHEETS * d, q = f + s;
+            if (H[q].on) shell_step(*L, Y[d], base, buf, H + f, P + f * SF * SN, S0 + f * SS * SN, s, S1 + q * SS * SN,
                                     mk + q * stride, stride, js + q * 3 * stride, xs + q * 3 * stride, ns + q * 4 * stride, E + q * SE * SN, far + FAR * d, B, t[d], out ? out + NO * q : 0, W);
         }
         if (!buf) continue;
-        for (int s = 0; s < 2; s++) {
-            i64 q = 2 * d + s;
+        for (int s = 0; s < SHEETS; s++) {
+            i64 q = (i64)SHEETS * d + s;
             if (!H[q].on) continue;
             const float *j = js + q * 3 * stride, *x = xs + q * 3 * stride, *c = mk + q * stride;
             int marks = (H[q].n1 - 1) * H[q].q1 * (H[q].n2 - 1) * H[q].q2;
@@ -1245,7 +1254,7 @@ void c_shells(char* buf, const Level* L, const Sym* Y, int designs, const Shell*
 }
 
 void c_free(int designs, const float* q, const i64* out, const i64* bout, i64* last, float* far, float* way) {
-    for (int d = 0; d < designs; d++) let_go(q + 16 * d, out + 2 * NO * d, bout + NO * d, last + 4 * d, far + FAR * d, way + 4 * d);
+    for (int d = 0; d < designs; d++) let_go(q + 16 * d, out + SHEETS * NO * d, bout + NO * d, last + 4 * d, far + FAR * d, way + 4 * d);
 }
 
 // the elastic force alone (for the modes of a sheet)

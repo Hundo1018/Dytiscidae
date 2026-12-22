@@ -250,7 +250,7 @@ def ellipsoid_marks(r, at=(0, 0, 0), step=1.2, keep=None, nu=None, edge=0.5):
 
 
 class Batch:
-    """Machines side by side.  ``machines``: dicts with ``sheets`` (one or two `Sheet`), and optionally ``body`` (marks [8, n] about the
+    """Machines side by side.  ``machines``: dicts with ``sheets`` (one or two `Sheet`, or as many as the solver was built for), and optionally ``body`` (marks [8, n] about the
     body's place), ``at`` (the body's place), ``kind`` (one word of `flow3.images`), ``far`` (velocity of the far field).
     ``nu``: the viscosity, one for all or one a design."""
 
@@ -258,33 +258,35 @@ class Batch:
         self.D = len(machines)
         self.fl = f3.Fluid(levels, designs=self.D, nu=nu, smag=smag, kinds=[m.get("kind", "open") for m in machines], backend=backend, axis=axis, sponge=sponge, spongek=spongek)
         self.b, self.machines = self.fl.b, machines
+        self.K = self.b.sheets                                  # room for sheets, a machine
+        assert max(len(m["sheets"]) for m in machines) <= self.K, "a machine has more sheets than the solver was built for"
         z = self.b.zeros
         self.stride = stride or max(len(s.mk) for m in machines for s in m["sheets"])
-        self.H = (f3.Shell * (2 * self.D))()
-        P, S, mk = np.zeros((2 * self.D, SF, SN), np.float32), np.zeros((2 * self.D, SS, SN), np.float32), np.zeros((2 * self.D, self.stride), np.float32)
+        self.H = (f3.Shell * (self.K * self.D))()
+        P, S, mk = np.zeros((self.K * self.D, SF, SN), np.float32), np.zeros((self.K * self.D, SS, SN), np.float32), np.zeros((self.K * self.D, self.stride), np.float32)
         bodies, far = np.zeros((self.D, 8), np.float32), np.zeros((self.D, f3.FAR), np.float32)
         far[:, 6] = nu
         nb = max([m["body"].shape[1] for m in machines if m.get("body") is not None] + [1])
         bm, bn = np.zeros((self.D, 8, nb), np.float32), np.zeros(self.D, np.int32)
         for d, m in enumerate(machines):
             for s, sh in enumerate(m["sheets"]):
-                self.H[2 * d + s] = sh.H
+                self.H[self.K * d + s] = sh.H
                 chord = sh.area / max(float(np.linalg.norm(np.diff(sh.X0.mean(1), axis=0), axis=-1).sum()), 1e-6)
-                self.H[2 * d + s].skin = SKIN * 1.328 * (float(far[d, 6]) / chord) ** 0.5            # Blasius, the mean over a chord, both faces
+                self.H[self.K * d + s].skin = SKIN * 1.328 * (float(far[d, 6]) / chord) ** 0.5            # Blasius, the mean over a chord, both faces
                 for name, v in zip(("root", "e1", "e2"), sh.hinge()):
                     for k in range(3):
-                        getattr(self.H[2 * d + s], name)[k] = v[k]
-                P[2 * d + s], S[2 * d + s] = sh.arrays()
-                mk[2 * d + s, :len(sh.mk)] = sh.mk
+                        getattr(self.H[self.K * d + s], name)[k] = v[k]
+                P[self.K * d + s], S[self.K * d + s] = sh.arrays()
+                mk[self.K * d + s, :len(sh.mk)] = sh.mk
             bodies[d, :3] = m.get("at", (0, 0, 0))
             far[d, :3] = m.get("far", (0, 0, 0))
             if m.get("body") is not None:
                 bn[d] = m["body"].shape[1]
                 bm[d, :, :bn[d]] = m["body"]
         self.P, self.S, self.mk, self.bodies, self.bm, self.bn = z(P.shape, np.float32), [z(S.shape, np.float32) for _ in range(2)], z(mk.shape, np.float32), z(bodies.shape, np.float32), z(bm.shape, np.float32), z(bn.shape, np.int32)
-        self.t, self.out, self.bout, self.nb, self.cur = z((self.D,), np.float32), z((2 * self.D, OUT), np.int64), z((self.D, OUT), np.int64), nb, 0
-        self.js, self.xs, self.bj = z((2 * self.D, 3, self.stride), np.float32), z((2 * self.D, 3, self.stride), np.float32), z((self.D, 3, nb), np.float32)
-        self.ns, self.E = z((2 * self.D, 4, self.stride), np.float32), z((2 * self.D, SE, SN), np.float32)
+        self.t, self.out, self.bout, self.nb, self.cur = z((self.D,), np.float32), z((self.K * self.D, OUT), np.int64), z((self.D, OUT), np.int64), nb, 0
+        self.js, self.xs, self.bj = z((self.K * self.D, 3, self.stride), np.float32), z((self.K * self.D, 3, self.stride), np.float32), z((self.D, 3, nb), np.float32)
+        self.ns, self.E = z((self.K * self.D, 4, self.stride), np.float32), z((self.K * self.D, SE, SN), np.float32)
         for a, v in ((self.P, P), (self.S[0], S), (self.S[1], S), (self.mk, mk), (self.bodies, bodies), (self.bm, bm), (self.bn, bn), (self.fl.far, far)):
             self.b.put(a, v)
         self.fl.still(far[:, :3])
@@ -300,7 +302,7 @@ class Batch:
         kind = self.machines[design].get("kind", "open")
         can = np.prod([n.get(w, (1, 1, 1)) for w in kind.split("+")], axis=0)
         if not self.loose[design, 0]:                                # what it has given the fluid up to now is not to pull at it
-            o, b = self.b.get(self.out[2 * design:2 * design + 2]), self.b.get(self.bout[design])
+            o, b = self.b.get(self.out[self.K * design:self.K * (design + 1)]), self.b.get(self.bout[design])
             self.b.put(self.last[design], np.append(o[:, 3:6].sum(0) + o[:, 11:14].sum(0) + b[3:6], 0))
         self.loose[design, :10] = [1, mass, held, f3.copies(kind), *(can * np.asarray(axes)), *pull]
         self.b.put(self.q, self.loose)
@@ -310,7 +312,7 @@ class Batch:
         return np.concatenate([-self.b.get(self.fl.far)[:, :3], self.b.get(self.way)[:, :3]], 1)
 
     def drive(self, shell, table):
-        """Move the points marked 2 of sheet ``shell`` (2 x design + 0 or 1), its first rows or all of them, along ``table`` [steps, n1, n2, 3]:
+        """Move the points marked 2 of sheet ``shell`` (K x design + its number), its first rows or all of them, along ``table`` [steps, n1, n2, 3]:
         where they are, step by step, over and over.  The whole sheet starts at the table's first."""
         t = np.zeros((len(table), 3, SN), np.float32)
         t[:, :, :table.shape[1] * table.shape[2]] = np.asarray(table, np.float64).reshape(len(table), -1, 3).transpose(0, 2, 1)
@@ -319,7 +321,7 @@ class Batch:
         v[:, :, :table.shape[1] * table.shape[2]] = move.reshape(len(table), -1, 3).transpose(0, 2, 1)
         a = self.b.zeros((len(table), 6, SN), np.float32)
         self.b.put(a, np.concatenate([t, v], 1))
-        self.driven[shell] = (a, int((self.machines[shell // 2]["sheets"][shell % 2].fx == 2).sum()))
+        self.driven[shell] = (a, int((self.machines[shell // self.K]["sheets"][shell % self.K].fx == 2).sum()))
         for S in self.S:
             S[shell, :3] = a[0, :3]
 
@@ -347,17 +349,17 @@ class Batch:
 
     def places(self, design=0):
         """The points of a design's shells now: a list of [n1, n2, 3]."""
-        S = self.b.get(self.S[self.cur][2 * design:2 * design + 2])
+        S = self.b.get(self.S[self.cur][self.K * design:self.K * (design + 1)])
         return [np.array(S[s, :3, :sh.n1 * sh.n2]).T.reshape(sh.n1, sh.n2, 3) for s, sh in enumerate(self.machines[design]["sheets"])]
 
     def read(self, reset=True):
-        """[design, part, 16] with parts the two shells and the rigid body, since the last reset, of what stands in the box: muscle work (positive parts, net), markers
+        """[design, part, 16] with parts the shells and, last, the rigid body, since the last reset, of what stands in the box: muscle work (positive parts, net), markers
         outside the box, impulse on the fluid (3), its moment about the body's place (3), its work on the fluid, solver steps, momentum gained by
         the sheet (3), -, -."""
-        now = np.concatenate([self.b.get(self.out).reshape(self.D, 2, OUT), self.b.get(self.bout)[:, None]], 1)
+        now = np.concatenate([self.b.get(self.out).reshape(self.D, self.K, OUT), self.b.get(self.bout)[:, None]], 1)
         o = (now - self.seen).astype(np.float64)
         o[..., [0, 1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13]] /= 1099511627776.0
-        o[:, :2, :2] *= np.array([h.share for h in self.H]).reshape(self.D, 2, 1)                   # (the rest is counted with its share already)
+        o[:, :-1, :2] *= np.array([h.share for h in self.H]).reshape(self.D, self.K, 1)                   # (the rest is counted with its share already)
         if reset:
             self.seen = now
         return o

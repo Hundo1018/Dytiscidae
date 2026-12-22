@@ -84,7 +84,7 @@ class Run:
     def __init__(self, jobs, cells, levels, origin, axis=None, backend=None, tip=0.1, smag=0.02, sponge=6, spongek=0.3, nu=None, far=None, looks=24, **k):
         self.jobs, self.cells, self.looks = jobs, cells, looks
         self.b = backend or f3.backend(1)
-        M = [d3.machine(D, m, cells, origin, tip=tip, **k) for D, m in jobs]
+        M = d3.machines([((D, m, cells, origin), dict(k, tip=tip)) for D, m in jobs])
         for i, m in enumerate(M):
             if far is not None:
                 m["far"] = far[i]
@@ -131,14 +131,15 @@ class Run:
             self.B.free(d, max(mass[d], 0.0) / (rho * dx ** 3), held * with_it, axes, f)
         return self
 
-    def pace(self, d, beats=1.0):
-        """Mean velocity of a free machine over its last ``beats``, m/s [3]."""
+    def pace(self, d, beats=1.0, end=None):
+        """Mean velocity of a free machine over its last ``beats`` (up to ``end``), m/s [3]."""
         D, medium = self.jobs[d]
         dx, dt, _ = d3.units(D, medium, self.cells, self.T[d])
         t = np.array(self.at, float)
         way = np.array([q[d, 3:6] for q in self.gone])
-        t0 = t[-1] - beats * self.T[d]
-        return (way[-1] - np.array([np.interp(t0, t, way[:, c]) for c in range(3)])) / (t[-1] - t0) * dx / dt
+        t1 = t[-1] if end is None else end * self.T[d]
+        t0 = t1 - beats * self.T[d]
+        return np.array([np.interp(t1, t, way[:, c]) - np.interp(t0, t, way[:, c]) for c in range(3)]) / (t1 - t0) * dx / dt
 
     def series(self, d):
         """(time in beats at the end of each look, steps in it, readings [look, part, 16]) of job ``d``."""
@@ -147,21 +148,21 @@ class Run:
 
     def mean(self, d, beats=1.0, end=None):
         """Mean over the last ``beats`` whole beats: (impulse a step on the fluid [part, 3], work on the fluid a step [part], muscle work a step,
-        positive parts and net [2 shells])."""
+        positive parts and net [shells])."""
         t, n, r = self.series(d)
         end = t[-1] if end is None else end
         edge = np.concatenate([[0], t])
         w = np.clip(np.minimum(edge[1:], end) - np.maximum(edge[:-1], end - beats), 0, None) / np.diff(edge)      # share of each look inside
         steps = (w * n).sum()
         s = (w[:, None, None] * r).sum(0) / steps
-        return s[:, 3:6], s[:, 9], s[:2, 0], s[:2, 1]
+        return s[:, 3:6], s[:, 9], s[:-1, 0], s[:-1, 1]
 
     def places(self, d, shell=0, beats=1.0):
         """[look, n1, n2, 3] of a sheet over the last beats."""
         sh = self.M[d]["sheets"][shell]
         t = np.array(self.at) / self.T[d]
         keep = np.where(t > t[-1] - beats - 1e-9)[0]
-        return np.array([self.shape[k][2 * d + shell, :, :sh.n1 * sh.n2].T.reshape(sh.n1, sh.n2, 3) for k in keep])
+        return np.array([self.shape[k][self.B.K * d + shell, :, :sh.n1 * sh.n2].T.reshape(sh.n1, sh.n2, 3) for k in keep])
 
 
     def reading(self, d, beats=1.0, end=None):

@@ -29,7 +29,8 @@ def _nvrtc():
 class Cuda:
     name = "cuda"
 
-    def __init__(self, pack=0, source=None, defines=(), keep=False):
+    def __init__(self, pack=0, source=None, defines=(), keep=False, sheets=2):
+        self.sheets, defines = sheets, (*defines, f"-DSHEETS={sheets}")
         torch.cuda.init()
         torch.zeros(1, device="cuda")                              # makes torch's context the current one
         self.cu, self.pack, self.fn, self.uploads, self.lists, self.clock = ct.CDLL("libcuda.so.1"), pack, {}, {}, {}, None
@@ -115,9 +116,9 @@ class Cuda:
         elif name == "shells":
             buf, L, Y, designs, H, P, S0, S1, mk, stride, js, xs, ns, E, far, bodies, bm, bn, bstride, bj, t, out, bout = a
             Y, H = self.up(Y), self.up(H)
-            self.launch("g_shells", 2 * designs, 256, L, Y, buf, H, P, S0, S1, mk, stride, js, xs, ns, E, far, bodies, t, out)
+            self.launch("g_shells", self.sheets * designs, 256, L, Y, buf, H, P, S0, S1, mk, stride, js, xs, ns, E, far, bodies, t, out)
             if buf is not None:
-                self.launch("g_give", 2 * designs, 128, L, Y, buf, H, mk, stride, js, xs, out)
+                self.launch("g_give", self.sheets * designs, 128, L, Y, buf, H, mk, stride, js, xs, out)
                 self.launch("g_body", designs, 128, L, Y, buf, bodies, bm, bn, bstride, bj, bout, 0)
                 self.launch("g_body", designs, 128, L, Y, buf, bodies, bm, bn, bstride, bj, bout, 1)
         elif name == "free":

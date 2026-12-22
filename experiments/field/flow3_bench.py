@@ -85,7 +85,7 @@ def same(backend, steps=300):
     N.t[...] = 700.0                                                  # in the middle of its beat
     N.advance(60)
     r = N.read(False)[1]
-    return dict(free=np.array(out), nested=np.concatenate([N.places(1)[0].reshape(-1), r[0, 3:10], r[2, 3:10]]), fine=N.fl.state(0, 1)[::4, ::4, ::4], coarse=N.fl.state(1, 1)[::4, ::4, ::4])
+    return dict(free=np.array(out), nested=np.concatenate([N.places(1)[0].reshape(-1), r[0, 3:10], r[-1, 3:10]]), fine=N.fl.state(0, 1)[::4, ::4, ::4], coarse=N.fl.state(1, 1)[::4, ::4, ::4])
 
 
 def machines(designs, R=48.0):

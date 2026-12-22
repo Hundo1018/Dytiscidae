@@ -128,7 +128,8 @@ class Cpu:
     """`flow3.h` by g++, called through ctypes; arrays are numpy's."""
     name = "cpu"
 
-    def __init__(self, pack=0, defines=()):
+    def __init__(self, pack=0, defines=(), sheets=2):
+        self.sheets, defines = sheets, (*defines, f"-DSHEETS={sheets}")
         src = (HERE / "flow3.h").read_text()
         flags = ["-std=c++17", "-O3", "-march=native", "-ffast-math", "-fno-unsafe-math-optimizations", "-fopenmp", "-shared", "-fPIC", f"-DPACK={pack}", *defines]
         tag = hashlib.sha256((src + str(flags)).encode()).hexdigest()[:16]
@@ -167,16 +168,16 @@ class Cpu:
         a[...] = v
 
 
-def backend(pack=1, defines=()):
-    """The card if this machine has one, else the processor."""
+def backend(pack=1, defines=(), sheets=2):
+    """The card if this machine has one, else the processor.  ``sheets``: a machine has at most so many."""
     try:
         import torch
         if torch.cuda.is_available():
             from flow3_cuda import Cuda
-            return Cuda(pack, defines=defines)
+            return Cuda(pack, defines=defines, sheets=sheets)
     except ImportError:
         pass
-    return Cpu(pack, defines)
+    return Cpu(pack, defines, sheets)
 
 
 class Fluid:
