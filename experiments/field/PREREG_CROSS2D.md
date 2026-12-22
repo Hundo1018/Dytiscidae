@@ -635,7 +635,7 @@ python run_blocks.py /v/out/blk1 results/c2d_p3/norms.json --minutes 50 --code 0
 
 要上傳的：`experiments/field/*.py`、`results/c2d_p3/norms.json`、`results/c2d_shape/fit3.json` 與 `fit3_steep.json`、`dytiscidae/evolution/`（與它的 `__init__.py`）。沙盒時限 3,600 秒。
 
-## 修訂十八（2026-12-22 22:56，跑之前寫）：搜尋開始之前，先確定方法沒問題
+## 修訂十八（2026-12-22 22:54，跑之前寫）：搜尋開始之前，先確定方法沒問題
 
 使用者 22:52：「只要你能確定當前的方法沒問題就可以開始，並且我也會同意你確定沒問題的花費的」。所以付費的搜尋分兩步，第一步（約 0.4 美元）只回答「能不能確定」，沒過就不開始第二步。
 

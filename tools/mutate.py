@@ -487,6 +487,14 @@ MUTATIONS: tuple = (
                "best is best on that grid only",
         suites=("test_field::test_a_grid_that_puts_bodies_in_another_order_than_a_finer_one_is_not_searched_on",), item="field search"),
     Mutation(
+        id="field-block-goes-on-with-what-a-finer-grid-denies",
+        path="experiments/field/run_blocks.py",
+        find='                if finer is None or finer < b["need"]:\n',
+        replace="                if False:\n",
+        defect="a body that flies on the search's grid and not on one twice as fine is given its water and surface fields "
+               "all the same",
+        suites=("test_field::test_a_design_is_made_in_blocks_each_leaving_what_the_others_found",), item="field search"),
+    Mutation(
         id="field-support-counted-as-lift",
         path="experiments/field/cross2d.py",
         find="        given = given - prop\n",

@@ -1343,6 +1343,21 @@ def test_a_design_is_made_in_blocks_each_leaving_what_the_others_found() -> None
         poor = (dict(blocks[0], need=2.0),) + blocks[1:]
         done, rep = rb.run(root / "c", norms, one, seed=3, blocks=poor, cross2d=c, evaluate=ev, sigma=0.2)
         check("a first block that does not reach what the next need ends the run, and says so", done and len(rep) == 1 and "under the 2.0" in rep[0]["stopped"] and [r["name"] for r in cs.load(root / "c" / "final.jsonl")] == ["start", "after air", "after air, still"], str(rep))
+        marked, asked = (dict(blocks[0], confirm=True, need=-0.9),) + blocks[1:], []
+        for finer, n_rows in ((0.4, 5), (-0.95, 3), (None, 3)):
+            asked.clear()
+            done, rep = rb.run(root / f"e{finer}", norms, one, seed=3, blocks=marked, cross2d=c, evaluate=ev, sigma=0.2, confirm=lambda z: asked.append(np.array(z)) or finer)
+            rows = cs.load(root / f"e{finer}" / "final.jsonl")
+            check(f"the first block's best is asked once on a finer grid; {finer} there: {'the blocks after it follow' if n_rows == 5 else 'the run ends there'}",
+                  done and len(asked) == 1 and np.array_equal(asked[0], rows[1]["z"]) and len(rows) == n_rows and rep[0]["finer_grid"] == finer and ("stopped" in rep[0]) == (n_rows == 3), str((len(asked), len(rows), rep[0])))
+        import run_open_air as ra
+        kept_check, times = ra.check, []
+        try:
+            ra.check = lambda out, g_, spec, D=None: times.append(int(D["solid"].sum())) or dict(read=dict(lift_fine=0.7 + len(times)))
+            ask = rb.flight_check(root, c)
+            check("the flight check of one design is asked once however often a run is started again, and of another again", [ask(aim), ask(aim), rb.flight_check(root, c)(aim), ask(-aim)] == [1.7, 1.7, 1.7, 2.7] and len(times) == 2, str(times))
+        finally:
+            ra.check = kept_check
         ends = lambda Z, episodes=None, **kw: [dict(r, failed=episodes == "UV", failed_in="UV" if episodes == "UV" else "") for r in ev(Z, episodes=episodes, **kw)]
         done, rep = rb.run(root / "d", norms, one, seed=3, blocks=blocks, cross2d=c, evaluate=ends, sigma=0.2)
         check("a block none of whose designs can be computed ends the run with what the blocks before it found", done and [r.get("stopped") for r in rep] == [None, "none of its designs could be computed"] and

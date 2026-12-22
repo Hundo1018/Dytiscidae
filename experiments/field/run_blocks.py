@@ -16,12 +16,13 @@ before it:
     2  ascent       its water field
     3  water, exit  its crossing field, by the stage it does worse of the two
 
-A block may say what its best design must read for the next to be worth its cost (``need``) and how much longer it may go on
-while it is still rising (``more``, ``rise``).  At the end the start and each block's best design are computed through every
+A block may say what its best design must read for the next to be worth its cost (``need``), on a grid twice as fine too
+(``confirm``), and how much longer it may go on while it is still rising (``more``, ``rise``).  The first block's best is asked
+there and then what a body is asked before it counts as one that flies (check.json: `run_open_air.check`): the blocks after it
+change nothing that a dry body feels.  At the end the start and each block's best design are computed through every
 episode, from every start the norms name, and the last one also with its actuation off (final.jsonl); and what films of the
 start and of the last design are painted from is kept (film_start_air.npz, film_last_air.npz, ..._under.npz, ..._afloat.npz:
-render_frames.py paints them where a plotting library is).  Then the start and the last design are asked what a body is asked
-before it counts as one that flies (check_start.json, check_last.json: `run_open_air.check`).
+render_frames.py paints them where a plotting library is).
 
 Everything is on disk as it is computed: started again in the same folder the run goes on where it stopped.  ``--minutes``
 running out, or a file named STOP in the folder, ends it at a generation's end.  PREREG_CROSS2D.md 修訂十五.
@@ -40,7 +41,7 @@ import cross2d_search as cs                                        # noqa: E402
 import run_stage_ceiling as rc                                     # noqa: E402
 
 BLOCKS = (
-    dict(stage="air", move=("shape", "stiffness", "air"), pop=16, generations=20, more=10, rise=0.05, need=0.5),
+    dict(stage="air", move=("shape", "stiffness", "air"), pop=16, generations=20, more=10, rise=0.05, need=0.5, confirm=True),
     dict(stage="ascent", move=("water",), pop=24, generations=10),
     dict(stage="water,exit", move=("crossing",), pop=12, generations=14),
 )
@@ -124,9 +125,26 @@ def keep_films(out, name, D, cross2d, a_period=20, only=("air", "under", "afloat
     return wrote
 
 
-def run(outdir, norms, starts, seed=0, minutes=None, blocks=BLOCKS, cross2d=None, evaluate=None, sigma=0.1, films=False):
+def flight_check(outdir, cross2d):
+    """What ``run`` confirms a block's best design by: `run_open_air.check`, kept in ``check.json`` with the vector it was asked
+    of, so that a run started again does not ask twice; returns the lift on the grid twice as fine."""
+    import run_open_air as ro
+    path = Path(outdir) / "check.json"
+
+    def ask(z):
+        key = [float(v) for v in z]
+        got = json.loads(path.read_text()) if path.exists() else {}
+        if got.get("z") != key:
+            got = dict(ro.check(path, cross2d.G_DIV, "after air", D=cross2d.decode(np.array(key)[None])), z=key)
+            path.write_text(json.dumps(got, indent=1))
+        return got["read"]["lift_fine"]
+    return ask
+
+
+def run(outdir, norms, starts, seed=0, minutes=None, blocks=BLOCKS, cross2d=None, evaluate=None, sigma=0.1, films=False, confirm=None):
     """The blocks one after another from the best (`best_start`) of ``starts``, pairs of a name and a design vector.  ``evaluate(Z, draws=, episodes=, still=)`` -> rows is
-    `cross2d.evaluate` unless a test gives another.  ``films``: keep what films of the first and the last design need."""
+    `cross2d.evaluate` unless a test gives another.  ``films``: keep what films of the first and the last design need.
+    ``confirm(z)`` -> what the best design of a block marked so reads on a grid twice as fine (`flight_check`)."""
     out, t0 = Path(outdir), time.time()
     out.mkdir(parents=True, exist_ok=True)
     draws, ladder = tuple(norms.get("draws", (0.0,))), tuple(norms.get("ladder", (1.0,)))
@@ -157,6 +175,12 @@ def run(outdir, norms, starts, seed=0, minutes=None, blocks=BLOCKS, cross2d=None
                 report[-1]["stopped"] = f"the best reads {first}, under the {b['need']} the next blocks need"
                 print(report[-1]["stopped"], flush=True)
                 break
+            if b.get("confirm") and confirm is not None:
+                finer = report[-1]["finer_grid"] = confirm(z)
+                if finer is None or finer < b["need"]:
+                    report[-1]["stopped"] = f"on a grid twice as fine the best reads {finer}, under the {b['need']} the next blocks need"
+                    print(report[-1]["stopped"], flush=True)
+                    break
         if not go_on():
             raise OutOfTime
         rows = evaluate(np.array([v for _, v in made]), draws=draws)
@@ -210,9 +234,4 @@ if __name__ == "__main__":
     for k in reps:                                              # the vectors' own representation; the norms give the gravity, the draws and the time step
         cross2d.representation(k)
     print(dict(start=start, g_div=float(cross2d.G_DIV), rep=int(cross2d.REP), blocks=[(b["stage"], b["move"], b["pop"], b["generations"]) for b in BLOCKS], **kw), flush=True)
-    done, _ = run(a[1], n, [(q.split("/")[-1], rc.start_vector(q, cross2d)) for q in starts], cross2d=cross2d, films=True, **kw)
-    if done:
-        import run_open_air as ro
-        g, rows = cross2d.G_DIV, cs.load(Path(a[1]) / "final.jsonl")
-        for name, r in (("start", rows[0]), ("last", rows[-2])):    # the last row is the last design's with its actuation off
-            ro.check(Path(a[1]) / f"check_{name}.json", g, r["name"], D=cross2d.decode(np.array(r["z"], float)[None]))
+    run(a[1], n, [(q.split("/")[-1], rc.start_vector(q, cross2d)) for q in starts], cross2d=cross2d, films=True, confirm=flight_check(a[1], cross2d), **kw)
