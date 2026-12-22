@@ -1,0 +1,11 @@
+Warp 1.20.1 initialized:
+   CUDA Toolkit 13.4, Driver 13.5
+   Devices:
+     "cpu"      : "CPU"
+     "cuda:0"   : "NVIDIA RTX PRO 6000 Blackwell Server Edition" (95 GiB, sm_120, mempool enabled)
+   Kernel cache:
+     /root/.cache/warp/1.20.1
+code bcec7f4dac9a
+Module __main__ 99fb23f load on device 'cuda:0' took 3155.82 ms  (compiled)
+Module fs2d_wp e73ef8f load on device 'cuda:0' took 11049.03 ms  (compiled)
+{'n': 32, 'wall_s': 461.5, 's_a_design': 14.42, 'g_div': 64.0, 'rep': 2, 'draws': [0.0, 0.1, 0.2, 0.3], 'once': 'TBCGUV', 'failed': 0, 'empty': 0, 'computed_at': {'1.0': 32}, 'swim': [0.0, 0.0011, 0.0037, 0.029], 'rise': [-0.0014, 0.0005, 0.0069, 0.0147], 'air': [nan, nan, nan, nan], 'dive': [nan, nan, nan, nan], 'exit': [0.0, 0.0006, 0.0192, 0.0316], 'out_time': [0.0, 0.0, 0.0, 0.0], 'hold': [-0.0114, -0.0, 0.0013, 0.0071], 'glide': [0.0, 0.0004, 0.0038, 0.0108], 'soar': [-0.0299, 0.0106, 0.0335, 0.0378], 'ascend': [-0.1435, -0.0022, 0.0615, 0.1387], 'ascend_alone': [0.0067, 0.2135, 0.2853, 0.3892]}
