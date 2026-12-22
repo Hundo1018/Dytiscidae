@@ -548,12 +548,49 @@ def test_the_switch_can_change_between_two_steps() -> None:
 # ----------------------------------------------------------------------- main
 
 
+@needs_the_stack
+def test_the_motors_energy_does_not_follow_the_time_step() -> None:
+    """The same half-second of flapping at steps of 1 and 0.1 ms.  ``Machine.step`` reads the energy from the torque the
+    implicit step applied; read from ``actuator_force``, which is formed before it, the coarse step's is far too high
+    (T5e's hover: 2,330 W/kg at 1 ms against 1,096 at 0.1 ms, 2026-12-23)."""
+    import tempfile
+
+    import numpy as np
+    print("\n[the flapper's motor energy at two time steps]")
+    sys.path.insert(0, str(ROOT / "experiments" / "flapper"))
+    import s0b_t5e_machine as M
+    kept, M.CALIB = M.CALIB, Path(tempfile.mkdtemp()) / "calib.json"      # `make` stores what it finds; not into the results
+    try:
+        got = {}
+        for dt in (1e-3, 1e-4):
+            mc = M.make("air", motor="x4", fill=0.0, dt=dt, pose=dict(x=0, y=0, z=3.0, vx=0, vz=0.0))
+            n, w = len(mc.aid), 2.0 * np.pi * 6.0
+            _, N, _, _, w0ts = mc._motor_constants()
+            lo, hi = mc.m.jnt_range[mc.jid, 0], mc.m.jnt_range[mc.jid, 1]
+            lo, hi = np.where(hi <= lo, -0.5, lo), np.where(hi <= lo, 0.5, hi)
+            mid, half, ph = 0.5 * (lo + hi), 0.3 * (hi - lo), 0.7 * np.arange(n)
+            before = 0.0                                                   # what the reading of before 2026-12-23 books
+            for k in range(int(round(0.35 / dt))):
+                t = k * dt
+                v0 = mc.d.qvel[mc.dof].copy()
+                mc.step(mid + half * np.sin(w * t + ph) * min(1.0, t / 0.1), half * w * np.cos(w * t + ph) * min(1.0, t / 0.1))
+                f = mc.d.actuator_force[mc.aid]
+                before += float((f * v0 + (f / N) ** 2 * w0ts).sum()) * dt
+            got[dt] = (float(mc.E_elec.sum()), before)
+        (a, old_a), (b, old_b) = got[1e-3], got[1e-4]
+        check("the energy at 1 ms is that at 0.1 ms within 8 %", abs(a / b - 1.0) <= 0.08, f"{a:.1f} against {b:.1f} J ({a / b - 1:+.1%})")
+        check("read from actuator_force it is not, so this check can tell", old_a / old_b - 1.0 > 0.16, f"{old_a:.1f} against {old_b:.1f} J ({old_a / old_b - 1:+.1%})")
+    finally:
+        M.CALIB = kept
+
+
 def main() -> int:
     print("=" * 68)
     print("fluid_jit: the compiled fluid step against the numpy one")
     print("=" * 68)
     tests = (test_the_reductions_are_numpys, test_the_coefficient_kernels_are_the_numpy_laws,
-             test_the_flapper_steps_the_same_on_both_paths, test_seed_plans_step_the_same_on_both_paths,
+             test_the_flapper_steps_the_same_on_both_paths, test_the_motors_energy_does_not_follow_the_time_step,
+             test_seed_plans_step_the_same_on_both_paths,
              test_every_solver_option_takes_the_same_branch, test_the_switch_can_change_between_two_steps)
     for test in tests:
         test()

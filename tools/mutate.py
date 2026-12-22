@@ -2080,6 +2080,15 @@ MUTATIONS: tuple = (
         suites=("test_fluid_jit::test_the_flapper_steps_the_same_on_both_paths", "test_fluid_jit"),
         item="compiled fluid step"),
     Mutation(
+        id="motor-energy-from-the-torque-before-the-step",
+        path="experiments/flapper/mission.py",
+        find="tau = np.where(lim, f, f - self.kv * (v1 - v0))",
+        replace="tau = f",
+        defect="the flapper's electrical energy is read from the actuator force formed before the implicit step, not from "
+               "the torque the step applied: at 1 ms T5e's hover reads 2,330 W/kg in place of 1,017",
+        suites=("test_fluid_jit::test_the_motors_energy_does_not_follow_the_time_step", "test_fluid_jit"),
+        item="flapper energy"),
+    Mutation(
         id="compiled-step-skips-the-entrainment-reaction",
         path="dytiscidae/physics/fluid_jit.py",
         find="    if (entrain == 2 and has_prev_rho) or (entrain == 1 and has_prev_mbody):",

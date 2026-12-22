@@ -2,7 +2,7 @@
 
 # Modules
 
-117 modules, 47,003 lines, 1,284 indexed symbols.
+117 modules, 47,043 lines, 1,284 indexed symbols.
 
 `depends on` lists modules of this project only; `third party` is
 the outside world.  The three packages named **inner** are the
@@ -156,8 +156,8 @@ is what makes a violation visible while reading.
 | module | responsibility | lines | entry | third party | depends on |
 |---|---|---:|---|---|---|
 | `physics.energy` | Electrical power train: actuators, battery, and the mission energy budget. | 441 | — | `numpy` | `physics.materials`, `physics.medium` |
-| `physics.fluid` | Quasi-steady blade-element fluid loads for flapping surfaces and bluff bodies. | 2162 | — | `mujoco`, `numpy` | `physics`, `physics.fluid_jit`, `physics.medium`, `physics.thin_plate_tables` |
-| `physics.fluid_jit` | Compiled mirrors of `fluid`'s per-strip arithmetic (numba). | 1043 | — | `numpy` | `physics`, `physics.thin_plate_tables` |
+| `physics.fluid` | Quasi-steady blade-element fluid loads for flapping surfaces and bluff bodies. | 2165 | — | `mujoco`, `numpy` | `physics`, `physics.fluid_jit`, `physics.medium`, `physics.thin_plate_tables` |
+| `physics.fluid_jit` | Compiled mirrors of `fluid`'s per-strip arithmetic (numba). | 1080 | — | `numpy` | `physics`, `physics.thin_plate_tables` |
 | `physics.jet` | Pulsed-jet propulsion: medusa bells and squid mantles. | 280 | — | `numpy` | `physics.medium` |
 | `physics.materials` | Material and component property database. | 257 | — | — | — |
 | `physics.medium` | Medium field: air above the free surface, water below, and the blended | 191 | — | `numpy` | — |

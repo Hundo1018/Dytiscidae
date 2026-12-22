@@ -185,8 +185,7 @@ def mission4(job) -> dict:
     tr, phases_out, ev = [], [], {}
     clamped_total = 0
     t_end = job.get("T", 200.0)
-    spike_thr, spikes, at_prev = job.get("spike_thr", 40.0), [], np.zeros(len(mc.aid))
-    E_prev, Es_prev = mc.E_elec.copy(), mc.E_shaft.copy()
+    spike_thr, spikes = job.get("spike_thr", 40.0), []
     abort = None
     q_prev = q_now.copy()
     _ft = np.zeros(6)
@@ -387,6 +386,7 @@ def mission4(job) -> dict:
         gr = dict(n=0, ncon=0, wing=0.0, skid=0.0, air=0, air_max=0, peak=0.0, ww_min=9.0, pk_wing=0.0, pk_skid=0.0, touches=[]) if job.get("ground_read") else None
         done = False
         k = 0
+        aN, aC, aD, aT = np.zeros(n), np.zeros(n), np.zeros(n), np.zeros(n)      # by hinge: net, copper, drawn, peak torque
         while not done:
             t = mc.t
             tp = t - t0
@@ -849,21 +849,17 @@ def mission4(job) -> dict:
                 f_n += 1
             q_prev = q
             k += 1
-            af = np.abs(d.actuator_force[mc.aid])
-            if af.max() > spike_thr and len(spikes) < 40 and (not spikes or mc.t - spikes[-1]["t"] > 0.02):
+            af = np.abs(mc.tau)
+            if len(spikes) < 40 and af.max() > spike_thr and (not spikes or mc.t - spikes[-1]["t"] > 0.02):
                 n_ = int(af.argmax())
-                spikes.append(dict(t=round(mc.t, 4), phase=pi, joint=int(n_), role=str(mc.role[n_]), tau=float(d.actuator_force[mc.aid][n_]),
+                spikes.append(dict(t=round(mc.t, 4), phase=pi, joint=int(n_), role=str(mc.role[n_]), tau=float(mc.tau[n_]),
                                    q=float(d.qpos[mc.qad][n_]), qd=float(d.qvel[mc.dof][n_]), q_target=float(q[n_]),
-                                   at_limit=bool(mc.at_limit[n_] > at_prev[n_]), sub=sub if kind == "fly" else None))
-            at_prev = mc.at_limit.copy()
-            dE_ = mc.E_elec - E_prev                           # electrical, copper loss in it (mission.step)
-            dS_ = mc.E_shaft - Es_prev
-            E_prev, Es_prev = mc.E_elec.copy(), mc.E_shaft.copy()
-            st["E_net"] += float(dE_.sum())
-            st["E_copper"] += float((dE_ - dS_).sum())
-            st["E_draw"] += float(dE_[dE_ > 0.0].sum())        # nothing given back by a motor that is driven
-            for r_ in roles:
-                st["tq"][r_] = max(st["tq"][r_], float(af[mc.role == r_].max()))
+                                   at_limit=bool(mc.lim[n_]), sub=sub if kind == "fly" else None))
+            dE_ = mc.dE                                        # electrical, copper loss in it (mission.step)
+            aN += dE_
+            aC += dE_ - mc.dS
+            aD += np.maximum(dE_, 0.0)                         # nothing given back by a motor that is driven
+            np.maximum(aT, af, out=aT)
             if s.diag.clamped:
                 st["clamped"] += 1
                 clamped_total += 1
@@ -950,6 +946,8 @@ def mission4(job) -> dict:
                 abort = dict(t=mc.t, why="qacc", phase=pi)
             if abort or mc.t >= t_end:
                 done = True
+        st.update(E_net=float(aN.sum()), E_copper=float(aC.sum()), E_draw=float(aD.sum()), tq={r_: float(aT[mc.role == r_].max()) for r_ in roles},
+                  E_draw_role={r_: float(aD[mc.role == r_].sum()) for r_ in roles}, E_copper_role={r_: float(aC[mc.role == r_].sum()) for r_ in roles})
         if kind == "surface" and bal.get("mode") == "heave":
             st["heave_stage_end"] = bal["stage"]
             st["rest"] = ev.get("rest")

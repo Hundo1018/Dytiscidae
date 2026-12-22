@@ -1071,8 +1071,11 @@ class ImplicitAeroDamping:
         so the cost is bodies x dofs instead of strips x dofs.  The per-strip
         form with ``np.cross`` was 15 s of an 82 s batched evaluation
         (2026-09-26); this is the same number to rounding (`_projected_strips`).
+        With the compiled step on, `fluid_jit._project` forms the same moments in a loop.
         """
         m = self.model
+        if _COMPILED is not None:
+            return _COMPILED._project(pos, body_id, m.body_rootid, data.subtree_com, data.cdof, self.anc, b)
         key = (id(body_id), len(body_id))
         if getattr(self, "_onehot_key", None) != key:
             # strips -> bodies, as a matrix: np.add.at was most of the cost

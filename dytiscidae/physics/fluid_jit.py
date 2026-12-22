@@ -39,8 +39,9 @@ What `_apply` does not do, and `fluid.FluidSolver._compiled_ready` therefore
 sends to the numpy path: a medium with waves or of another class,
 ``record_state``, an unknown ``stall_law`` or ``cop_law``, a section that is
 not a `SectionPolar`, panels that are not float64.  What stays in Python on
-both paths: `ImplicitAeroDamping.projected` (its matrix products are BLAS's,
-whose order a loop does not reproduce) and the writes into the model and data.
+both paths: the writes into the model and data.  `_project` is
+`ImplicitAeroDamping.projected` (2026-12-23); its sums run in a loop's order
+and not BLAS's, so it agrees to rounding and not to the bit.
 """
 from __future__ import annotations
 
@@ -535,6 +536,42 @@ def pack_section(section):
 
 
 # --------------------------------------------------------------- the step
+
+
+@njit(**_JIT)
+def _project(pos, body_id, rootid, subtree_com, cdof, anc, b):
+    """`ImplicitAeroDamping.projected`: per dof ``k``, ``sum_i b_i |lin_k + rot_k x r_i|^2`` over the strips on the
+    bodies it moves (``anc[body, k]``), formed from each body's moments of ``b``."""
+    nb, nv = anc.shape
+    M = np.zeros((nb, 10))                     # sum b, b x, b y, b z, b xx, b yy, b zz, b xy, b xz, b yz
+    for i in range(len(body_id)):
+        j = body_id[i]
+        c = subtree_com[rootid[j]]
+        x, y, z, w = pos[i, 0] - c[0], pos[i, 1] - c[1], pos[i, 2] - c[2], b[i]
+        M[j, 0] += w
+        M[j, 1] += w * x
+        M[j, 2] += w * y
+        M[j, 3] += w * z
+        M[j, 4] += w * x * x
+        M[j, 5] += w * y * y
+        M[j, 6] += w * z * z
+        M[j, 7] += w * x * y
+        M[j, 8] += w * x * z
+        M[j, 9] += w * y * z
+    out = np.zeros(nv)
+    for k in range(nv):
+        a0, a1, a2, l0, l1, l2 = cdof[k, 0], cdof[k, 1], cdof[k, 2], cdof[k, 3], cdof[k, 4], cdof[k, 5]
+        ll = l0 * l0 + l1 * l1 + l2 * l2
+        c0, c1, c2 = l1 * a2 - l2 * a1, l2 * a0 - l0 * a2, l0 * a1 - l1 * a0       # lin x rot
+        v = 0.0
+        for j in range(nb):
+            if anc[j, k] and M[j, 0] != 0.0:
+                xx, yy, zz = M[j, 4], M[j, 5], M[j, 6]
+                quad = (a0 * a0 * (yy + zz) + a1 * a1 * (xx + zz) + a2 * a2 * (xx + yy)
+                        - 2.0 * (a0 * a1 * M[j, 7] + a0 * a2 * M[j, 8] + a1 * a2 * M[j, 9]))
+                v += M[j, 0] * ll + 2.0 * (M[j, 1] * c0 + M[j, 2] * c1 + M[j, 3] * c2) + quad
+        out[k] = v
+    return out
 
 
 @njit(**_JIT)
