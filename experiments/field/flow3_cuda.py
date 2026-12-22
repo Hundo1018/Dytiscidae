@@ -1,13 +1,15 @@
 """The GPU side of `flow3.py`: `flow3.h` compiled by NVRTC and launched through the driver; memory is torch's.
 
 Nothing beyond PyTorch is needed: its wheels bring NVRTC, and the driver brings libcuda.  Every kernel goes to torch's default
-stream, so tensors read after a launch are what the launch wrote.
+stream, or in a `lane` to that thread's own, so tensors read after a launch are what the launch wrote.
 """
 from __future__ import annotations
 
+import contextlib
 import ctypes as ct
 import glob
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -33,7 +35,8 @@ class Cuda:
         self.sheets, defines = sheets, (*defines, f"-DSHEETS={sheets}")
         torch.cuda.init()
         torch.zeros(1, device="cuda")                              # makes torch's context the current one
-        self.cu, self.pack, self.fn, self.uploads, self.lists, self.clock = ct.CDLL("libcuda.so.1"), pack, {}, {}, {}, None
+        self.cu, self.pack, self.fn, self.uploads, self.clock, self.at = ct.CDLL("libcuda.so.1"), pack, {}, {}, None, threading.local()
+        self.idle = []                                             # streams of lanes that have ended (each keeps its own store of memory)
         src = (source or (HERE / "flow3.h").read_text()).encode()
         rtc, prog = _nvrtc(), ct.c_void_p()
         major, minor = torch.cuda.get_device_capability()
@@ -62,6 +65,20 @@ class Cuda:
             self.cu.cuGetErrorString(rc, ct.byref(s))
             raise RuntimeError(f"{what}: {rc} {s.value}")
 
+    @contextlib.contextmanager
+    def lane(self):
+        """What this thread launches from here on goes to a stream of its own.  A batch's sheets keep a few of the card's processors busy for a
+        third of each step; batches in other threads use the rest meanwhile."""
+        s = self.idle.pop() if self.idle else torch.cuda.Stream()
+        self.at.stream = s.cuda_stream
+        try:
+            with torch.cuda.stream(s):
+                yield
+                s.synchronize()
+        finally:
+            self.at.stream = None
+            self.idle.append(s)
+
     def launch(self, name, grid, block, *args, shared=0):
         """``args``: tensors (their address), ctypes structures and numbers (their value), ints (32 bits), floats (32 bits)."""
         if name not in self.fn:
@@ -75,7 +92,7 @@ class Cuda:
         if self.clock is not None:
             e0, e1 = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
             e0.record()
-        self._ok(self.cu.cuLaunchKernel(self.fn[name], int(grid), 1, 1, int(block), 1, 1, int(shared), None, ptr, None), "launch " + name)
+        self._ok(self.cu.cuLaunchKernel(self.fn[name], int(grid), 1, 1, int(block), 1, 1, int(shared), ct.c_void_p(getattr(self.at, "stream", None)), ptr, None), "launch " + name)
         if self.clock is not None:
             e1.record()
             self.clock.append((name, e0, e1))
@@ -118,7 +135,7 @@ class Cuda:
             Y, H = self.up(Y), self.up(H)
             self.launch("g_shells", self.sheets * designs, 256, L, Y, buf, H, P, S0, S1, mk, stride, js, xs, ns, E, far, bodies, t, out)
             if buf is not None:
-                self.launch("g_give", self.sheets * designs, 128, L, Y, buf, H, mk, stride, js, xs, out)
+                self.launch("g_give", self.sheets * designs * 12, 128, L, Y, buf, H, mk, stride, js, xs, out, 12)
                 self.launch("g_body", designs, 128, L, Y, buf, bodies, bm, bn, bstride, bj, bout, 0)
                 self.launch("g_body", designs, 128, L, Y, buf, bodies, bm, bn, bstride, bj, bout, 1)
         elif name == "free":

@@ -36,6 +36,7 @@ WIDTH = 0.6                                                         # of the fir
 SOME = 0.4                                                          # share of the blocks that a draw changes
 REACH = 6.0                                                         # length of a climb on the model, same units
 OPENED = 0.33                                                       # share of designs that get an opening or a cut
+DOUBT = 0.8                                                         # how much of its own uncertainty the model takes off what it expects
 HOPE = 0.75                                                         # of the start's fourth best: below that a design's air part ends its trial
 FEW = 160                                                           # designs of a start that the blocks' weights are learned from, at most
 
@@ -118,29 +119,50 @@ class Normal:
 
 
 # ---------------------------------------------------------------- the model
+# What scaling alone says each logarithm does with the machine's own five numbers (speed in air, in water, stiffness, mass, wing length; the
+# steps they stand for are those of `genome3.Genome.make`): the model learns the rest
+SLOPE = np.zeros((5, g3.MACHINE))
+SLOPE[0, [0, 4]] = SLOPE[3, [1, 4]] = SLOPE[4, [1, 4]] = 2 * 0.15, 2 * 0.08
+SLOPE[1, 0], SLOPE[2, 1] = -0.15, 0.15
+_BLOCK = [*g3.BLOCKS, "air", "water", "hard", "mass", "size"]
+# and that what is done in water does not change what happens in air, nor the other way round: the blocks each of the five can depend on
+SEES = [[i for i, b in enumerate(_BLOCK) if not b.startswith("water" if c < 2 else "air")] for c in range(5)]
+
+
 def _d2(A, B):
     return np.maximum((A ** 2).sum(1)[:, None] + (B ** 2).sum(1)[None] - 2 * A @ B.T, 0)
 
 
+def _root(K):
+    """Its Cholesky factor, with as much on the diagonal as it takes."""
+    e = 1e-7 * np.trace(K) / len(K)
+    while True:
+        try:
+            return np.linalg.cholesky(K + e * np.eye(len(K)))
+        except np.linalg.LinAlgError:
+            e *= 10
+
+
 def _evidence(p, sets, prior):
-    """Minus the log of how likely the readings of all starts are, and its slope, for the weights ``p``: of each block in the linear part and
-    in the near part, of the near part, and of chance (all as logarithms, with a prior)."""
-    NB = (len(p) - 2) // 2
+    """Minus the log of how likely the readings of all starts are, and its slope, for the weights ``p`` (logarithms, with a prior): of each
+    block in the linear part, in the near part and in the part that falls off to all sides; then of the near part, and of chance."""
+    NB = (len(p) - 2) // 3
     f, G = 0.5 * ((p - prior[0]) ** 2 / prior[1] ** 2).sum(), (p - prior[0]) / prior[1] ** 2
-    a, g, s, w = np.exp(p[:NB]), np.exp(p[NB:2 * NB]), np.exp(p[2 * NB]), np.exp(p[2 * NB + 1])
-    for L, D, z in sets:
+    a, g, c, (s, w) = np.exp(p[:NB]), np.exp(p[NB:2 * NB]), np.exp(p[2 * NB:3 * NB]), np.exp(p[3 * NB:])
+    for L, D, F, z in sets:
         n = len(z)
-        E = np.exp(-0.5 * (g @ D)).reshape(n, n)
-        C = np.linalg.cholesky((a @ L).reshape(n, n) + s * E + (w + 1e-6) * np.eye(n))
+        E = s * np.exp(-0.5 * (g @ D))
+        C = _root((a @ L + c @ F + E).reshape(n, n) + w * np.eye(n))
         Ci = np.linalg.solve(C, np.eye(n))
         Ki = Ci.T @ Ci
         al = Ki @ z
         f += 0.5 * z @ al + np.log(np.diag(C)).sum()
-        M = 0.5 * (Ki - np.outer(al, al))
-        G[:NB] += a * (L @ M.ravel())
-        G[NB:2 * NB] += g * (D @ (-0.5 * s * M * E).ravel())
-        G[2 * NB] += s * (M * E).sum()
-        G[2 * NB + 1] += w * np.trace(M)
+        M = 0.5 * (Ki - np.outer(al, al)).ravel()
+        G[:NB] += a * (L @ M)
+        G[NB:2 * NB] += g * (D @ (-0.5 * E * M))
+        G[2 * NB:3 * NB] += c * (F @ M)
+        G[3 * NB] += E @ M
+        G[3 * NB + 1] += w * M[::n + 1].sum()
     return f, G
 
 
@@ -149,16 +171,17 @@ def _weights(job):
     from scipy.optimize import minimize
     starts, p0 = job
     NB = len(starts[0][2])
-    prior = np.concatenate([np.full(NB, np.log(0.05)), np.full(NB, np.log(0.02)), np.log([0.3, 0.3])]), np.concatenate([np.full(2 * NB, 1.5), [1.0, 1.0]])
+    prior = np.log(np.concatenate([np.full(NB, 0.02), np.full(NB, 0.02), np.full(NB, 0.1), [0.3, 0.3]])), np.concatenate([np.full(3 * NB, 1.5), [1.0, 1.0]])
     sets = []
     for X, z, B in starts:
         A = [X[:, ix] / np.sqrt(len(ix)) for ix in B]
-        sets.append((np.array([(q @ q.T).ravel() for q in A]), np.array([_d2(q, q).ravel() for q in A]), z))
-    return minimize(_evidence, prior[0] if p0 is None else p0, args=(sets, prior), jac=True, method="L-BFGS-B", options=dict(maxiter=60 if p0 is None else 20)).x
+        q = [(v ** 2).sum(1) for v in A]
+        sets.append((np.array([(v @ v.T).ravel() for v in A]), np.array([_d2(v, v).ravel() for v in A]), np.array([np.outer(v, v).ravel() for v in q]), z))
+    return minimize(_evidence, prior[0] if p0 is None else p0, args=(sets, prior), jac=True, method="L-BFGS-B", bounds=[(-14.0, 3.0)] * len(prior[0]), options=dict(maxiter=50 if p0 is None else 15)).x
 
 
 class Models:
-    """One model for each start, all with the same weights of the blocks: ``p`` [5, 2 blocks + 2]."""
+    """One model for each start, all with the same weights of the blocks: ``p`` [5][3 x blocks + 2]."""
 
     def __init__(self):
         self.p = [None] * 5
@@ -168,12 +191,13 @@ class Models:
         for c in range(5):
             starts = []
             for k in kinds:
-                Y = np.array([logs(q)[c] for q in k.Q])
-                on = np.flatnonzero(np.isfinite(Y))
-                if len(on) >= 8 and Y[on].std() > 1e-6:
-                    if len(on) > FEW:
-                        on = rng.choice(on, FEW, replace=False)
-                    starts.append((np.array([k.X[i] for i in on]), (Y[on] - Y[on].mean()) / Y[on].std(), k.cma.blocks))
+                X, y = k.known(c)
+                if len(y) >= 8 and y.std() > 1e-6:
+                    m, sd = y.mean(), y.std()
+                    if len(y) > FEW:
+                        on = rng.choice(len(y), FEW, replace=False)
+                        X, y = X[on], y[on]
+                    starts.append((X, (y - m) / sd, [k.cma.blocks[b] for b in SEES[c]]))
             jobs.append((starts, self.p[c]))
         todo = [c for c in range(5) if jobs[c][0]]
         for c, p in zip(todo, (d3.POOL.map if d3.POOL else lambda f, v: list(map(f, v)))(_weights, [jobs[c] for c in todo])):
@@ -181,26 +205,47 @@ class Models:
 
 
 class Model:
-    """The five logarithms of one start's designs, each a Gaussian process with the weights that `Models` has learned."""
+    """The five logarithms of one start's designs, each what scaling says and a Gaussian process with the weights that `Models` has learned."""
 
     def __init__(self, k, p):
-        Y = np.array([logs(q) for q in k.Q])
-        X = np.array(k.X)
-        NB = len(k.cma.blocks)
-        self.fit = []
+        self.m, self.fit = k.G.at["machine"], []
         for c in range(5):
-            on = np.isfinite(Y[:, c])
-            y = Y[on, c]
-            m, sd = y.mean(), y.std() + 1e-6
-            la, lb = np.zeros(X.shape[1]), np.zeros(X.shape[1])
-            for b, ix in enumerate(k.cma.blocks):
+            X, y = k.known(c)
+            m, sd, NB = y.mean(), y.std() + 1e-6, len(SEES[c])
+            la, lb, B = np.zeros(X.shape[1]), np.zeros(X.shape[1]), []
+            for b, i in enumerate(SEES[c]):
+                ix = k.cma.blocks[i]
                 la[ix], lb[ix] = np.sqrt(np.exp(p[c][b]) / len(ix)), np.sqrt(np.exp(p[c][NB + b]) / len(ix))
-            s, w = np.exp(p[c][2 * NB:])
-            A, B = X[on] * la, X[on] * lb
-            self.fit.append((la, lb, s, A, B, np.linalg.solve(A @ A.T + s * np.exp(-0.5 * _d2(B, B)) + (w + 1e-6) * np.eye(len(y)), (y - m) / sd), m, sd))
+                B.append((ix, np.exp(0.5 * p[c][2 * NB + b]) / len(ix)))
+            s, w = np.exp(p[c][3 * NB:])
+            q = dict(la=la, lb=lb, blocks=B, s=s, m=m, sd=sd, X=X)
+            K = self._k(q, X, X)
+            q["C"] = _root(K + w * np.eye(len(y)))
+            q["al"] = np.linalg.solve(q["C"].T, np.linalg.solve(q["C"], (y - m) / sd))
+            self.fit.append(q)
 
-    def __call__(self, P):
-        return np.stack([((P * la) @ A.T + s * np.exp(-0.5 * _d2(P * lb, B))) @ al * sd + m for la, lb, s, A, B, al, m, sd in self.fit], 1)
+    @staticmethod
+    def _off(q, P):
+        return np.stack([v * (P[:, ix] ** 2).sum(1) for ix, v in q["blocks"]], 1)
+
+    def _k(self, q, P, X):
+        return (P * q["la"]) @ (X * q["la"]).T + q["s"] * np.exp(-0.5 * _d2(P * q["lb"], X * q["lb"])) + self._off(q, P) @ self._off(q, X).T
+
+    def __call__(self, P, spread=False):
+        """[k, 5] logarithms; with ``spread`` also how unsure the model is of each."""
+        out, sure = [], []
+        for c, q in enumerate(self.fit):
+            K = self._k(q, P, q["X"])
+            out.append(K @ q["al"] * q["sd"] + q["m"] + P[:, self.m] @ SLOPE[c])
+            if spread:
+                v = ((P * q["la"]) ** 2).sum(1) + q["s"] + (self._off(q, P) ** 2).sum(1) - (np.linalg.solve(q["C"], K.T) ** 2).sum(0)
+                sure.append(np.sqrt(np.maximum(v, 0)) * q["sd"])
+        return (np.stack(out, 1), np.stack(sure, 1)) if spread else np.stack(out, 1)
+
+    def careful(self, P):
+        """The worth it expects, less `DOUBT` times how unsure it is of that."""
+        L, d = self(P, True)
+        return worth_of(L) * (1 - DOUBT * np.sqrt(((STEEP * (1 - counts_of(L)) * d) ** 2).sum(1)) / 5)
 
     def slope(self, P):
         """(worth, its gradient [k, n]) at the rows of ``P``."""
@@ -208,9 +253,15 @@ class Model:
         f = worth_of(L)
         pull = f[:, None] / 5 * STEEP * (1 - counts_of(L))          # of the geometric mean of the counts to each logarithm
         G = np.zeros_like(P)
-        for c, (la, lb, s, A, B, al, m, sd) in enumerate(self.fit):
-            w = s * np.exp(-0.5 * _d2(P * lb, B)) * al[None]
-            G += (pull[:, c] * sd)[:, None] * ((al @ A)[None] * la + (w @ B - w.sum(1)[:, None] * P * lb) * lb)
+        for c, q in enumerate(self.fit):
+            la, lb, X, al = q["la"], q["lb"], q["X"], q["al"]
+            w = q["s"] * np.exp(-0.5 * _d2(P * lb, X * lb)) * al[None]
+            g = (al @ (X * la))[None] * la + (w @ (X * lb) - w.sum(1)[:, None] * P * lb) * lb
+            for (ix, v), a in zip(q["blocks"], al @ self._off(q, X)):
+                g[:, ix] += 2 * v * a * P[:, ix]
+            g = g * q["sd"]
+            g[:, self.m] += SLOPE[c]
+            G += pull[:, c][:, None] * g
         return f, G
 
 
@@ -239,6 +290,12 @@ class Kind:
     def good(self, k=6):
         f = [q.get("worth") or 0.0 for q in self.Q]
         return [int(i) for i in np.argsort(f)[::-1][:k] if f[int(i)] > 0]
+
+    def known(self, c):
+        """(designs, number ``c`` of the five as a logarithm less what scaling says) of all that have it."""
+        X, y = np.array(self.X), np.array([logs(q)[c] for q in self.Q])
+        on = np.isfinite(y)
+        return X[on], y[on] - X[on][:, self.G.at["machine"]] @ SLOPE[c]
 
     def bar(self):
         """(what the three numbers of the water count together in one of this start's best, the worth below which there is no hope); or None."""
@@ -280,20 +337,20 @@ class Kind:
             others = [o for o in all_kinds if o is not self and o.good(1)]
             top = self.good(5)
             wide = self.cma.s * np.sqrt(self.cma.C)
-            P = [self.cma.draw(r, 200), np.array([self.mix() for _ in range(200)]),
-                 np.array([self.X[r.choice(top)] + 0.5 * wide * r.normal(size=self.G.n) * self.cma.some(r) for _ in range(200)])]
+            P = [self.cma.draw(r, 100), np.array([self.mix() for _ in range(200)]),
+                 np.array([self.X[top[min(r.geometric(0.4), len(top)) - 1]] + np.exp(r.uniform(np.log(0.1), 0)) * wide * r.normal(size=self.G.n) * self.cma.some(r) for _ in range(400)])]
             if others:
                 P.append(np.array([self.mix(others[r.integers(len(others))]) for _ in range(60)]))
             M = Model(self, models.p)
             # up the model's slope from good designs, no further than `REACH`: a model of a few hundred points knows its neighbourhood
-            S = np.array([self.X[r.choice(top)] if r.random() < 0.5 else self.mix() for _ in range(80)])
-            far = r.uniform(0.15, 1.0, len(S)) * REACH
+            S = np.array([self.X[r.choice(top)] if r.random() < 0.5 else self.mix() for _ in range(100)])
+            far = np.exp(r.uniform(np.log(0.1), 0, len(S))) * REACH
             for _ in range(12):
                 _, g = M.slope(S)
                 S = S + (far / 12)[:, None] * g / np.maximum(np.linalg.norm(g, axis=1, keepdims=True), 1e-12)
             P = np.concatenate([*P, S])
-            f = worth_of(M(P))
-            pick, near = [], 0.15 * REACH
+            f = M.careful(P)
+            pick, near = [], 0.1 * REACH
             for i in np.argsort(-f):                                # the best, but no two of them the same, and none that has been tried
                 if all(np.linalg.norm(P[i] - P[j]) > near for j in pick) and np.min(np.linalg.norm(np.array(self.X)[top] - P[i], axis=1)) > 0.5 * near:
                     pick.append(int(i))
@@ -331,7 +388,7 @@ class Search:
             if q["round"] < self.round:
                 k = self.kinds[q["name"]]
                 k.X.append(np.array(q.pop("g"))); k.how.append(q["how"]); k.round.append(q["round"]); k.Q.append(q)
-        self.models.p = [None if p is None else np.array(p) for p in done["models"]]
+        self.models.p = [None if p is None or len(p) != 3 * len(SEES[c]) + 2 else np.array(p) for c, p in enumerate(done["models"])]
         for n, r in done["kinds"].items():
             self.kinds[n].cma.load(r["cma"])
             self.kinds[n].rng.bit_generator.state = r["rng"]
@@ -429,9 +486,9 @@ class Made:
     numbers with a weight of its own, about as much as the first 432 designs in the flow did (a draw of width `WIDTH` in every number: a
     spread of 0.4, and 0.6 lost of the lift a watt, 0.7 of the energy a metre, 0.2 of the speed)."""
 
-    def __init__(self, kinds, seed):
+    def __init__(self, kinds, seed, rough=0.35):
         r = np.random.default_rng(seed)
-        self.of, self.rng = {}, r
+        self.of, self.rng, self.rough = {}, r, rough
         for n, k in kinds.items():
             g, h = np.zeros((5, k.G.n)), np.zeros((5, k.G.n))
             for c, (loss, up) in enumerate(((0.1, 1), (0.6, 1), (0.2, 1), (0.7, -1), (0.2, 1))):
@@ -443,17 +500,18 @@ class Made:
             g[:, m], g[:, m + 1] = np.array([2, -1, 0, 0, 0]) * 0.15, np.array([0, 0, 1, 2, 2]) * 0.15
             h[:, m:] = 0.02
             h[3, m:] = -0.02
-            self.of[n] = g, h, np.log([1.3, 0.05, 0.3, 0.3, 2.0]) + 0.3 * r.normal(size=5)
+            w = r.normal(size=(5, 60, k.G.n)) / 4.0                 # and ripples that no model learns from so few
+            self.of[n] = g, h, np.log([1.3, 0.05, 0.3, 0.3, 2.0]) + 0.3 * r.normal(size=5), w, r.uniform(0, 2 * np.pi, (5, 60))
 
     def __call__(self, jobs, bar):
         out = []
-        for (n, _, x), w in zip(jobs, bar):
-            g, h, y = self.of[n]
-            v = np.exp(y + g @ x - 0.5 * h @ x ** 2 + 0.05 * self.rng.normal(size=5))
+        for (n, _, x), hope in zip(jobs, bar):
+            g, h, y, w, o = self.of[n]
+            v = np.exp(y + g @ x - 0.5 * h @ x ** 2 + self.rough * (2 / 60) ** 0.5 * np.cos(w @ x + o).sum(1) + 0.05 * self.rng.normal(size=5))
             q = dict(zip(t3.FIVE, map(float, v)))
-            if w:
-                q["at_most"] = float((t3.counts("lift_weight", v[0]) * t3.counts("lift_watt", v[1]) * w[0]) ** 0.2)
-                if q["at_most"] < w[1]:
+            if hope:
+                q["at_most"] = float((t3.counts("lift_weight", v[0]) * t3.counts("lift_watt", v[1]) * hope[0]) ** 0.2)
+                if q["at_most"] < hope[1]:
                     q.update(speed=None, metre=None, pull_weight=None, worth=None)
             out.append(dict(q, worth=t3.worth(q)))
         return out

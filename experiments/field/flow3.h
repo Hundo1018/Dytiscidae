@@ -1136,13 +1136,13 @@ extern "C" __global__ void __launch_bounds__(256) g_shells(const Level L, const 
     shell_step(L, Y[d], (i64)d * L.nt, buf, H + f, P + (i64)f * SF * SN, S0 + (i64)f * SS * SN, q - f, S1 + (i64)q * SS * SN,
                mk + (i64)q * stride, stride, js + (i64)q * 3 * stride, xs + (i64)q * 3 * stride, ns + (i64)q * 4 * stride, E + (i64)q * SE * SN, fars + FAR * d, bodies + 8 * d, t[d], out ? out + NO * q : 0, W);
 }
-// what the shells' markers give the fluid; then the rigid bodies, in two passes (all their markers read before any gives)
-extern "C" __global__ void g_give(const Level L, const Sym* Y, char* buf, const Shell* H, const float* mk, int stride, const float* js, const float* xs, i64* out) {
-    int q = blockIdx.x, d = q / SHEETS;
+// what the shells' markers give the fluid, a sheet's markers shared out over ``parts`` blocks; then the rigid bodies, in two passes (all their markers read before any gives)
+extern "C" __global__ void g_give(const Level L, const Sym* Y, char* buf, const Shell* H, const float* mk, int stride, const float* js, const float* xs, i64* out, int parts) {
+    int q = blockIdx.x / parts, d = q / SHEETS;
     if (!H[q].on) return;
     const float *j = js + (i64)q * 3 * stride, *x = xs + (i64)q * 3 * stride, *c = mk + (i64)q * stride;
     int marks = (H[q].n1 - 1) * H[q].q1 * (H[q].n2 - 1) * H[q].q2;
-    for (int p = threadIdx.x; p < marks; p += blockDim.x) if (c[p] > 0.0f)
+    for (int p = blockIdx.x % parts * blockDim.x + threadIdx.x; p < marks; p += parts * blockDim.x) if (c[p] > 0.0f)
         if (!deposit(L, Y[d], (i64)d * L.nt, buf, v3(x[p], x[stride + p], x[2 * stride + p]), v3(j[p], j[stride + p], j[2 * stride + p]))) addl(out + NO * q + 2, 1);
 }
 extern "C" __global__ void g_body(const Level L, const Sym* Y, char* buf, const float* bodies, const float* bm, const int* bn, int bstride, float* bj, i64* out, int give) {

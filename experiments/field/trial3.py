@@ -99,13 +99,14 @@ def reach(designs, medium, b, cells=CELLS, frames=20, beats=2.0, damp=1.5):
     return out
 
 
-def groups(designs, boxes, most=48, some=None):
+def groups(designs, boxes, most=48, some=None, T=None):
     """The designs in batches of one symmetry and like boxes: [(indices, lo, hi)].  Two groups become one as long as that saves time: a batch
-    costs its nodes, every design at the size of the largest, and as much again as some ten million nodes for being one more batch."""
+    costs its nodes, every design at the size of the largest, and as much again as some ten million nodes for being one more batch, all that as
+    many times as its longest beat has steps (``T``, those of each design)."""
     out = []
     some = range(len(designs)) if some is None else some
     nodes = lambda lo, hi: float(np.prod(hi - lo + 20) + 0.5 * np.prod(hi - lo + 52) / 4 + 0.25 * np.prod(hi - lo + 196) / 16)
-    cost = lambda g: len(g[0]) * nodes(g[1], g[2]) + 1.0e7
+    cost = lambda g: (len(g[0]) * nodes(g[1], g[2]) + 1.0e7) * (1.0 if T is None else max(T[i] for i in g[0]))
     for kind in dict.fromkeys(designs[i].kind for i in some):
         G = {}
         for i in some:
@@ -237,8 +238,8 @@ def read(R, d, beats, end=None):
 def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), beats=None, room=0.08, grow=((16, 16), (72, 72)), keep=False, say=False, bar=None, slow=True):
     """A list of dicts, a design each: the five numbers and what they come from.  A number that could not be had is None.
     ``bar``: for each design None or (what the three numbers of the water are likely to count together at best, a worth): one that would not
-    reach that worth even so, by what it did in air, is not taken to the water, and gets ``at_most`` instead of a worth.  A machine that swims faster than a fifth of a cell a
-    step is let swim once more with shorter steps (``slow``), as the lattice's error goes with the square of that."""
+    reach that worth even so, by what it did in air, is not taken to the water, and gets ``at_most`` instead of a worth.  A machine that swims
+    faster than a fifth of a cell a step is let swim once more with shorter steps (``slow``), as the lattice's error goes with the square of that."""
     T, beats = [dict(weight=weight(D), wings=wings(D)) for D in designs], dict(BEATS, **(beats or {}))
     runs = {}
     for medium in parts:
@@ -252,7 +253,9 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), bea
             continue
         boxes = np.zeros((len(designs), 2, 3))
         boxes[some] = reach([designs[i] for i in some], medium, b, cells)
-        for at, lo, hi in groups(designs, boxes, most, some):
+
+        def one(group):
+            at, lo, hi = group
             t0 = time.time()
             L, o, ax = e3.nest(lo - room * cells, hi + room * cells, designs[at[0]].kind, grow=[tuple(np.asarray(v) * cells / 48.0 for v in g) for g in grow])
             R = e3.Run([(designs[i], medium) for i in at], cells, L, o, ax, backend=b, tip=tip)
@@ -269,25 +272,50 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), bea
                     R.go(beats["swim"][0])
                     for d, i in enumerate(at):
                         T[i]["swim"] = dict(read(R, d, beats["swim"][1]), pace=R.pace(d, beats["swim"][1]).tolist(), before=R.pace(d, 1.0).tolist())
+                        five(T[i])
+                        if T[i]["speed"] is not None:               # how far from the speed of sound the lattice was asked to go
+                            dx, dt, _ = d3.units(designs[i], "water", cells, R.T[d])
+                            T[i]["cells_a_step"] = T[i]["speed"] * dt / dx
             if keep:
                 runs[medium] = runs.get(medium, []) + [(at, R)]
             if say:
                 n = R.B.fl.cells() * R.B.fl.steps
                 print(f"{medium}: {len(at)} {designs[at[0]].kind}, {R.B.fl.cells() / len(at) / 1e3:.0f} k nodes a step each, {time.time() - t0:.1f} s, {n / (time.time() - t0) / 1e9:.1f} G/s", flush=True)
-    for i, q in enumerate(T):
+            fast = [i for i in at if T[i].get("cells_a_step", 0.0) > 0.2] if slow and not keep else []
+            if fast:
+                del R
+                for i, q in zip(fast, trial([designs[i] for i in fast], b, cells, tip * 0.4, most, ("water",), beats, room, grow, say=say, slow=False)):
+                    T[i].update(held=q["held"], swim=q["swim"], cells_a_step=q.get("cells_a_step"), again=True)
+                    if T[i]["cells_a_step"] is None or T[i]["cells_a_step"] > 0.2:                  # still too fast to tell how fast
+                        T[i]["too_fast"] = True
+            return n if say else 0
+
+        t1 = time.time()
+        todo = groups(designs, boxes, most, some, [d3.period(D, medium, cells, tip) for D in designs])
+        n = sum(side_by_side(one, sorted(todo, key=lambda g: len(g[0]) * np.prod(g[2] - g[1])), b))      # the largest last: they fill the card alone
+        if say and len(todo) > 1:
+            print(f"{medium}: {len(some)} designs in {len(todo)} batches, {time.time() - t1:.1f} s, {n / (time.time() - t1) / 1e9:.1f} G/s together", flush=True)
+    for q in T:
         five(q)
-        if q["speed"] is not None:                                  # how far from the speed of sound the lattice was asked to go
-            dx, dt, _ = d3.units(designs[i], "water", cells, d3.period(designs[i], "water", cells, tip))
-            q["cells_a_step"] = q["speed"] * dt / dx
-    fast = [i for i, q in enumerate(T) if q.get("cells_a_step", 0.0) > 0.2] if slow and not keep else []
-    if fast:
-        again = trial([designs[i] for i in fast], b, cells, tip * 0.4, most, ("water",), beats, room, grow, say=say, slow=False)
-        for i, q in zip(fast, again):
-            T[i].update(held=q["held"], swim=q["swim"], cells_a_step=q.get("cells_a_step"))
-            five(T[i])
-            if T[i]["cells_a_step"] is None or T[i]["cells_a_step"] > 0.2:                          # still too fast to tell how fast
-                T[i].update(speed=None, metre=None, worth=None, too_fast=True)
+        if q.get("too_fast"):
+            q.update(speed=None, metre=None, worth=None)
     return (T, runs) if keep else T
+
+
+LANES = 3                                                           # batches on the card at a time
+
+
+def side_by_side(f, jobs, b):
+    """[f(job)] of all jobs, on the card some at a time, each in a thread and a stream of its own."""
+    if not hasattr(b, "lane") or len(jobs) < 2 or LANES < 2:
+        return [f(q) for q in jobs]
+    from concurrent.futures import ThreadPoolExecutor
+
+    def g(q):
+        with b.lane():
+            return f(q)
+    with ThreadPoolExecutor(LANES) as P:
+        return list(P.map(g, jobs))
 
 
 def five(q):
