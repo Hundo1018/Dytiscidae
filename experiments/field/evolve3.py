@@ -2,6 +2,7 @@
 
     python experiments/field/evolve3.py run DIR [rounds=10] [each=16] [names=alcid,bat] [seconds=S]     # goes on where DIR stands
     python experiments/field/evolve3.py tell DIR
+    python experiments/field/evolve3.py forget DIR name                                                 # drop all that is known of one start: it begins anew
     python experiments/field/evolve3.py again DIR OUT.json [cells=72]                                   # the archive once more, all beats, on a finer grid, and how it glides
     python experiments/field/evolve3.py try [rounds=12] [each=16]                                       # on made-up landscapes, no flow
 
@@ -294,7 +295,7 @@ class Kind:
 
     def known(self, c):
         """(designs, number ``c`` of the five as a logarithm less what scaling says) of all that have it."""
-        X, y = np.array(self.X), np.array([logs(q)[c] for q in self.Q])
+        X, y = np.array(self.X).reshape(-1, self.G.n), np.array([logs(q)[c] for q in self.Q])
         on = np.isfinite(y)
         return X[on], y[on] - X[on][:, self.G.at["machine"]] @ SLOPE[c]
 
@@ -394,6 +395,13 @@ class Search:
             self.kinds[n].cma.load(r["cma"])
             self.kinds[n].rng.bit_generator.state = r["rng"]
 
+    def forget(self, name):
+        """All that is known of one start is dropped (what it was judged by has changed): it begins anew in the next round."""
+        rows = [v for v in self.log.read_text().splitlines() if v and json.loads(v)["name"] != name]
+        self.log.write_text("".join(v + "\n" for v in rows))
+        self.kinds[name] = Kind(name, int(self.rng.integers(1 << 30)))
+        self.save()
+
     def save(self):
         t = self.dir / "state.tmp"
         t.write_text(json.dumps(dict(round=self.round, models=[None if p is None else np.asarray(p).tolist() for p in self.models.p], kinds={n: dict(cma=k.cma.state(), rng=k.rng.bit_generator.state) for n, k in self.kinds.items()})))
@@ -403,7 +411,10 @@ class Search:
         t = time.time()
         if self.round:
             self.models.learn(list(self.kinds.values()), self.rng)
-        asked = {n: ([("start", np.zeros(k.G.n))] if self.round == 0 else []) + k.ask(each - (self.round == 0), list(self.kinds.values()), self.models) for n, k in self.kinds.items()}
+        asked = {}
+        for n, k in self.kinds.items():
+            new = "start" not in k.how
+            asked[n] = ([("start", np.zeros(k.G.n))] if new else []) + k.ask(each - new, list(self.kinds.values()), self.models)
         thought = time.time() - t
         jobs = [(n, h, x) for n in self.names for h, x in asked[n]]
         D = [None if try_ else self.kinds[n].G.make(x) for n, _, x in jobs]
@@ -564,6 +575,9 @@ if __name__ == "__main__":
         sys.exit()
     b = t3.ready() if what in ("run", "again") else None
     S = Search(arg[0], names)
+    if what == "forget":
+        S.forget(arg[1])
+        sys.exit(print(f"{arg[1]} begins anew at round {S.round}"))
     if what == "again":
         r = again(S, b, float(k.get("cells", 72)))
         Path(arg[1]).write_text(json.dumps(r, default=s3.plain))

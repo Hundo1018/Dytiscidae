@@ -1,0 +1,189 @@
+"""The search of soft machines in the 3D flow (`experiments/field/evolve3.py`, `genome3.py`, `trial3.py`), without the flow.
+
+Needs numpy and scipy; no GPU, no compiler.  Made-up landscapes stand in for the flow (`evolve3.Made`), so what is held is the search's own
+part: a genome of zeros is its start, a piece that hangs on nothing is taken away, openings are counted; one number of five rewards no
+machine for what it lacks, and a machine that does not carry itself counts little however cheaply it lifts; the model's slope is that of
+what it says, and it does not take what is done in water for a cause of what happens in air; the search goes on where it stood; the
+control learns from nothing; and at the same number of designs the search finds better ones than the control.
+"""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "experiments" / "field"))
+
+import design3 as d3                                                # noqa: E402
+import evolve3 as v3                                                # noqa: E402
+import genome3 as g3                                                # noqa: E402
+import trial3 as t3                                                 # noqa: E402
+
+FAILURES: list[str] = []
+
+
+def check(name: str, cond: bool, detail: str = "") -> None:
+    print(f"  [{'ok' if cond else 'FAIL'}] {name}" + (f"  ({detail})" if detail else ""), flush=True)
+    if not cond:
+        FAILURES.append(name)
+
+
+def _run(names, rounds, seed, folder=None, made=None):
+    S = v3.Search(folder or tempfile.mkdtemp(), names, seed=seed)
+    made = made or v3.Made(S.kinds, seed)
+    with contextlib.redirect_stdout(io.StringIO()):
+        for _ in range(rounds):
+            S.step(None, 16, made)
+    return S, made
+
+
+def test_zeros_are_the_start_and_the_body_stays():
+    for name in ("hawkmoth", "delfly", "flyingfish"):
+        G = g3.Genome(name)
+        D, B = G.make(np.zeros(G.n)), G.base
+        off = max(np.abs(a.X - b.X).max() for a, b in zip(D.skins, B.skins))
+        check(f"{name}: the same sheets", off < 1e-12 and all(((a.inside > 0) == (b.inside > 0)).all() for a, b in zip(D.skins, B.skins)), f"off by {off:.1e}")
+        x = np.zeros(G.n)
+        x[G.at["machine"].start + 4] = 3.0
+        E = G.make(x)
+        check("  a longer wing on the same 10 cm3 of body", E.size > 1.2 * B.size and abs(np.prod(E.body) * E.size ** 3 / (np.prod(B.body) * B.size ** 3) - 1) < 1e-9, f"{E.size * 1000:.0f} mm for {B.size * 1000:.0f}")
+
+
+def test_openings_are_counted_and_loose_pieces_taken_away():
+    G = g3.Genome("bat")
+    x = np.zeros(G.n)
+    a = G.at[0, "holes"].start + 5
+    x[a:a + 5] = [0.0, 0.0, 3.5, 3.5, 0.0]
+    h0, l0 = g3.count(G.make(np.zeros(G.n)))
+    h1, l1 = g3.count(G.make(x))
+    check("an opening in the middle of a wing makes two, one on each side", h1 - h0 == 2 and l1 == l0, f"{h0} and {l0} before, {h1} and {l1} after")
+    x[a:a + 5] = [0.0, 0.0, 1.0, 6.0, 0.0]                          # shut: one of its half-axes is still below nothing
+    check("one that is open one way only is none", g3.count(G.make(x)) == (h0, l0))
+    x[a:a + 5] = [0.5, 0.0, 2.2, 12.0, 0.0]                         # right across the chord: what is beyond hangs on nothing
+    D, B = G.make(x), G.base
+    s = B.skins[0].s
+    check("a tip that a cut has parted from the root is no part of the machine", (B.skins[0].inside[s > 0.75] > 0).any() and not (D.skins[0].inside[s > 0.75] > 0).any())
+
+
+def test_one_number_of_five():
+    good = dict(lift_weight=1.5, lift_watt=0.15, speed=0.5, metre=0.1, pull_weight=2.0)
+    w = t3.worth(good)
+    check("a number that could not be had leaves none", all(t3.worth({k: v for k, v in good.items() if k != q}) is None for q in good))
+    more = dict(lift_weight=1.6, lift_watt=0.16, speed=0.55, metre=0.09, pull_weight=2.1)
+    check("more of any is worth more", all(t3.worth(dict(good, **{k: more[k]})) > w for k in more))
+    lame = dict(good, lift_weight=0.4, lift_watt=0.15 * 2.5)
+    check("0.4 of its weight at two and a half times the lift a watt is worth much less", t3.worth(lame) < 0.65 * w, f"{t3.worth(lame):.3f} for {w:.3f}")
+    L = v3.logs(good)
+    check("the search's own way of working it out is the same", abs(float(v3.worth_of(L)) - w) < 1e-12)
+
+
+def test_the_models_slope_and_what_it_may_look_at():
+    S, _ = _run(["dragonfly", "manta"], 3, 3)
+    S.models.learn(list(S.kinds.values()), S.rng)
+    k = S.kinds["dragonfly"]
+    M, r = v3.Model(k, S.models.p), np.random.default_rng(0)
+    x = k.X[k.good()[0]] + 0.3 * r.normal(size=k.G.n)
+    _, g = M.slope(x[None])
+    e, off = 1e-4, []
+    for _ in range(5):
+        d = r.normal(size=k.G.n)
+        d /= np.linalg.norm(d)
+        off.append(abs(float(g[0] @ d) - float((v3.worth_of(M((x + e * d)[None])) - v3.worth_of(M((x - e * d)[None])))[0] / (2 * e))))
+    check("its slope is that of what it says", max(off) < 1e-6, f"off by {max(off):.1e}")
+    y = x.copy()
+    for i in range(k.G.own):
+        y[k.G.at[i, "water_root"]] += 2.0
+        y[k.G.at[i, "water_act"]] -= 1.0
+    y[k.G.at["machine"].start + 1] += 2.0
+    a, b = M(x[None])[0], M(y[None])[0]
+    check("what is done in water changes nothing it says of the air", np.allclose(a[:2], b[:2]) and not np.allclose(a[2:], b[2:]))
+
+
+def test_it_goes_on_where_it_stood():
+    d = tempfile.mkdtemp()
+    names = ["hawkmoth", "rotor"]
+    A, made = _run(names, 3, 5, d)
+    B = v3.Search(d, names, seed=5)
+    same = B.round == 3 and all(len(B.kinds[n].X) == 48 and np.allclose(B.kinds[n].cma.m, A.kinds[n].cma.m) and np.allclose(np.array(B.kinds[n].X), np.array(A.kinds[n].X), atol=1e-4) for n in names)
+    check("three rounds are there again", same)
+    with (Path(d) / "designs.jsonl").open("a") as f:                # a round that was cut off before its end
+        f.write(json.dumps(dict(name="rotor", how="cma", round=3, g=[0.0] * B.kinds["rotor"].G.n, worth=0.9)) + "\n")
+    C = v3.Search(d, names, seed=5)
+    check("and nothing of a round that did not end", len(C.kinds["rotor"].X) == 48)
+    C.forget("rotor")
+    D = v3.Search(d, names, seed=5)
+    with contextlib.redirect_stdout(io.StringIO()):
+        D.step(None, 16, made)
+    how = D.kinds["rotor"].how
+    check("a start that was dropped begins anew with itself, the other goes on", len(how) == 16 and how[0] == "start" and "model" not in {h.rstrip("+") for h in how} and len(D.kinds["hawkmoth"].X) == 64)
+
+
+def test_the_control_learns_from_nothing():
+    S, _ = _run(["hawkmoth", "bat"], 6, 7)
+    k = S.kinds["hawkmoth"]
+    first = [np.linalg.norm(x) for x, h, r in zip(k.X, k.how, k.round) if h == "control" and r < 3]
+    last = [np.linalg.norm(x) for x, h, r in zip(k.X, k.how, k.round) if h == "control" and r >= 3]
+    X = np.array([x for x, h, r in zip(k.X, k.how, k.round) if h == "control" and r >= 3])
+    best = k.X[k.good()[0]]
+    lean = float(X.mean(0) @ best / (np.linalg.norm(best) * np.linalg.norm(X.mean(0))))
+    check("its draws stay about the start", abs(np.mean(last) / np.mean(first) - 1) < 0.35 and abs(lean) < 0.35, f"length {np.mean(first):.1f} then {np.mean(last):.1f}, towards the best {lean:+.2f}")
+    q = [p for p, h in zip(k.Q, k.how) if h.startswith("control")]
+    check("and it pays for every one of them", all(p["worth"] is not None for p in q))
+
+
+def test_a_design_without_hope_is_not_taken_to_the_water():
+    S, made = _run(["hawkmoth"], 4, 11)
+    k = S.kinds["hawkmoth"]
+    ended = [q for q in k.Q if q["worth"] is None and q.get("at_most")]
+    k.Q[k.good()[0]].update(worth=0.9)                              # with better ones about, the bar is higher
+    bar = k.bar()
+    q = made([("hawkmoth", "cma", np.zeros(k.G.n))], [(bar[0], 0.99)])[0]
+    check("it gets what it could have had at most, and no worth", q["worth"] is None and 0 < q["at_most"] < 0.99 and v3.value(q) == q["at_most"], f"{len(ended)} ended so in four rounds")
+    check("one that failed in the water counts nothing", v3.value(dict(held={}, worth=None, at_most=0.3)) == 0.0)
+
+
+def test_at_the_same_number_of_designs_it_beats_the_control():
+    med, best = 0, 0
+    for seed in (0, 1):
+        S, _ = _run(["hawkmoth", "manta", "rotor"], 12, seed)
+        r = v3.fair(S)["all"]
+        med, best = med + (r["search"][0] > r["control"][0]), best + (r["search"][1] > r["control"][1])
+        last = max(q["worth"] or 0 for k in S.kinds.values() for q in k.Q)
+        print(f"    landscape {seed}: {r['n']} each, median {r['search'][0]:.3f} for {r['control'][0]:.3f}, best {r['search'][1]:.3f} for {r['control'][1]:.3f}; after all twelve rounds {last:.3f}")
+        check("  and goes on: after four times as many the best is a fifth better than the control's", last > 1.2 * r["control"][1], f"{last / r['control'][1]:.2f}")
+    check("the better median and the better best on both landscapes", med == best == 2)
+
+
+def test_a_worth_of_the_archive_is_the_best_of_its_cell():
+    S, _ = _run(["bat"], 2, 13)
+    k = S.kinds["bat"]
+    for i, q in enumerate(k.Q):
+        q["cell"] = [i % 3, 1, 2]
+    A = S.archive()
+    check("one design a cell, the best there", len(A) == 3 and all(q["worth"] == max(p["worth"] or 0 for j, p in enumerate(k.Q) if j % 3 == c[1][0]) for c, (_, q) in A.items()))
+
+
+def main() -> int:
+    print("=" * 68)
+    print("evolve3: the search in the 3D flow, on made-up landscapes")
+    print("=" * 68)
+    for name, f in list(globals().items()):
+        if name.startswith("test_") and callable(f):
+            print(f"\n{name[5:].replace('_', ' ')}")
+            f()
+    print()
+    if FAILURES:
+        print(f"{len(FAILURES)} FAILED: {FAILURES}")
+        return 1
+    print("3D search checks passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

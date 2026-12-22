@@ -302,10 +302,11 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), bea
     return (T, runs) if keep else T
 
 
-def glide(designs, b, angles=(2.0, 4.0, 7.0, 10.0, 14.0), cells=CELLS, pace=0.07, far=9.0, room=0.12):
+def glide(designs, b, angles=(-13.0, -8.0, -4.0, -1.0, 2.0, 5.0, 9.0, 13.0), cells=CELLS, pace=0.07, far=9.0, room=0.12):
     """How each glides: its drives still where their mean is, its body turned along the stream, and the stream at these angles to the first
-    sheet's plane.  [dict(ratio, speed, sink, angle)] at the best of them: lift over drag, and the speed (m/s) at which that lift carries it.
-    The stream's own speed is that at which a lift coefficient of 0.7 would.  None for machines that go round, and where nothing lifts."""
+    sheet's plane, from below and from above.  [dict(ratio, speed, sink, angle)] at the best of them: lift over drag, whichever way up that is,
+    and the speed (m/s) at which that lift carries it.
+    The stream's own speed is that at which a lift coefficient of 0.7 would.  None for machines that go round."""
     out, jobs = [None] * len(designs), []
     for i, D in enumerate(designs):
         if "half-turn" in D.kind:
@@ -338,10 +339,10 @@ def glide(designs, b, angles=(2.0, 4.0, 7.0, 10.0, 14.0), cells=CELLS, pace=0.07
             got[k] = float(np.dot(r["force"], [-np.sin(a[d]), 0.0, np.cos(a[d])])), drag
     side_by_side(one, groups(D, boxes, 60, None, [d3.period(q, "air", cells) for q in D]), b)
     for i in range(len(designs)):
-        mine = [(got[k][0] / got[k][1], k) for k, j in enumerate(jobs) if j[0] == i and got[k][1] > 0 and np.isfinite(got[k]).all()]
-        if mine and max(mine)[0] > 0:
+        mine = [(abs(got[k][0]) / got[k][1], k) for k, j in enumerate(jobs) if j[0] == i and got[k][1] > 0 and np.isfinite(got[k]).all()]
+        if mine:
             r, k = max(mine)
-            v = jobs[k][3] * np.sqrt(weight(designs[i]) / got[k][0])
+            v = jobs[k][3] * np.sqrt(weight(designs[i]) / abs(got[k][0]))
             out[i] = dict(ratio=r, speed=float(v), sink=float(v / np.hypot(1, r)), angle=jobs[k][1], all=[(jobs[q][1], *got[q]) for q in got if jobs[q][0] == i])
     return out
 
