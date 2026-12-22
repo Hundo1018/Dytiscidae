@@ -23,6 +23,8 @@ SRC = dict(
     heers="Morphological evolution of bird wings, 1,096 scans of 178 species, PMC10657351",
     nakata="Nakata & Liu, Proc. R. Soc. B, doi 10.1098/rspb.2011.1023",
     ohara="O'Hara 2012, dissertation AFIT/DS/ENY/12-06, DTIC ADA566759 (forewing of Manduca sexta)",
+    sims="Sims, Palazotto & Norris 2010, Int. J. Micro Air Vehicles 2(3):119 (forewing of Manduca sexta, clamped)",
+    willmott="Willmott & Ellington 1997, J. Exp. Biol. 200:2723, as given by Gau et al. 2022, Biol. Lett., doi 10.1098/rsbl.2022.0063, supplement, table 1",
     zheng="Zheng, Hedrick & Mittal 2013, PLoS ONE 8:e53060, doi 10.1371/journal.pone.0053060 (table 1: butterfly, hawkmoth)",
     sunlan="Sun & Lan 2004, arXiv physics/0404041, after Norberg 1972 and 1975 (Aeshna juncea)",
     usherwood="Usherwood & Lehmann 2008, J. R. Soc. Interface, doi 10.1098/rsif.2008.0124",
@@ -121,6 +123,14 @@ def thinning(root=1.0, tip=0.2, edge=2.0, width=0.15):
     return t
 
 
+def falling(k, edge=2.0, width=0.15):
+    """The same for a wing whose mass a unit area falls off along the span as exp(-k s)."""
+    def t(s, xi):
+        s, xi = np.broadcast_arrays(np.asarray(s, float), np.asarray(xi, float))
+        return np.exp(-k * s) * (1 + edge * np.exp(-(xi / width) ** 2))
+    return t
+
+
 def film(frame=4.0, width=0.06):
     """Relative areal mass of a film on a stiff frame all round the edge."""
     def t(s, xi):
@@ -149,7 +159,7 @@ def place(sh, P):
     """The shell's own axes to the machine's: scaled, pitched (nose up), yawed, rolled (tip up) about its root, then moved to it."""
     m = sh["mount"]
     P = np.asarray(P, float) * m["scale"]
-    for ang, i, j in ((-m["pitch"], 2, 0), (m["yaw"], 0, 1), (m["roll"], 1, 2)):
+    for ang, i, j in ((m["pitch"], 2, 0), (m["yaw"], 0, 1), (m["roll"], 1, 2)):
         c, s = np.cos(np.radians(ang)), np.sin(np.radians(ang))
         Q = P.copy()
         Q[..., i], Q[..., j] = c * P[..., i] - s * P[..., j], s * P[..., i] + c * P[..., j]
@@ -184,11 +194,12 @@ def _starts():
     rise = lambda s: 0.05 * np.tanh((0.52 - np.asarray(s, float)) / 0.15)          # concave up at the root, down at the tip, turning at 52 % of the span
     out["hawkmoth"] = dict(zh="天蛾單對翼", kind="animal", symmetry="mirror",
         shells=[shell(*about_axis(c3, 0.22, lambda s: 0.05 * np.asarray(s, float) ** 2), camber=lambda s, xi: -arc(1.0)(s, xi) * rise(s), twist=lambda s: 4.0 - 10.0 * np.asarray(s, float),
-                      pitch=72, y=0.10)],
+                      mass=falling(2.21), pitch=72, y=0.10)],                       # 2.21: the second moment's radius of the mass is then 0.383 R
         stroke=dict(amplitude=115, twist=48, f=26.1, mid=0, plane=18), length=48.3, body=(0.42, 0.10, 0.10), mass=1.5,
         table=[("外形", "翼長 49.6 mm，前後翼合計 17.4 cm²：平均弦 0.354 R", "M", "zheng"), ("弦長分佈", "Ellington 1984 的形狀律，二次矩半徑 0.51 R", "A", None),
                ("彎度", "約 5% 弦長；根部向上凹、翼尖向下凹，在 52% 翼展處轉向", "M", "ohara"), ("扭轉", "靜止時根到尖 −10 度", "A", None),
                ("厚度與剛度", "膜 5 µm，翼脈外徑根部 400–500 µm；翼脈 7.4 GPa、膜 2.4 GPa；第一彎曲 65 Hz、第一扭轉 110 Hz", "M", "ohara"),
+               ("真空中的自然頻率", "86、106、155 Hz；空氣中低 26.5 %", "M", "sims"), ("質量", "兩側共 0.092 g；質量的二次矩半徑 0.383 R（面積的是 0.518 R）", "M", "willmott"),
                ("剛度分佈", "展向比弦向硬 1–2 個數量級，由根到尖急降", "M", "combes"), ("動作", "26.1 Hz，拍幅 2 弧度（115 度）", "M", "nakata"),
                ("拍動面與羽轉", "拍動面 18 度，羽轉 ±48 度", "A", None)])
     # 4 ------------------------------------------------------------- two pairs, one behind the other

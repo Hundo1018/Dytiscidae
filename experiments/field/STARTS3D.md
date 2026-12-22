@@ -37,6 +37,8 @@
 | 彎度 | 約 5% 弦長；根部向上凹、翼尖向下凹，在 52% 翼展處轉向 | 量測：O'Hara 2012, dissertation AFIT/DS/ENY/12-06, DTIC ADA566759 (forewing of Manduca sexta) |
 | 扭轉 | 靜止時根到尖 −10 度 | 假設 |
 | 厚度與剛度 | 膜 5 µm，翼脈外徑根部 400–500 µm；翼脈 7.4 GPa、膜 2.4 GPa；第一彎曲 65 Hz、第一扭轉 110 Hz | 量測：O'Hara 2012, dissertation AFIT/DS/ENY/12-06, DTIC ADA566759 (forewing of Manduca sexta) |
+| 真空中的自然頻率 | 86、106、155 Hz；空氣中低 26.5 % | 量測：Sims, Palazotto & Norris 2010, Int. J. Micro Air Vehicles 2(3):119 (forewing of Manduca sexta, clamped) |
+| 質量 | 兩側共 0.092 g；質量的二次矩半徑 0.383 R（面積的是 0.518 R） | 量測：Willmott & Ellington 1997, J. Exp. Biol. 200:2723, as given by Gau et al. 2022, Biol. Lett., doi 10.1098/rsbl.2022.0063, supplement, table 1 |
 | 剛度分佈 | 展向比弦向硬 1–2 個數量級，由根到尖急降 | 量測：Combes & Daniel 2003, J. Exp. Biol. 206:2979 and 2989 (16 insect species; flexural stiffness) |
 | 動作 | 26.1 Hz，拍幅 2 弧度（115 度） | 量測：Nakata & Liu, Proc. R. Soc. B, doi 10.1098/rspb.2011.1023 |
 | 拍動面與羽轉 | 拍動面 18 度，羽轉 ±48 度 | 假設 |
@@ -131,4 +133,4 @@
 | 動作 | 10 Hz、上下拍 70 度；下拍俯仰 −20 度、上拍 60 度；一拍內自轉速度比 1.10；雷諾數 2,500 | 量測：Li, Guo et al. 2018, R. Soc. Open Sci. 5:171307, doi 10.1098/rsos.171307 (flapping wing rotor) |
 | 厚度與剛度 | 前緣硬、後緣軟 | 假設 |
 
-量測 40 項，假設 34 項。
+量測 42 項，假設 34 項。

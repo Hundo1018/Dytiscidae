@@ -1,0 +1,223 @@
+"""The 3D flow with soft sheets (`experiments/field/flow3.*`, `machine3.py`, `design3.py`) against known answers.
+
+Needs numpy, scipy and g++; no GPU.  The same source is compiled for the card, so what holds here holds there but for the
+card's own way of stepping a tile, which is run here too and laid beside this machine's.
+
+What is held: a vortex decays at the viscosity asked for; a box with images steps as the whole flow it stands for; two nested
+boxes carry a vortex as one fine box does; a clamped plate has its textbook frequencies; what a sheet loses in momentum the
+fluid gains, and a light stiff sheet, or one with a hole, does not run away; what the muscles spend is what the fluid gets; the
+eleven starts have the outline and the natural frequency they should.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "experiments" / "field"))
+
+import design3 as d3                                               # noqa: E402
+import flow3 as f3                                                  # noqa: E402
+import flow3_bench as fb                                            # noqa: E402
+import machine3 as m3                                               # noqa: E402
+import starts3d as S                                                # noqa: E402
+
+FAILURES: list[str] = []
+
+
+def check(name: str, cond: bool, detail: str = "") -> None:
+    print(f"  [{'ok' if cond else 'FAIL'}] {name}" + (f"  ({detail})" if detail else ""), flush=True)
+    if not cond:
+        FAILURES.append(name)
+
+
+def test_a_vortex_decays_at_the_viscosity_asked_for():
+    for pack in (0, 1):
+        nu, q = fb.viscosity(f3.Cpu(pack), N=32, nu=0.01, steps=300)
+        check(f"Taylor-Green vortex, {'packed' if pack else 'plain'} numbers: viscosity within 1 %", abs(nu / 0.01 - 1) < 0.01, f"{nu:.6f} for 0.01")
+        check("  and mass stays", abs(float(q[..., 0].mean())) < 1e-6, f"{q[..., 0].mean():.1e}")
+
+
+def _turn(a):
+    c, s = np.round(np.cos(a)), np.round(np.sin(a))
+    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])
+
+
+GROUPS = {"mirror-y": [np.eye(3), np.diag([1, -1, 1.0])], "mirror-y+mirror-z": [np.diag([1.0, a, b]) for a in (1, -1) for b in (1, -1)],
+          "half-turn": [np.eye(3), _turn(np.pi)], "quarter-turn": [_turn(k * np.pi / 2) for k in range(4)]}
+
+
+def _swirl(P):
+    r = P - np.array([4.3, 5.1, 2.2])
+    return 0.03 * np.cross(np.array([0.4, -0.7, 0.6]), r) * np.exp(-(r ** 2).sum(-1) / 18.0)[..., None]
+
+
+def _state(P, G):
+    s = np.zeros(P.shape[:-1] + (10,), np.float32)
+    s[..., 1:4] = sum(_swirl(P @ g) @ g.T for g in G)
+    return s
+
+
+def _box(lo, hi):
+    z, y, x = np.meshgrid(*[np.arange(a, b + 1.0) for a, b in zip(lo[::-1], hi[::-1])], indexing="ij")
+    return np.stack([x, y, z], -1)
+
+
+def test_a_box_with_images_steps_as_the_whole_flow():
+    M, MZ = 15, 11
+    whole = _box((-M, -M, -MZ), (M, M, MZ))
+    for kind, G in GROUPS.items():
+        lo = [0 if kind == "quarter-turn" else -M, 0, 0 if "mirror-z" in kind else -MZ]
+        part, out = _box(lo, (M, M, MZ)), []
+        for P, k in ((whole, "open"), (part, kind)):
+            n = P.shape[:3][::-1]
+            F = f3.Fluid([dict(tiles=tuple(-(-q // t) for q, t in zip(n, (8, 8, 4))), nodes=n)], nu=0.004, kinds=k, sponge=0, axis=M if k == "half-turn" else None)
+            F.set(0, _state(P, G))
+            for _ in range(30):
+                F.advance()
+            out.append(F.state())
+        a = out[0][lo[2] + MZ:, M + lo[1]:, M + lo[0]:]
+        check(f"{kind}: the part steps as the whole", np.abs(a - out[1]).max() < 2e-6, f"worst difference {np.abs(a - out[1]).max():.1e}, speeds to {np.abs(a[..., 1:4]).max():.3f}")
+
+
+def test_the_cards_way_of_stepping_a_tile_is_this_machines():
+    rng = np.random.default_rng(1)
+    for kind, nodes, axis in (("mirror-y", (23, 31, 19), None), ("half-turn", (24, 32, 20), 12), ("screw", (24, 24, 20), None)):
+        for pack, eps in ((0, 5e-7), (1, 1e-4)):
+            b = f3.Cpu(pack)
+            F = f3.Fluid([dict(tiles=tuple(-(-n // q) for n, q in zip(nodes, (8, 8, 4))), nodes=nodes)], nu=0.003, kinds=kind, axis=axis, backend=b, sponge=4)
+            s = np.zeros(nodes[::-1] + (10,), np.float32)
+            s[..., 0], s[..., 1:4], s[..., 4:] = 0.01 * rng.standard_normal(s.shape[:3]), 0.05 * rng.standard_normal(s.shape[:3] + (3,)), 0.001 * rng.standard_normal(s.shape[:3] + (6,))
+            F.set(0, s)
+            out = []
+            for how in ("step", "step_card"):
+                dst = F.buf[0][0].copy()
+                b.call(how, F.buf[0][0], dst, F.L[0], F.Y[0], F.far, 1, None, None, 0.0, 0)
+                out.append(f3.from_tiles(dst[0], F.L[0], pack))
+            e = np.abs(out[0] - out[1]).max()
+            check(f"{kind}, {'packed' if pack else 'plain'}: the two agree", e < eps, f"worst difference {e:.1e}, change in the step {np.abs(out[0] - s).max():.2f}")
+
+
+def _ring(P, c, R=9.0, a=3.0, h=0.05):
+    """A smooth vortex ring about the x direction, from a vector potential."""
+    def A(P):
+        X = P - c
+        s = np.hypot(X[..., 1], X[..., 2]) + 1e-9
+        m = np.exp(-((s - R) ** 2 + X[..., 0] ** 2) / a ** 2) - np.exp(-((s + R) ** 2 + X[..., 0] ** 2) / a ** 2)
+        return np.stack([0 * s, -X[..., 2] / s * m, X[..., 1] / s * m], -1)
+    d = [(A(P + h * np.eye(3)[k]) - A(P - h * np.eye(3)[k])) / (2 * h) for k in range(3)]
+    return np.stack([d[1][..., 2] - d[2][..., 1], d[2][..., 0] - d[0][..., 2], d[0][..., 1] - d[1][..., 0]], -1)
+
+
+def test_two_nested_boxes_carry_a_vortex_as_one_fine_box():
+    def grid(n, h, o):
+        z, y, x = np.meshgrid(*[o[k] + h * np.arange(n[k]) for k in (2, 1, 0)], indexing="ij")
+        return np.stack([x, y, z], -1).astype(float)
+
+    def st(P):
+        s = np.zeros(P.shape[:-1] + (10,), np.float32)
+        s[..., 1:4] = scale * _ring(P, c)
+        return s
+    c, scale, steps = np.array([50.0, 48.0, 48.0]), 1.0, 100
+    scale = 0.12 / np.abs(_ring(grid((97, 97, 97), 1.0, (0, 0, 0)), c)).max()
+    one = f3.Fluid([dict(tiles=(12, 12, 24))], nu=0.004, smag=0.0, sponge=0)
+    one.set(0, st(grid((96, 96, 96), 1.0, (0, 0, 0))))
+    two = f3.Fluid([dict(tiles=(6, 8, 16), at=(8, 9, 9)), dict(tiles=(6, 6, 12))], nu=0.004, smag=0.0, sponge=0)
+    two.set(0, st(grid((47, 63, 63), 1.0, (16, 18, 18))))
+    two.set(1, st(grid((48, 48, 48), 2.0, (0, 0, 0))))
+    for _ in range(steps):
+        one.advance()
+    for _ in range(steps // 2):
+        two.advance()
+    a, b = one.state()[19:80, 19:80, 17:62, 1:4], two.state(0)[1:-1, 1:-1, 1:-1, 1:4]
+    e = float(np.sqrt(((a - b) ** 2).sum() / (a ** 2).sum()))
+    check("a ring of speed 0.12 that nears the inner box's rim: within 1.5 % of the flow all fine", e < 0.015, f"{e:.2%} rms, for {two.cells() / one.cells():.0%} of the work")
+
+
+def _ritz(D11, D22, D66, mass, a, b, nx=7, ny=6):
+    """Natural frequencies of a plate a x b clamped at x = 0 (Rayleigh-Ritz, no Poisson coupling, as the sheet has none)."""
+    from scipy.linalg import eigh
+    g, w = np.polynomial.legendre.leggauss(30)
+    x, wx, y, wy = (g + 1) * a / 2, w * a / 2, g * b / 2, w * b / 2
+    fx, dx, ddx = [(x / a) ** (2 + p) for p in range(nx)], [(2 + p) * (x / a) ** (1 + p) / a for p in range(nx)], [(2 + p) * (1 + p) * (x / a) ** p / a ** 2 for p in range(nx)]
+    P = [np.polynomial.legendre.Legendre.basis(q) for q in range(ny)]
+    fy, dy, ddy = [p(2 * y / b) for p in P], [p.deriv()(2 * y / b) * 2 / b for p in P], [p.deriv(2)(2 * y / b) * 4 / b ** 2 for p in P]
+    ip = lambda A, B, w: np.array([[np.sum(w * u * v) for v in B] for u in A])
+    K = D11 * np.kron(ip(ddx, ddx, wx), ip(fy, fy, wy)) + D22 * np.kron(ip(fx, fx, wx), ip(ddy, ddy, wy)) + 4 * D66 * np.kron(ip(dx, dx, wx), ip(dy, dy, wy))
+    return np.sqrt(eigh(K, mass * np.kron(ip(fx, fx, wx), ip(fy, fy, wy)), eigvals_only=True))
+
+
+def test_a_clamped_plate_has_its_frequencies():
+    lib = f3.Cpu()
+    for n1, n2, W, D in ((17, 15, 48.0, (100, 100, 50)), (17, 9, 18.0, (100, 10, 15)), (17, 6, 16.0, (1156, 300, 290))):
+        y, x = np.meshgrid(np.linspace(0, 48.0, n1), np.linspace(0, W, n2), indexing="ij")
+        fx = np.zeros((n1, n2), bool)
+        fx[:2] = True
+        sh = m3.Sheet.plain(np.stack([x, y, 0 * x], -1), 2.0, 1.0, D, fixed=fx, cap=(1e9, 1e9))
+        w, v = sh.modes(lib, 14)
+        w = w[(v[..., 2] ** 2).sum((1, 2)) > 0.5 * (v ** 2).sum((1, 2, 3))][:4]                     # those that move out of the plate
+        r = _ritz(*D, 2.0, 48.0 - 0.5 * 48.0 / (n1 - 1), W)[:4]        # a point's bend stands for half a spacing either side
+        check(f"{W:.0f} x 48 cells, stiffness {D}: first four within 5 %", np.abs(w / r - 1).max() < 0.05, " ".join(f"{q:+.1%}" for q in w / r - 1))
+
+
+def test_what_a_sheet_loses_the_fluid_gains_and_a_light_stiff_one_does_not_run_away():
+    hole = lambda s, b: np.where((s - 0.5) ** 2 / 0.03 + (b - 0.5) ** 2 / 0.05 < 1, 0.0, 1.0)
+    for name, k in (("as heavy as in air", dict(mass=25.0, D=(1200.0, 240.0, 200.0))), ("as light as in water, stiff", dict(mass=0.03, D=(2800.0, 560.0, 460.0))),
+                    ("light, with a hole", dict(mass=0.03, D=(280.0, 56.0, 46.0), cover=hole))):
+        sh = fb.sheet(**k)
+        B = m3.Batch([dict(tiles=(6, 6, 12))], [dict(sheets=[sh], kind="periodic")], nu=0.01, sponge=0)
+        B.advance(240)
+        q = B.fl.state()
+        gained = ((1 + q[..., 0])[..., None] * q[..., 1:4]).sum((0, 1, 2), dtype=np.float64)
+        N = sh.n1 * sh.n2
+        V = B.S[B.cur][0][3:6, :N]
+        lost = ((B.P[0, m3.MS, :N] + B.P[0, m3.ME, :N]) * V).sum(1, dtype=np.float64)
+        given = B.read()[0, 0, 3:6]
+        check(f"{name}: it moves and stays bounded", 0.01 < np.abs(V).max() < 0.1, f"speed {np.abs(V).max():.3f}")
+        scale = abs(given[2]) + 0.05
+        check("  the fluid has what the sheet lost", np.abs(gained + lost).max() < 0.02 * scale, f"{gained[2]:+.4f} and {lost[2]:+.4f} across the sheet")
+        check("  and what the readings say", np.abs(gained - given).max() < 0.02 * scale, f"{given[2]:+.4f}")
+
+
+def test_what_the_muscles_spend_the_fluid_gets():
+    """Over a whole beat, once the motion repeats, the sheet's own energy is back where it was."""
+    T = 400
+    sh = fb.sheet(Rl=24.0, W=10.0, n=(9, 5), at=(19.0, 3.0, 24.3), mass=8.0, D=(1200.0, 400.0, 300.0), amp=0.8, twist=0.0, T=T, fixed=2)
+    B = m3.Batch([dict(tiles=(6, 5, 12))], [dict(sheets=[sh], kind="open")], nu=0.02, sponge=4)
+    B.advance(2 * T)
+    B.read()
+    B.advance(T)
+    r = B.read()[0, 0]
+    check("a beat's work of the muscles is the fluid's within 4 %", r[9] > 0 and abs(r[1] / r[9] - 1) < 0.04, f"{r[1]:.3f} spent, {r[9]:.3f} handed over ({r[1] / r[9] - 1:+.1%})")
+
+
+def test_the_eleven_starts_are_the_tables():
+    lib = f3.Cpu()
+    for name in S.STARTS:
+        D = d3.tune(d3.start(name), lib)
+        sh = d3.sheets(D, "air", 48.0)
+        o = [d3.overlap(D, k, q) for k, q in enumerate(sh)]
+        w = min(float(q.modes(lib, 1)[0][0]) * q.period / (2 * np.pi) for q in sh)
+        check(f"{name}: outline shared with the table's at least 0.9, first natural frequency 3 a beat", min(o) >= 0.9 and abs(w - 3) < 0.05, f"{', '.join(f'{v:.3f}' for v in o)}; {w:.2f}")
+
+
+def main() -> int:
+    print("=" * 68)
+    print("flow3: soft sheets in a 3D fluid, against known answers")
+    print("=" * 68)
+    for name, f in list(globals().items()):
+        if name.startswith("test_") and callable(f):
+            print(f"\n{name[5:].replace('_', ' ')}")
+            f()
+    print()
+    if FAILURES:
+        print(f"{len(FAILURES)} FAILED: {FAILURES}")
+        return 1
+    print("3D flow checks passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,185 @@
+"""Run designs of the 3D search in the flow and read them: forces, power, stroke.
+
+`nest` lays nested boxes round what moves; `Run` steps a batch of machines and keeps what the readings need, some two dozen
+times a beat.  Everything a run says is in the solver's units until `coefficients` divides by the wing's own speed and area.
+"""
+from __future__ import annotations
+
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import design3 as d3                                                # noqa: E402
+import flow3 as f3                                                  # noqa: E402
+import machine3 as m3                                               # noqa: E402
+
+
+def nest(lo, hi, kind, grow=((16, 16), (72, 72)), pad=6):
+    """Boxes round the region ``lo`` .. ``hi`` (finest cells, about the design's origin).  ``grow``: how far each coarser box
+    reaches beyond the one inside it, below and above, in finest cells: a number or three, for each side.  Returns (levels, where the
+    origin stands in the finest box, the turn axis or None)."""
+    lo, hi = np.asarray(lo, float) - pad, np.asarray(hi, float) + pad
+    mirror = [f"mirror-{a}" in kind for a in "xyz"]
+    turn = "half-turn" in kind
+    if turn:
+        mirror[1] = True                                            # y = 0 is the plane the box is cut at
+        lo[0], hi[0] = -max(-lo[0], hi[0]), max(-lo[0], hi[0])
+    n = len(grow) + 1
+    out, corner, size = [], [], []
+    tile = np.array([8, 8, 4])
+    for l in range(n):
+        if l:
+            g = [np.broadcast_to(np.asarray(v, float), 3) for v in grow[l - 1]]
+            lo, hi = corner[-1] - g[0], corner[-1] + (size[-1] - 1) * 2 ** (l - 1) + g[1]
+            if turn:
+                lo[0], hi[0] = -max(-lo[0], hi[0]), max(-lo[0], hi[0])
+        h, H = 2 ** l, 2 ** (l + 1)
+        c, N = np.zeros(3), np.zeros(3, int)
+        for a in range(3):
+            last = l == n - 1
+            if turn and a == 0:                                     # the axis on a node of every level, in the middle
+                half = int(np.ceil(hi[0] / H)) * 2                  # nodes from the axis to the rim, even
+                T = -(-(2 * half + 1) // 8)
+                half = (8 * T - 3 - 1) // 2 // 2 * 2
+                N[a], c[a] = 2 * half + 1, -half * h
+            else:
+                c[a] = 0.0 if mirror[a] else np.floor(lo[a] / H) * H
+                want = int(np.ceil((hi[a] - c[a]) / h)) + 1
+                T = -(-(want + (0 if last else 1)) // tile[a])
+                N[a] = tile[a] * T - (0 if last else 1)
+        corner.append(c)
+        size.append(N)
+        out.append(dict(tiles=tuple(int(-(-q // t)) for q, t in zip(N, tile)), nodes=tuple(int(q) for q in N)))
+    for l in range(n - 1):
+        out[l]["at"] = tuple(int(round(v)) for v in (corner[l] - corner[l + 1]) / 2 ** (l + 1))
+    return out, -corner[0], (-corner[0][0] if turn else None)
+
+
+def reach(designs, medium, lib, cells=48.0, frames=24):
+    """The box (finest cells) that the designs' sheets and bodies sweep over a dry beat."""
+    lo, hi = np.full(3, 1e9), np.full(3, -1e9)
+    for D, (sh, X) in zip(designs, d3.dry(designs, medium, lib, cells, frames=frames)):
+        for x, q in zip(X, sh):
+            P = np.asarray(x)
+            u, v = np.meshgrid(np.linspace(0, 1, q.n1), np.linspace(0, 1, q.n2), indexing="ij")
+            keep = q.near > 0.05
+            if D.turn:                                              # it goes all the way round
+                r = np.hypot(P[..., 0], P[..., 1])
+                P = np.stack([np.concatenate([r, -r]), np.concatenate([r, 0 * r]), np.concatenate([P[..., 2]] * 2)], -1)
+            P = P[:, keep].reshape(-1, 3)
+            lo, hi = np.minimum(lo, P.min(0)), np.maximum(hi, P.max(0))
+        b = np.array(D.body) * cells
+        c, s = abs(np.cos(np.radians(D.lean))), abs(np.sin(np.radians(D.lean)))
+        r = np.array([np.hypot(c * b[0], s * b[2]), b[1], np.hypot(s * b[0], c * b[2])])
+        lo, hi = np.minimum(lo, -r), np.maximum(hi, r)
+    return lo, hi
+
+
+class Run:
+    """``jobs``: [(design, medium)] whose boxes are the same; ``cells`` a wing length; ``far``: speed of the stream for each job, or none."""
+
+    def __init__(self, jobs, cells, levels, origin, axis=None, backend=None, tip=0.1, smag=0.02, sponge=6, spongek=0.3, nu=None, far=None, looks=24, **k):
+        self.jobs, self.cells, self.looks = jobs, cells, looks
+        self.b = backend or f3.backend(1)
+        M = [d3.machine(D, m, cells, origin, tip=tip, **k) for D, m in jobs]
+        for i, m in enumerate(M):
+            if far is not None:
+                m["far"] = far[i]
+        self.M, self.nu = M, np.array([self.viscosity(D, m, cells, q["period"]) for (D, m), q in zip(jobs, M)]) if nu is None else np.broadcast_to(nu, len(jobs))
+        self.B = m3.Batch(levels, M, nu=self.nu, smag=smag, backend=self.b, axis=axis, sponge=sponge, spongek=spongek)
+        self.T = np.array([m["period"] for m in M])
+        for i, (D, _) in enumerate(jobs):
+            if D.turn:                                              # the root goes round, so much a beat
+                self.B.bodies[i, 6] = 2 * np.pi * D.turn / float(self.T[i])
+        self.every = 2 ** (len(levels) - 1)                         # steps of the finest level a step of the coarsest
+        self.log, self.shape, self.at, self.gone = [], [], [], []
+
+    @staticmethod
+    def viscosity(D, medium, cells, T):
+        """The medium's own, in cells and steps."""
+        dx, dt, _ = d3.units(D, medium, cells, T)
+        return d3.NU[medium] * dt / dx ** 2
+
+    def go(self, beats, shapes=True):
+        """On for ``beats`` of the longest beat, looking ``looks`` times a beat of the shortest."""
+        n = max(1, int(round(self.T.min() / self.looks / self.every)))
+        for _ in range(int(np.ceil(beats * self.T.max() / (n * self.every)))):
+            self.B.advance(n)
+            self.log.append(self.B.read())
+            self.at.append(self.B.fl.steps)
+            self.gone.append(self.B.going())
+            if shapes:
+                self.shape.append(self.b.get(self.B.S[self.B.cur][:, :3]).copy())
+        return self
+
+    def free(self, mass, held=8.0, axes=(1, 0, 1), pull=None):
+        """Let every machine go where its strokes take it, its attitude held.  ``mass``: of each whole machine, kg, over that of the fluid its
+        body pushes aside; the fluid inside the body's skin goes along by itself.  ``held``: what `let_go` of flow3.h calls Mv, in times the
+        fluid that moves with the machine (its body, and a cylinder round each wing's chord): the machine then answers within some 30 steps.
+        ``pull``: a steady force on each, N."""
+        for d, ((D, medium), M) in enumerate(zip(self.jobs, self.M)):
+            dx, dt, rho = d3.units(D, medium, self.cells, self.T[d])
+            n = f3.copies(D.kind)
+            with_it = 4 / 3 * np.pi * np.prod(np.array(D.body) * self.cells)
+            for q in M["sheets"]:
+                span = np.linalg.norm(np.diff(q.X0.mean(1), axis=0), axis=-1).sum()
+                with_it += n * q.H.share * np.pi / 4 * q.area ** 2 / span
+            f = (0, 0, 0) if pull is None else np.asarray(pull[d], float) * dt ** 2 / (rho * dx ** 4)
+            self.B.free(d, max(mass[d], 0.0) / (rho * dx ** 3), held * with_it, axes, f)
+        return self
+
+    def pace(self, d, beats=1.0):
+        """Mean velocity of a free machine over its last ``beats``, m/s [3]."""
+        D, medium = self.jobs[d]
+        dx, dt, _ = d3.units(D, medium, self.cells, self.T[d])
+        t = np.array(self.at, float)
+        way = np.array([q[d, 3:6] for q in self.gone])
+        t0 = t[-1] - beats * self.T[d]
+        return (way[-1] - np.array([np.interp(t0, t, way[:, c]) for c in range(3)])) / (t[-1] - t0) * dx / dt
+
+    def series(self, d):
+        """(time in beats at the end of each look, steps in it, readings [look, part, 16]) of job ``d``."""
+        t = np.array(self.at, float)
+        return t / self.T[d], np.diff(np.concatenate([[0], t])), np.array([q[d] for q in self.log])
+
+    def mean(self, d, beats=1.0, end=None):
+        """Mean over the last ``beats`` whole beats: (impulse a step on the fluid [part, 3], work on the fluid a step [part], muscle work a step,
+        positive parts and net [2 shells])."""
+        t, n, r = self.series(d)
+        end = t[-1] if end is None else end
+        edge = np.concatenate([[0], t])
+        w = np.clip(np.minimum(edge[1:], end) - np.maximum(edge[:-1], end - beats), 0, None) / np.diff(edge)      # share of each look inside
+        steps = (w * n).sum()
+        s = (w[:, None, None] * r).sum(0) / steps
+        return s[:, 3:6], s[:, 9], s[:2, 0], s[:2, 1]
+
+    def places(self, d, shell=0, beats=1.0):
+        """[look, n1, n2, 3] of a sheet over the last beats."""
+        sh = self.M[d]["sheets"][shell]
+        t = np.array(self.at) / self.T[d]
+        keep = np.where(t > t[-1] - beats - 1e-9)[0]
+        return np.array([self.shape[k][2 * d + shell, :, :sh.n1 * sh.n2].T.reshape(sh.n1, sh.n2, 3) for k in keep])
+
+
+    def reading(self, d, beats=1.0, end=None):
+        """The whole machine over its last beats, in physical units: ``force`` on it (N), ``flow`` the power its sheets and body give the fluid,
+        ``muscle`` what the muscles spend (positive parts), ``net`` what they spend less what they take back (W)."""
+        D, medium = self.jobs[d]
+        J, W, pos, net = self.mean(d, beats, end)
+        dx, dt, rho = d3.units(D, medium, self.cells, self.T[d])
+        n, f = f3.copies(D.kind), -J.sum(0)
+        f = f * dict(y=[1, "mirror-y" not in D.kind and "half" not in D.kind, 1])["y"]
+        if "mirror-z" in D.kind:
+            f[2] = 0.0
+        if "half" in D.kind:
+            f[:2] = 0.0
+        F, P = rho * dx ** 4 / dt ** 2, rho * dx ** 5 / dt ** 3
+        return dict(force=f * n * F, flow=float(W.sum() * n * P), muscle=float(pos.sum() * n * P), net=float(net.sum() * n * P), beat=1.0 / (self.T[d] * dt))
+
+
+def stream(U):
+    """The far field's velocity for a machine that goes at ``U`` towards -x."""
+    return (U, 0.0, 0.0)
