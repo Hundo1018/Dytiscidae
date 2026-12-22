@@ -3,11 +3,12 @@ predict a design it has not seen.  No fluid: it reads rows that are already comp
 
     python experiments/field/run_model_check.py PILOT.jsonl NORMS.json [--folds 8] [--shuffles 5] [--out RESULT.json]
 
-1. Each stage's part of the combined score (`cross2d_search.combined`: the mean of the stages' shares of their scales): its
+1. Each stage's part of the mean score (`cross2d_search.combined`: the mean of the stages' shares of their scales): its
    mean, the part of the score's variance it carries (its covariance with the total over the total's variance), how many
    designs read exactly zero there; the ten best designs by the mean with every stage's share beside them; and the same
    designs ranked by the weakest of their shares, which is what a machine for every medium is held back by, and by the
-   weakest of their places among all the designs (`places`: a ranking that needs no scale).
+   weakest of their places among all the designs (`cross2d_search.places`: a ranking that needs no scale, and what a search
+   ranks by since 修訂十四).
 2. The model the ``qd`` and ``sail`` arms propose with (`f2d.gp_fit`), fitted to all folds but one and asked for the
    one left out: the rank correlation of what it predicted with what was computed, for each stage's reading, for the
    combined score, for the geometric mean of the shares and for the number of stages a design moved in; and how the
@@ -26,15 +27,6 @@ import cross2d_search as cs                                        # noqa: E402
 FLOOR = 1e-4                                                       # a share of zero in a geometric mean
 
 
-def places(rows, n):
-    """[stages, designs] where each design's reading stands among all of them, 0 (the lowest) to 1 (the highest): a scale
-    nobody has to choose.  Designs with the same reading share a place; a reading that is missing stands lowest."""
-    from scipy.stats import rankdata
-    st = cs.used(n)
-    V = np.array([[(-np.inf if cs.value(r, n["stages"][s]["score"]) is None else cs.value(r, n["stages"][s]["score"])) for r in rows] for s in st])
-    return (rankdata(V, method="average", axis=1) - 1.0) / max(len(rows) - 1, 1)
-
-
 def shares(rows, n):
     """[stages, designs] each stage's share of its scale, held to 0..2 as the combined score holds it; and the stages."""
     st = cs.used(n)
@@ -46,8 +38,7 @@ def makeup(rows, n):
     total = S.mean(0)
     worst = S.min(0)
     order = np.argsort(-total)
-    Pl = places(rows, n)
-    low = Pl.min(0)
+    low = cs.places(rows, n).min(1)
     return dict(best_by_weakest_place=[dict(i=rows[i].get("i", int(i)), weakest_place=float(low[i]), **{s: float(S[k, i]) for k, s in enumerate(st)}) for i in np.argsort(-low)[:10]],
                 stages={s: dict(mean_share=float(S[k].mean()), part_of_variance=float(np.cov(S[k] / len(st), total)[0, 1] / max(float(np.cov(total, total)[0, 1]), 1e-30)),
                                 zero=int((S[k] == 0).sum())) for k, s in enumerate(st)},
@@ -81,7 +72,7 @@ def skill(rows, n, folds=8, shuffles=5):
     y["combined (the mean of the shares)"] = S.mean(0)
     y["the geometric mean of the shares"] = np.exp(np.log(np.maximum(S, FLOOR)).mean(0))
     y["stages moved in (above every still body)"] = np.array([len(cs.moved(r, n)) for r in rows], float)
-    y["the weakest of a design's places among all"] = places(rows, n).min(0)
+    y["the weakest of a design's places among all"] = cs.places(rows, n).min(1)
     return {k: dict(zip(("held_out_rank_correlation", "picked_quarter_over_all"), held_out(X, v, folds, shuffles))) for k, v in y.items()}
 
 

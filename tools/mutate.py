@@ -109,8 +109,8 @@ MUTATIONS: tuple = (
     Mutation(
         id="field-starts-given-to-the-wrong-designs",
         path="experiments/field/cross2d.py",
-        find="np.repeat(np.asarray(draws, float), n))",
-        replace="np.tile(np.asarray(draws, float), n))",
+        find="np.repeat(np.asarray(draws, float), n), episodes)",
+        replace="np.tile(np.asarray(draws, float), n), episodes)",
         defect="with every start in one batch, the starts are dealt out in the wrong order: a design's row holds "
                "readings taken from other designs' starts, and its lower quartile is over the wrong four numbers",
         suites=("test_field::test_every_start_of_a_design_is_in_one_batch_and_read_back_as_its_own",), item="field search"),
@@ -245,13 +245,153 @@ MUTATIONS: tuple = (
                "longer the search that was stopped",
         suites=("test_field::test_the_search_arms_ask_where_the_archive_gains_and_go_on_from_disk",), item="field search"),
     Mutation(
-        id="field-task-level-not-used-as-the-bar",
+        id="field-task-done-at-the-pilots-median",
         path="experiments/field/cross2d_search.py",
-        find='            n["stages"][st].update(level=float(levels[st]), scale=float(levels[st]), threshold=float(levels[st]), pilot_90=scale)',
-        replace='            n["stages"][st].update(level=float(levels[st]), pilot_90=scale)',
-        defect="a stage's task level is written down and not used: a stage still counts as reached above the "
-               "median of random designs, and its score still tops out at twice their 90th percentile",
+        find='"level" in n["stages"][st] and v >= n["stages"][st]["level"]]',
+        replace='v > n["stages"][st]["threshold"]]',
+        defect="a design counts as having done a stage's task when it is above the median of random designs, not when it "
+               "reads the task's own definition: half of all random designs have then done each task",
         suites=("test_field::test_thresholds_come_from_the_still_body_and_the_pilot",), item="field search"),
+    Mutation(
+        id="field-ranked-by-the-stage-it-does-best",
+        path="experiments/field/cross2d_search.py",
+        find='    P = np.sort(places(rows, n), axis=1)\n',
+        replace='    P = np.sort(places(rows, n), axis=1)[:, ::-1]\n',
+        defect="a design is ranked by its best stage: one that swims well and falls like a stone goes before one that "
+               "does a little of everything",
+        suites=("test_field::test_designs_are_ranked_by_the_stage_they_do_worst",), item="field search"),
+    Mutation(
+        id="field-missing-reading-ranked-as-the-lowest-measured",
+        path="experiments/field/cross2d_search.py",
+        find='np.where(np.isfinite(V), rankdata(V, method="average", axis=0) / len(ok), 0.0)',
+        replace='rankdata(V, method="average", axis=0) / len(ok)',
+        defect="a stage that could not be computed for a design has the place of the lowest reading that was: not "
+               "computed shares a value with measured",
+        suites=("test_field::test_designs_are_ranked_by_the_stage_they_do_worst",), item="field search"),
+    Mutation(
+        id="field-failed-design-has-a-rank",
+        path="experiments/field/cross2d_search.py",
+        find='    return [None if r["failed"] else float(p @',
+        replace='    return [0.0 if r["failed"] else float(p @',
+        defect="a design the solver could not compute has a score, and can be a cell's best where nothing else has landed",
+        suites=("test_field::test_a_design_not_computed_has_no_score_and_is_not_built_on",), item="field search"),
+    Mutation(
+        id="field-stage-nobody-does-left-out-of-the-ranking",
+        path="experiments/field/cross2d_search.py",
+        find='        if ranking == "mean" and not scale > max(null, 0.0):\n',
+        replace='        if not scale > max(null, 0.0):\n',
+        defect="a stage in which nine of ten random designs do nothing is dropped from the ranking by the weakest stage: "
+               "the search stops looking for the one thing no design can do yet",
+        suites=("test_field::test_thresholds_come_from_the_still_body_and_the_pilot",), item="field search"),
+    Mutation(
+        id="field-arm-not-there-read-as-empty",
+        path="experiments/field/cross2d_search.py",
+        find='        raise FileNotFoundError(f"no arm {arm!r} with seed {seed} in {outdir}: there are {sorted(q.name for q in Path(outdir).glob(\'*.jsonl\'))}")\n',
+        replace='        return []\n',
+        defect="the check of an arm's elites, asked for an arm that is not in the folder, checks the pilot's designs and "
+               "says nothing",
+        suites=("test_field::test_a_round_is_on_disk_and_a_second_search_goes_on_from_it",), item="field search"),
+    Mutation(
+        id="field-new-designs-scored-apart-from-the-old",
+        path="experiments/field/cross2d_search.py",
+        find='    sc, best, out = scores(before + list(rows), n), {}, []\n',
+        replace='    sc, best, out = scores(before, n) + scores(list(rows), n), {}, []\n',
+        defect="a round's new designs are given places among themselves and compared with the archive's places among the "
+               "old: the best of eight poor designs beats a cell's best",
+        suites=("test_field::test_the_search_arms_ask_where_the_archive_gains_and_go_on_from_disk",), item="field search"),
+    Mutation(
+        id="field-hold-keeps-the-first-strokes",
+        path="experiments/field/cross2d.py",
+        find='    late = read_late(Bq["y"], C["y"], kh) ',
+        replace='    late = hold ',
+        defect="the air stage is read from the moment of letting go: a body that is pushed up by its first strokes and "
+               "then falls like its still twin has kept some of its height",
+        suites=("test_field::test_the_air_is_read_over_the_second_half_so_that_the_first_strokes_do_not_count",), item="field search"),
+    Mutation(
+        id="field-hold-read-at-an-instant-of-the-stroke",
+        path="experiments/field/cross2d.py",
+        find='        w = max(1, min(120, half))\n',
+        replace='        w = 1\n',
+        defect="the heights are single readings and not means over a period: where in its stroke a body is when the "
+               "reading ends counts as flight or as falling",
+        suites=("test_field::test_the_air_is_read_over_the_second_half_so_that_the_first_strokes_do_not_count",), item="field search"),
+    Mutation(
+        id="field-exit-read-at-its-driest-moment",
+        path="experiments/field/cross2d.py",
+        find='    read_afloat.held = T["wet"][at(4.0):].mean(0) - A["wet"][at(4.0):].mean(0)\n',
+        replace='    read_afloat.held = T["wet"][at(4.0):].min(0) - A["wet"][at(4.0):].min(0)\n',
+        defect="one splash in fourteen periods counts as having left the water",
+        suites=("test_field::test_the_exit_is_also_read_as_what_the_body_sheds_over_the_whole_reading",), item="field search"),
+    Mutation(
+        id="field-episode-not-run-reads-zero",
+        path="experiments/field/cross2d.py",
+        find='                failed=np.ones(n, bool), mass=np.ones(n), strain=np.zeros(n), fast=np.zeros(n), sub=0)\n',
+        replace='                failed=np.zeros(n, bool), mass=np.ones(n), strain=np.zeros(n), fast=np.zeros(n), sub=0)\n',
+        defect="the readings of an episode that was not computed are zeros in the row, as if the design had been measured "
+               "there and done nothing",
+        suites=("test_field::test_only_the_episodes_asked_for_are_computed_and_the_rest_read_as_missing",), item="field search"),
+    Mutation(
+        id="field-ceiling-search-moves-numbers-it-cannot-feel",
+        path="experiments/field/run_stage_ceiling.py",
+        find='        self.free = np.setdiff1d(np.arange(len(self.start)), self.frozen)\n',
+        replace='        self.free = np.arange(len(self.start))\n',
+        defect="a search of the air stage alone walks the water's actuation fields at random: what it finds has lost what "
+               "the start could do in the water",
+        suites=("test_field::test_a_stage_searched_alone_keeps_what_it_cannot_feel_and_goes_on_from_disk",), item="field search"),
+    Mutation(
+        id="field-ceiling-design-not-computed-reads-zero",
+        path="experiments/field/run_stage_ceiling.py",
+        find='np.array([-np.inf if v is None else v for v in got])',
+        replace='np.array([0.0 if v is None else v for v in got])',
+        defect="a design that could not be computed is told to the strategy as a zero, over every design that did worse "
+               "than nothing, and the search is drawn to where nothing can be computed",
+        suites=("test_field::test_a_stage_searched_alone_keeps_what_it_cannot_feel_and_goes_on_from_disk",), item="field search"),
+    Mutation(
+        id="field-ceiling-told-without-asking",
+        path="experiments/field/run_stage_ceiling.py",
+        find='            if np.array_equal(self.full(self.es.ask()), np.array([r["z"] for r in pending], float)):\n',
+        replace='            if True:\n',
+        defect="a run started again tells its strategy a generation it did not ask for: the random stream is a generation "
+               "behind, and rows that are another run's are told as its own",
+        suites=("test_field::test_a_stage_searched_alone_keeps_what_it_cannot_feel_and_goes_on_from_disk",), item="field search"),
+    Mutation(
+        id="field-fit-counts-cells-on-the-wrong-side",
+        path="experiments/field/fit_shape.py",
+        find='np.maximum((S * target[None] > 0).sum((1, 2)), (S * target[None] < 0).sum((1, 2)))',
+        replace='(S * target[None] != 0).sum((1, 2))',
+        defect="a body whose two sides strain together where the target's strain against each other covers it wholly: it "
+               "does not bend",
+        suites=("test_field::test_a_vector_is_fitted_to_a_body_by_its_cells",), item="field search"),
+    Mutation(
+        id="field-trainer-reports-the-arm-it-is-compared-with",
+        path="dytiscidae/adapters/trainers/field.py",
+        find='            arm = r[search.arms[0]] ',
+        replace='            arm = r[search.arms[-1]] ',
+        defect="the job's progress is the random arm's, not the guided one's",
+        suites=("test_field::test_the_trainer_checkpoints_every_round_and_its_checkpoint_carries_the_search",), item="field search"),
+    Mutation(
+        id="field-water-sleeps-through-the-splash",
+        path="experiments/field/cross2d.py",
+        find="            if w.asleep and not clear(X, failed):\n                w.wake()\n",
+        replace="",
+        defect="an air episode's water is never woken: a body that comes down falls through a surface that does not "
+               "answer, and reads as if it had found no water there",
+        suites=("test_field::test_the_water_is_left_alone_while_every_body_is_far_above_it",), item="field search"),
+    Mutation(
+        id="field-air-weight-lost-while-the-water-sleeps",
+        path="experiments/field/fs2d_wp.py",
+        find="            hy = grav * (sh - 1.0) * r\n",
+        replace="            hy = 0.0\n",
+        defect="with the water asleep the air's weight in the cells a body's edge cuts through is left out of the "
+               "force on it: the cheap way and the whole one are not the same measurement",
+        suites=("test_field::test_the_water_is_left_alone_while_every_body_is_far_above_it",), item="field search"),
+    Mutation(
+        id="field-every-episode-pays-for-the-water",
+        path="experiments/field/cross2d.py",
+        find="        if may_sleep and k == 0 and clear(w.X.numpy(), failed):\n            w.sleep()\n",
+        replace="",
+        defect="the water's kernels run in every air episode again: a third of its time on the GPU, three quarters on a CPU",
+        suites=("test_field::test_the_water_is_left_alone_while_every_body_is_far_above_it",), item="field search"),
     Mutation(
         id="field-search-computed-at-another-gravity-than-its-pilot",
         path="experiments/field/cross2d_search.py",

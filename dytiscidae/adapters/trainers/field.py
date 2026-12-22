@@ -7,8 +7,9 @@ rounds: a round takes a few minutes on a laptop GPU, which is how long a pause w
 
 Hyperparameters:
 ``out``        folder the rows are appended to (required)
-``norms``      the scales and thresholds file written by ``cross2d_search.py norms`` (required)
-``pilot``      the pilot's rows both arms begin from (required)
+``norms``      the file written by ``cross2d_search.py norms``: the readings, how designs are ranked, the conditions (required)
+``pilot``      the pilot's rows every arm begins from; several files with commas between them add designs to start from (required)
+``arms``       the arms, with commas between them (default: the search's own, ``elite,rand``); the first is the one reported
 ``evals``      rows an arm ends with, the pilot's included (default 200)
 ``batch``      designs an arm proposes a round (default 24)
 ``field_dir``  where ``cross2d_search.py`` lies (default: ``experiments/field`` beside the package)
@@ -46,7 +47,8 @@ class FieldSearchTrainer:
         if str(here) not in sys.path:
             sys.path.insert(0, str(here))
         import cross2d_search
-        return cross2d_search.Search(hp["out"], hp["norms"], hp["pilot"], seed, int(hp.get("evals", 200)), int(hp.get("batch", 24)))
+        arms = tuple(str(hp["arms"]).split(",")) if hp.get("arms") else None
+        return cross2d_search.Search(hp["out"], hp["norms"], hp["pilot"], seed, int(hp.get("evals", 200)), int(hp.get("batch", 24)), arms=arms)
 
     def train(self, context: TrainingContext) -> TrainingOutcome:
         plan = context.plan
@@ -72,12 +74,13 @@ class FieldSearchTrainer:
         while not search.done() and (budget.max_steps is None or step < budget.max_steps):
             r = search.round()
             step += 1
-            qd = r["qd"]
-            best = qd["best"]
-            metrics = {"designs": float(qd["n"]), "computed": float(qd["computed"]), "cells": float(qd["cells"]),
-                       "three_stages": float(qd["three_stages"]), "s_per_design": float(r["s_per_design"])}
-            if best == best:                                     # no best while nothing has been computed: publish nothing
-                metrics["best"] = float(best)
+            arm = r[search.arms[0]]                              # the guided arm; the others are what it is compared with
+            metrics = {"designs": float(arm["n"]), "computed": float(arm["computed"]), "cells": float(arm["cells"]), "s_per_design": float(r["s_per_design"])}
+            # What says how far it has come depends on how its designs are ranked (cross2d_search.summary).  A number there
+            # is none of yet (nothing computed in a stage) is not published.
+            come = {k: arm.get(k) for k in ("moved_all", "best", "three_stages")}
+            come.update({f"highest_{stage}": v for stage, v in (arm.get("highest") or {}).items()})
+            metrics.update({k: float(v) for k, v in come.items() if v is not None and v == v})
             state = state.advanced(step=step, samples_seen=state.samples_seen + int(r["designs"]), metrics=metrics, detail={"phase": "search"})
             context.report(state, metrics=state.metrics)
             last = save(CheckpointKind.PERIODIC)

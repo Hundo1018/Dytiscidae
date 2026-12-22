@@ -200,10 +200,10 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 
 | symbol | kind | line | signature | summary |
 |---|---|---:|---|---|
-| `FieldSearchTrainer` | class | 29 | — | — |
-| `FieldSearchTrainer.__init__` | method | 32 | `(self, search_factory=None)` | — |
-| `FieldSearchTrainer.capabilities` | method | 36 | `(self) -> TrainerCapabilities` | — |
-| `FieldSearchTrainer.train` | method | 51 | `(self, context: TrainingContext) -> TrainingOutcome` | — |
+| `FieldSearchTrainer` | class | 30 | — | — |
+| `FieldSearchTrainer.__init__` | method | 33 | `(self, search_factory=None)` | — |
+| `FieldSearchTrainer.capabilities` | method | 37 | `(self) -> TrainerCapabilities` | — |
+| `FieldSearchTrainer.train` | method | 53 | `(self, context: TrainingContext) -> TrainingOutcome` | — |
 
 ## `adapters.trainers.search` — `dytiscidae/adapters/trainers/search.py`
 

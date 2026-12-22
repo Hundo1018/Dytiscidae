@@ -1,18 +1,26 @@
-"""Is the lift of the hand-made flapping sheets theirs, or the tank's?  The air episode again with the walls far away.
+"""Hand-made and fitted bodies in the air: how much of a still twin's fall does each not fall, and is that the body's doing or
+the tank's?
 
-    python experiments/field/run_open_air.py OUT.json GDIV [--tank NX NY DROP] [--code SHA12]
+    python experiments/field/run_open_air.py run OUT.npz GDIV BODY,BODY,... [--tank NX NY DROP] [--periods 8] [--which both] [--code SHA12]
+    python experiments/field/run_open_air.py table OUT.json TRACES.npz [MORE.npz ...]
 
-In the search's tank the air is 120 cells high over the water and the body is 84 long: the ceiling, the water and the end
-walls are all within one and a half body lengths, and a body flapping in a closed box pushes on them.  Here the tank is
-644 x 602 cells (air 520 high), the body is let go 250 cells above the water with 230 cells of air above it and 280 to each
-side, and the same five bodies are watched for 10 periods, actuated and still:
+``run`` lets each body go aloft, moving and still (``--which moving`` or ``still``: one of the two, for a machine where one takes
+long), all in one batch, and keeps the traces.  ``table`` pairs each body's two traces, from whichever files they are in, and
+reads them.  A body is
 
-* the inverted V at strain 0.07 and at 0.04, the V at 0.04 (a control: mirrored up-down, it should go the other way),
-  the flat sheet at 0.04 (a control: it should go nowhere), and the arch `cross2d.seed_sheet` decodes to.
+* a hand-made sheet by its name (`cross2d.hand_body`): "V10" the inverted V, "U10" the V, "A6" an arch, "F0" flat, "V10@0.04"
+  at another strain, "V10~0.25" with a quarter wavelength of phase from the apex to an end;
+* ``seed``: what `cross2d.seed_sheet`'s vector decodes to;
+* ``fit:FILE.json:NAME``: what a vector found by fit_shape.py decodes to;
+* ``row:FILE.jsonl:N``: design N of a pilot or a search.
 
-``hold`` is `cross2d._evaluate`'s: at the end, how much of the still twin's fall the moving body has not fallen.
-What is read from it is written in PREREG_CROSS2D.md before the run.  ``--tank NX NY DROP`` runs another tank (the body DROP
-cells above the water): how small can the air be before its walls show in the reading?
+The tank is the search's own for the air (`cross2d.AIR_NX`, `AIR_NY`, a body let go `cross2d.DROP` cells above the water)
+unless ``--tank`` names another: 644 602 250 has 280 cells of air to each side of the body and 230 above it, and says how
+much of a reading is the walls'.  (Until 2026-12-22 ``--tank`` set the afloat tank's size, which the air episodes stopped
+using that afternoon: the files in results/c2d_open were computed before that and are what they say.)
+
+The table's readings: ``hold`` after each whole period (the share of the still twin's fall until then that the body has not
+fallen) and ``hold_late`` (`cross2d.read_late`: over the second half only, so that the first strokes do not count).
 """
 import hashlib
 import json
@@ -25,41 +33,91 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
-def main(out, gdiv, periods=10, tank=(644, 602, 250)):
+def body(spec, c):
+    if spec == "seed":
+        return c.decode2(c.seed_sheet()[None])
+    if spec.startswith("fit:"):
+        _, path, name = spec.split(":")
+        return c.decode2(np.array(json.loads(Path(path).read_text())[name]["z"], float)[None])
+    if spec.startswith("row:"):
+        _, path, i = spec.split(":")
+        rows = [json.loads(l) for l in open(path)]
+        z = next(r["z"] for k, r in enumerate(rows) if r.get("i", k) == int(i))
+        return c.decode2(np.array(z, float)[None])
+    return c.hand_body(spec)
+
+
+def run(out, gdiv, specs, tank=None, periods=8, which="both"):
     import cross2d as c
-    c._BASE["NX"], c._BASE["NY"] = int(tank[0]), int(tank[1])
-    c.regime(gdiv, drop=int(tank[2]))
-    names = ["inverted V 0.07", "inverted V 0.04", "V 0.04", "flat 0.04", "arch from the second representation's seed"]
-    D = c.join(c.sheet_flapper(strain=0.07), c.sheet_flapper(strain=0.04), c.sheet_flapper(strain=0.04, apex_up=False), c.sheet_flapper(strain=0.04, drop_rows=0), c.decode2(c.seed_sheet()[None]))
+    c.representation(2)
+    c.regime(gdiv, drop=None if tank is None else int(tank[2]))
+    if tank is not None:
+        c.AIR_NX, c.AIR_NY = int(tank[0]), int(tank[1])
+    D = c.join(*[body(s, c) for s in specs])
+    n, on = len(specs), dict(both=(1.0, 0.0), moving=(1.0,), still=(0.0,))[which]
+    gain = np.repeat(np.asarray(on), n)
     t = time.time()
-    A = c._run(D, "aloft", periods, lambda t: float(np.clip(t / 0.1, 0.0, 1.0)))
-    S = c._run(D, "aloft", periods, lambda t: 0.0)
-    res = dict(g_div=gdiv, gravity_number=round(float(c.gravity_number()), 4), tank=[int(c.NX), int(c.NY)], drop=int(c.DROP), periods=periods,
-               code=hashlib.sha256(Path(c.__file__).read_bytes()).hexdigest()[:12], wall_s=round(time.time() - t, 1), bodies=[])
-    tt = A["t"]
-    for i, name in enumerate(names):
-        fall = float(S["y"][0, i] - S["y"][-1, i])
-        row = dict(name=name, failed_moving=bool(A["failed"][i]), failed_still=bool(S["failed"][i]), still_fell=fall, moving_rose=float(A["y"][-1, i] - A["y"][0, i]),
-                   hold=None if A["failed"][i] or S["failed"][i] or fall < 1.0 else float((A["y"][-1, i] - S["y"][-1, i]) / fall),
-                   sideways=float(A["x"][-1, i] - A["x"][0, i]), turned_deg=float(np.degrees(A["pitch"][-1, i] - A["pitch"][0, i])), fastest=float(min(A["fast"][i], 9.0)),
-                   y_moving=[round(float(v), 2) for v in A["y"][::60, i]], y_still=[round(float(v), 2) for v in S["y"][::60, i]], t=[round(float(v), 2) for v in tt[::60]])
-        res["bodies"].append(row)
-        print({k: (round(v, 3) if isinstance(v, float) else v) for k, v in row.items() if k not in ("y_moving", "y_still", "t")}, flush=True)
-    Path(out).write_text(json.dumps(res, indent=1))
-    print(dict(g_div=gdiv, wall_s=res["wall_s"], tank=res["tank"], code=res["code"]), flush=True)
+    R = c._run(c.join(*([D] * len(on))), "aloft", periods, lambda t: gain * float(np.clip(t / 0.1, 0.0, 1.0)))
+    about = dict(g_div=float(gdiv), gravity_number=round(float(c.gravity_number()), 4), tank=[int(c.AIR_NX), int(c.AIR_NY)], drop=int(c.DROP), periods=float(periods),
+                 code=hashlib.sha256(Path(c.__file__).read_bytes()).hexdigest()[:12], wall_s=round(time.time() - t, 1))
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(out, about=json.dumps(about), name=np.array(list(specs) * len(on)), on=gain, t=R["t"], x=R["x"], y=R["y"], wet=R["wet"], pitch=R["pitch"], failed=R["failed"], fast=R["fast"],
+                        cells=(np.tile(D["solid"].sum((1, 2)), len(on))), density=np.tile(D["density"], len(on)))
+    print(about, dict(bodies=n, which=which, not_computed=int(R["failed"].sum())), flush=True)
+
+
+def table(out, files):
+    import cross2d as c
+    moving, still, about = {}, {}, []
+    for f in files:
+        d = np.load(f)
+        about.append(dict(json.loads(str(d["about"])), file=Path(f).name))
+        for k, (name, on) in enumerate(zip(d["name"], d["on"])):
+            (moving if on > 0 else still)[str(name)] = {q: (d[q] if q == "t" else d[q][..., k]) for q in ("t", "x", "y", "wet", "pitch", "failed", "fast", "cells", "density")}
+    same = {(a["g_div"], tuple(a["tank"]), a["drop"]) for a in about}
+    if len(same) > 1:
+        raise ValueError(f"these files are of different tanks or gravities: {same}")
+    rows = []
+    for name in moving:
+        if name not in still:
+            print(name, "has no still twin yet")
+            continue
+        A, S = moving[name], still[name]
+        m = min(len(A["t"]), len(S["t"]))
+        t, ya, ys = A["t"][:m], A["y"][:m], S["y"][:m]
+        wet = np.flatnonzero((A["wet"][:m] > 0.05) | (S["wet"][:m] > 0.05))
+        k = int(wet[0]) if len(wet) else m - 1
+        lost = bool(A["failed"]) or bool(S["failed"])
+        hold = lambda T: float((ya[int(np.argmin(np.abs(t - T)))] - ys[int(np.argmin(np.abs(t - T)))]) / max(ys[0] - ys[int(np.argmin(np.abs(t - T)))], 1e-6))
+        rows.append(dict(name=name, cells=int(A["cells"]), density=round(float(A["density"]), 3), failed=lost, read_until=round(float(t[k]), 2),
+                         still_fell=round(float(ys[0] - ys[k]), 2), moving_rose=round(float(ya[k] - ya[0]), 2), hold=None if lost else round(hold(t[k]), 4),
+                         hold_late=None if lost else round(float(c.read_late(ya[:, None], ys[:, None], [k])[0]), 4),
+                         by_period=None if lost else {str(T): round(hold(T), 3) for T in range(1, int(round(t[k])) + 1)},
+                         sideways=round(float(A["x"][k] - A["x"][0]), 2), turned_deg=round(float(np.degrees(A["pitch"][k] - A["pitch"][0])), 1), fastest=round(float(min(A["fast"], 9.0)), 3)))
+        print({q: v for q, v in rows[-1].items()}, flush=True)
+    Path(out).write_text(json.dumps(dict(runs=about, bodies=rows), indent=1))
 
 
 if __name__ == "__main__":
-    a = sys.argv
+    a, kw = sys.argv, {}
     if "--code" in a:
         k = a.index("--code")
         got = hashlib.sha256((Path(__file__).resolve().parent / "cross2d.py").read_bytes()).hexdigest()[:12]
         if got != a[k + 1]:
             sys.exit(f"cross2d.py is {got}, not {a[k + 1]}: not run")
         del a[k:k + 2]
-    tank = (644, 602, 250)
     if "--tank" in a:
         k = a.index("--tank")
-        tank = tuple(int(v) for v in a[k + 1:k + 4])
+        kw["tank"] = tuple(int(v) for v in a[k + 1:k + 4])
         del a[k:k + 4]
-    main(a[1], float(a[2]), tank=tank)
+    for name, key, cast in (("--periods", "periods", float), ("--which", "which", str)):
+        if name in a:
+            k = a.index(name)
+            kw[key] = cast(a[k + 1])
+            del a[k:k + 2]
+    if a[1] == "run":
+        run(a[2], float(a[3]), a[4].split(","), **kw)
+    elif a[1] == "table":
+        table(a[2], a[3:])
+    else:
+        sys.exit(f"unknown command {a[1]}")

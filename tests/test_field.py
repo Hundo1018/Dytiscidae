@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "experiments" / "field"))
 
 import cross2d_control as cc                                       # noqa: E402
 import cross2d_search as cs                                        # noqa: E402
+import run_stage_ceiling as rc                                     # noqa: E402
 from dytiscidae.adapters import trainers                           # noqa: E402
 from dytiscidae.adapters.composition import build                  # noqa: E402
 from dytiscidae.adapters.trainers.field import FieldSearchTrainer  # noqa: E402
@@ -63,9 +64,9 @@ def stub_evaluate(Z, still=False):
         failed = bool(z[1] > 0.6)
         on = 0.0 if still else 1.0
         r = dict(failed=failed, long=int(10 + 8 * (z[2] + 1)), tall=int(5 + 3 * (z[3] + 1)), density=float(10 ** (z[4] - 1.0)))
-        r.update(swim=None if failed else on * abs(float(z[0])) * 0.2, exit_share=None if failed else on * max(0.0, float(z[5])) * 0.1,
+        r.update(swim=None if failed else on * abs(float(z[0])) * 0.2, exit_mean=None if failed else on * max(0.0, float(z[5])) * 0.1,
                  ascend=None if failed else on * max(0.0, float(z[4])) * 0.5,
-                 hold=None if failed or z[2] > 0.8 else on * float(z[0]) * 0.02, dive=None if failed else 0.0,
+                 hold_late=None if failed or z[2] > 0.8 else on * float(z[0]) * 0.02, dive=None if failed else 0.0,
                  soar=None if failed else float(z[3]) * 0.3)      # a glide is a still body's own: the same with the actuation off
         rows.append(r)
     return rows
@@ -79,44 +80,60 @@ def write(path, rows, Z):
     Path(path).write_text("".join(json.dumps(dict(r, z=[float(v) for v in z])) + "\n" for r, z in zip(rows, Z)))
 
 
-def pilot_files(root):
+def pilot_files(root, ranking="weakest"):
     Z = np.random.default_rng(0).uniform(-1, 1, (48, NZ))
     write(root / "pilot.jsonl", stub_evaluate(Z), Z)
     write(root / "still.jsonl", stub_evaluate(Z[:16], still=True), Z[:16])
-    return cs.norms(root / "pilot.jsonl", root / "still.jsonl", root / "norms.json", ["1", "2"])
+    return cs.norms(root / "pilot.jsonl", root / "still.jsonl", root / "norms.json", ["1", "2"], ranking=ranking)
 
 
-def search(root, out, evals=96, batch=8):
-    return cs.Search(out, root / "norms.json", root / "pilot.jsonl", 3, evals, batch, evaluate=stub_evaluate, propose=stub_propose, nz=NZ)
+def search(root, out, evals=96, batch=8, arms=None):
+    return cs.Search(out, root / "norms.json", root / "pilot.jsonl", 3, evals, batch, evaluate=stub_evaluate, propose=stub_propose, nz=NZ, arms=arms)
 
 
 def test_thresholds_come_from_the_still_body_and_the_pilot() -> None:
     print("\ntest_thresholds_come_from_the_still_body_and_the_pilot")
     root = temp()
-    n = pilot_files(root)
+    n = pilot_files(root, ranking="mean")
     w = n["stages"]["water"]
     check("a stage's threshold is the pilot's median when still bodies read zero", w["still_max"] == 0.0 and w["threshold"] == w["pilot_median"] > 0.0, str(w["threshold"]))
     check("a stage with no signal in random designs is left out, and said so", [d["stage"] for d in n["dropped"]] == ["entry"] and "entry" not in cs.used(n), str(n["dropped"]))
     rows = cs.load(root / "still.jsonl")
     rows[0]["swim"] = 0.5                                        # a still body that reads as swimming raises the bar to itself
     write(root / "still2.jsonl", rows, [r["z"] for r in rows])
-    n2 = cs.norms(root / "pilot.jsonl", root / "still2.jsonl")
+    n2 = cs.norms(root / "pilot.jsonl", root / "still2.jsonl", ranking="mean")
     check("a still body's reading raises the threshold to itself", n2["stages"]["water"]["threshold"] == 0.5, str(n2["stages"]["water"]["threshold"]))
     check("and a stage no better than that still body is left out", "water" not in cs.used(n2))
-    lv = cs.norms(root / "pilot.jsonl", root / "still.jsonl", levels=dict(water=0.4, air=0.5))
-    w2, e2 = lv["stages"]["water"], lv["stages"]["exit"]
-    check("a stage given a task level has that as its scale and its threshold, and keeps what the pilot and the still bodies read beside it",
-          w2["scale"] == w2["threshold"] == w2["level"] == 0.4 and w2["pilot_90"] == w["scale"] and w2["still_max"] == 0.0, str({k: w2[k] for k in ("scale", "threshold", "pilot_90")}))
-    check("a stage given none keeps the pilot's", e2["scale"] == n["stages"]["exit"]["scale"] and "level" not in e2)
+    lv = cs.norms(root / "pilot.jsonl", root / "still.jsonl", levels=dict(water=0.15, air=0.5))
+    w2 = lv["stages"]["water"]
+    check("a level is written beside the stage's scale and is not one", w2["level"] == 0.15 and w2["scale"] == w["scale"] and "level" not in lv["stages"]["exit"], str({k: w2[k] for k in ("scale", "level")}))
+    check("only the exit and the air have a definition of done", cs.LEVELS == dict(exit=1.0, air=1.0))
     rows = cs.load(root / "pilot.jsonl")
-    half = next(r for r in rows if not r["failed"] and 0.1 < r["swim"] < 0.4)
-    check("a design that swims above the pilot's median and under the task level has moved and has not reached", "water" in cs.reached(half, n) and "water" not in cs.reached(half, lv) and "water" in cs.moved(half, lv),
-          str(half["swim"]))
+    slow, fast = next(r for r in rows if not r["failed"] and 0.05 < r["swim"] < 0.15), next(r for r in rows if not r["failed"] and r["swim"] > 0.15)
+    check("a design has done a task at its level and not before, though it moved in the stage", "water" not in cs.reached(slow, lv) and "water" in cs.moved(slow, lv) and "water" in cs.reached(fast, lv), str((slow["swim"], fast["swim"])))
+    check("...at the level is done", "water" in cs.reached(dict(slow, swim=0.15), lv))
+    top = max((r for r in rows if not r["failed"]), key=lambda r: r["exit_mean"])
+    check("a stage whose task has no definition is never counted as done, however high the reading", "exit" not in cs.reached(dict(top, exit_mean=9.0), lv) and "exit" in cs.moved(top, lv))
+    check("under norms from before, reaching is still being above the stage's threshold", "water" in cs.reached(dict(slow, swim=w["threshold"] + 1e-6), n) and "water" not in cs.reached(dict(slow, swim=w["threshold"]), n))
+    dull = [dict(r, hold_late=None if r["hold_late"] is None else min(r["hold_late"], 0.0)) for r in rows]
+    write(root / "dull.jsonl", dull, [r["z"] for r in dull])
+    nm, nw = (cs.norms(root / "dull.jsonl", root / "still.jsonl", ranking=k) for k in ("mean", "weakest"))
+    check("a stage no random design does anything in is left out of the mean, which has no scale for it", "air" not in cs.used(nm), str(nm["dropped"]))
+    check("...and stays in the ranking by the weakest stage: it is the one the search is for", "air" in cs.used(nw), str(nw["dropped"]))
+    unread = [{k: v for k, v in r.items() if k != "hold_late"} for r in rows]
+    write(root / "unread.jsonl", unread, [r["z"] for r in unread])
+    check("a stage the pilot has no reading of is left out of both, and said so", all("air" not in cs.used(m) and [d["why"][:12] for d in m["dropped"] if d["stage"] == "air"] == ["not measured"]
+                                                                                   for m in (cs.norms(root / "unread.jsonl", root / "still.jsonl", ranking=k) for k in ("mean", "weakest"))))
     try:
         cs.norms(root / "pilot.jsonl", root / "still2.jsonl", levels=dict(water=0.4))
         check("a task level a still body reaches is refused", False)
     except ValueError as e:
         check("a task level a still body reaches is refused", "water" in str(e), str(e))
+    try:
+        cs.norms(root / "pilot.jsonl", root / "still.jsonl", ranking="best")
+        check("a ranking that does not exist is refused", False)
+    except ValueError as e:
+        check("a ranking that does not exist is refused", "best" in str(e), str(e))
     c = solver()
     if c is None:
         SKIPS.append("conditions")
@@ -155,17 +172,65 @@ def test_a_design_not_computed_has_no_score_and_is_not_built_on() -> None:
     rows = cs.load(root / "pilot.jsonl")
     bad = [r for r in rows if r["failed"]]
     check("the pilot has designs that could not be computed", len(bad) > 0, str(len(bad)))
-    check("they have no combined score", all(cs.combined(r, n) is None for r in bad))
-    check("none of them is a cell's best", all(not v["failed"] for v in cs.archive(rows, n).values()))
-    unmeasured = [r for r in rows if not r["failed"] and r["hold"] is None]
-    check("a stage not measured for a design is not counted as reached", len(unmeasured) > 0 and all("air" not in cs.reached(r, n) for r in unmeasured))
-    s = search(root, root / "run")
+    both = (n, cs.norms(root / "pilot.jsonl", root / "still.jsonl", ranking="mean"))
+    check("they have no score, by either ranking", all((c is None) == r["failed"] for m in both for r, c in zip(rows, cs.scores(rows, m))) and all(cs.combined(r, both[1]) is None for r in bad))
+    check("none of them is a cell's best", all(not v["failed"] for m in both for v in cs.archive(rows, m).values()))
+    unmeasured = [r for r in rows if not r["failed"] and r["hold_late"] is None]
+    check("a stage not measured for a design is not counted as reached", len(unmeasured) > 0 and all("air" not in cs.reached(r, m) for m in both for r in unmeasured))
+    s = search(root, root / "run", arms=("qd", "rand"))
     s.round()
     seen = []
     s.propose = lambda rng, X, y, k: (seen.append((X.copy(), y.copy())), stub_propose(rng, X, y, k))[1]
     s.round()
     X, y = seen[0]
     check("the proposals are fitted to computed designs only", np.isfinite(y).all() and all(x[1] <= 0.6 for x in X), f"{len(y)} rows")
+
+
+def test_designs_are_ranked_by_the_stage_they_do_worst() -> None:
+    print("\nsearch: the ranking by the weakest stage (修訂十四)")
+    names = dict(water="swim", exit="exit_mean", air="hold_late")
+    n = dict(ranking="weakest", dropped=[], edges=dict(slender=[1.0, 2.0], density=[0.3, 0.6]),
+             stages={k: dict(score=q, scale=5.0 if k == "water" else 0.1, threshold=0.05, still_max=0.0) for k, q in names.items()})
+    row = lambda swim, leave, hold, **kw: dict(dict(failed=False, long=10, tall=10, density=0.5, swim=swim, exit_mean=leave, hold_late=hold), **kw)
+    #            swim  exit   air
+    one_trick = row(9.0, 0.00, -0.30)                            # far the best in one stage, the worst in the air
+    fair      = row(0.3, 0.02, 0.002)                            # middling in every stage
+    dull      = row(0.1, 0.01, 0.001)
+    poor      = row(0.0, 0.03, -0.10)                            # best at the exit, last in the water
+    good      = row(0.4, 0.025, 0.003)
+    rows = [one_trick, fair, dull, poor, good]
+    P = cs.places(rows, n)
+    check("a design's place in a stage is the share of the designs it reads at least as high as",
+          np.allclose(P[:, 0], [1.0, 0.6, 0.4, 0.2, 0.8]) and np.allclose(P[:, 2], [0.2, 0.8, 0.6, 0.4, 1.0]), str(P.tolist()))
+    sc = cs.scores(rows, n)
+    check("the score is the lowest of a design's places: the all-rounder first, the design with one trick with the last",
+          [round(v, 3) for v in sc] == [0.2, 0.6, 0.4, 0.2, 0.8], str(sc))
+    mean = cs.scores(rows, dict(n, ranking="mean"))
+    check("...where the mean of the shares has the one trick over the design that does a little of everything", mean[0] > mean[1], str([round(v, 3) for v in mean]))
+    check("a norms file that names no ranking is one from before, and ranks by the mean", cs.scores(rows, {k: v for k, v in n.items() if k != "ranking"}) == mean)
+    check("a hundred times the reading in the stage it is best in changes no design's rank", cs.scores([dict(one_trick, swim=900.0)] + rows[1:], n) == sc)
+    check("...and a little more in the stage it is worst in does", cs.scores([dict(one_trick, hold_late=-0.05)] + rows[1:], n)[0] > sc[0])
+    tie = [row(0.1, 0.0, 0.1), row(0.2, 0.0, 0.2), row(0.3, 0.0, 0.0), row(0.0, 0.0, 0.3)]
+    Pt, st = cs.places(tie, n), cs.scores(tie, n)
+    check("equal readings share a place", np.allclose(Pt[:, 1], 2.5 / 4), str(Pt[:, 1]))
+    check("designs with the same places score the same", abs(st[2] - st[3]) < 1e-12 and np.sort(Pt[2]).tolist() == np.sort(Pt[3]).tolist(), str(st))
+    near = [row(0.1, 0.6, 0.7), row(0.1, 0.5, 0.9), row(0.9, 0.4, 0.6), row(0.8, 0.7, 0.5)]     # the first two are equal and last in the water
+    Pn, sn = np.sort(cs.places(near, n), 1), cs.scores(near, n)
+    check("where the weakest places are equal the second weakest decide, though the other is better in its best",
+          Pn[0].tolist() == [0.375, 0.75, 0.75] and Pn[1].tolist() == [0.375, 0.5, 1.0] and sn[0] > sn[1] and round(sn[0], 3) == round(sn[1], 3) == 0.375, str((Pn[:2].tolist(), sn[:2])))
+    lost = row(None, 0.04, 0.5)
+    more = rows + [lost, dict(good, failed=True)]
+    P2, s2 = cs.places(more, n), cs.scores(more, n)
+    check("a reading that is missing stands under the lowest that was measured", P2[5, 0] == 0.0 and P2[3, 0] > 0.0, str(P2[:, 0].tolist()))
+    check("a design with a stage missing is under every design measured in all of them", s2[5] < min(v for v in s2[:5]), str(s2))
+    check("a design that could not be computed has no score and no place, and moves nobody's", s2[6] is None and np.isnan(P2[6]).all() and cs.scores(rows + [dict(good, failed=True)], n)[:5] == sc)
+    cells = [dict(r, long=10 * k) for r, k in zip(rows, (1, 1, 1, 3, 3))]      # two cells: the first three designs, and the last two
+    best = {k: v["row"] for k, v in cs.archive(cells, n).items()}
+    check("a cell keeps the design whose weakest stage is best, among the places of all the designs", sorted(best.values()) == [1, 4], str(best))
+    sm = cs.summary(rows, n)
+    check("a round's line says how far designs have come: the highest reading of each stage and how many moved in all",
+          sm["highest"] == dict(water=9.0, exit=0.03, air=0.003) and sm["moved_all"] == 3 and "best" not in sm and "total" not in sm, str(sm))
+    check("...and how many did a task that has a definition", cs.summary([dict(good, hold_late=1.0)] + rows, dict(n, stages=dict(n["stages"], air=dict(n["stages"]["air"], level=1.0))))["reached"] == dict(water=0, exit=0, air=1))
 
 
 def test_a_round_is_on_disk_and_a_second_search_goes_on_from_it() -> None:
@@ -185,6 +250,23 @@ def test_a_round_is_on_disk_and_a_second_search_goes_on_from_it() -> None:
     while not ref.done():
         ref.round()
     check("stopped and gone on from gives the rows one run gives", all(a_.read_bytes() == b_.read_bytes() for a_, b_ in zip(b.path.values(), ref.path.values())))
+    check("the arms it runs when none are named are changed copies of the cells' best, and chance", set(b.rows) == {"elite", "rand"})
+    # a second file of designs to start from, beside the pilot
+    Z = np.zeros((2, NZ))
+    Z[:, 0], Z[:, 5], Z[:, 4] = 0.9, 0.9, 0.9
+    write(root / "seeds.jsonl", stub_evaluate(Z), Z)
+    two = cs.Search(root / "two", root / "norms.json", f"{root / 'pilot.jsonl'},{root / 'seeds.jsonl'}", 3, 58, 8, evaluate=stub_evaluate, propose=stub_propose, nz=NZ)
+    check("designs to start from may be given beside the pilot", all(len(v) == 50 for v in two.rows.values()))
+    parents = [np.array(v["z"]) for v in cs.archive(two.rows["elite"], two.n).values()]
+    kids = two._propose("elite")[0]
+    kept = np.array([max(float(np.mean(k == q)) for q in parents) for k in kids])
+    check("a changed copy keeps most of a cell's best design's numbers and changes some", bool((kept > 0.2).all() and (kept < 1.0).any()), str(np.round(kept, 2)))
+    try:
+        cs.arm_rows(root / "run", "qd", 3)
+        check("an arm that is not in the folder is an error, not an arm with no designs", False)
+    except FileNotFoundError as e:
+        check("an arm that is not in the folder is an error, not an arm with no designs", "elite_3.jsonl" in str(e), str(e))
+    check("...and one that is there is read", len(cs.arm_rows(root / "run", "elite", 3)) == 24)
 
 
 def test_the_trainer_checkpoints_every_round_and_its_checkpoint_carries_the_search() -> None:
@@ -217,6 +299,10 @@ def test_the_trainer_checkpoints_every_round_and_its_checkpoint_carries_the_sear
         again = search(root, root / "job", evals=96)
         check("and the rows are those of a run never stopped, though the folder was lost in between",
               all(a.exists() and a.read_bytes() == b.read_bytes() for a, b in zip(again.path.values(), ref.path.values())), str({k: len(v) for k, v in again.rows.items()}))
+        pub = report.state.metrics
+        check("it publishes how far the first arm has come: designs that moved in every stage and each stage's highest reading", {"moved_all", "highest_water", "highest_air"} <= set(pub) and pub["highest_water"] > 0, str(sorted(pub)))
+        first, last = ({"moved_all": float(v["moved_all"]), **{f"highest_{q}": x for q, x in v["highest"].items()}} for v in (cs.summary(ref.rows[arm], ref.n) for arm in (ref.arms[0], ref.arms[-1])))
+        check("...the first arm's, not the one it is compared with", first != last and {k: pub[k] for k in first} == first, str((first, last)))
         check("the trainer says what a step is and that it stops between rounds", FieldSearchTrainer().capabilities().step_unit == "round" and FieldSearchTrainer().capabilities().cooperative_stop)
     finally:
         trainers.unregister("field")
@@ -229,7 +315,7 @@ def stub_describe(Z):
 
 
 def test_the_search_arms_ask_where_the_archive_gains_and_go_on_from_disk() -> None:
-    print("\nsearch: the arms (qd, sail, cma, rand)")
+    print("\nsearch: the arms (elite, qd, sail, cma, rand)")
     c = solver()
     if c is None:
         SKIPS.append("arms")
@@ -240,30 +326,35 @@ def test_the_search_arms_ask_where_the_archive_gains_and_go_on_from_disk() -> No
     check("...and a better design where the best design already is gains less than a middling one where the cell is poor", g[3] < g[1], str(np.round(g, 4)))
     root = temp()
     n = pilot_files(root)
+    pilot = cs.load(root / "pilot.jsonl")
     row = lambda z, **kw: dict(stub_evaluate(np.array(z, float)[None])[0], **kw)
     z0 = np.zeros(NZ)
-    z0[0], z0[5] = 0.5, 0.5
+    z0[0], z0[5], z0[4] = 0.5, 0.5, 0.5
     a, b = row(z0), row(np.where(np.arange(NZ) == 0, 0.9, z0))
+    b = dict(b, ascend=a["ascend"] * 1.5, exit_mean=a["exit_mean"] * 1.5, soar=a["soar"] + 0.1)      # better in every stage
     lost = dict(a, failed=True)
-    best = {}
-    got = cs.outcomes([a, a, b, lost], n, best)
+    others = [r for r in pilot if not r["failed"] and cs.cell(r, n) != cs.cell(a, n)]
+    got = cs.outcomes([a, a, b, lost], n, others)
     check("a design in an empty cell is new, a second no better is nothing, a better one an improvement, one not computed is that",
-          [o[0] for o in got] == ["new", "none", "improved", "failed"] and best[cs.cell(a, n)] == cs.combined(b, n), str([o[0] for o in got]))
+          [o[0] for o in got] == ["new", "none", "improved", "failed"] and cs.cell(a, n) == cs.cell(b, n) and got[2][2] == got[0][1], str([o[0] for o in got]))
+    check("the new are scored among the old: each has the score it has in the archive they make together", [o[1] for o in got[:3]] == cs.scores(others + [a, a, b, lost], n)[-4:-1])
+    held = cs.outcomes([a], n, others + [b])
+    check("a cell that already holds better is what a new design is measured against", held[0][0] == "none" and held[0][2] > held[0][1], str(held))
     from dytiscidae.evolution.cmaes import CMAES, Emitter
     em = Emitter(optimiser=CMAES(np.zeros(NZ)))
-    strong = ("none", 0.8, 0.9)                                 # a high score that changes nothing where it lands
+    strong = ("none", 2.0, 2.1)                                 # a high score that changes nothing where it lands
     check("an emitter is told a new cell first, then an improvement, then a design that changed nothing, last one not computed: what a design did to the archive, not how high it scored",
           cs.rank(em, got[0]) > cs.rank(em, got[2]) > cs.rank(em, strong) > cs.rank(em, got[3]) and got[0][1] < strong[1],
           str([round(cs.rank(em, o), 3) for o in (got[0], got[2], strong, got[3])]))
-    arms = ("qd", "sail", "cma", "rand")
+    arms = ("elite", "qd", "sail", "cma", "rand")
     mk = lambda out, evals, batch=8: cs.Search(out, root / "norms.json", root / "pilot.jsonl", 3, evals, batch, evaluate=stub_evaluate, propose=stub_propose, nz=NZ, arms=arms, describe=stub_describe)
     s = mk(root / "two", 48 + 16)
     s.round()
     first = s.round()
     by = {arm: sorted({r["by"] for r in cs.load(root / "two" / f"{arm}_3.jsonl")}) for arm in arms}
     check("every arm has its 16 designs on disk, each saying how it was proposed", all(len(cs.load(root / "two" / f"{arm}_3.jsonl")) == 16 for arm in arms) and
-          by["sail"] == ["cell-gain"] and by["cma"] == ["emitter0"] and by["rand"] == ["random"] and set(by["qd"]) == {"elite", "kriging"}, str(by))
-    check("a round's summary has every arm, with what its archive holds in all", all(arm in first and first[arm]["total"] > 0 for arm in arms) and s.done())
+          by["elite"] == ["elite"] and by["sail"] == ["cell-gain"] and by["cma"] == ["emitter0"] and by["rand"] == ["random"] and set(by["qd"]) == {"elite", "kriging"}, str(by))
+    check("a round's summary has every arm, with the highest reading of each stage", all(arm in first and first[arm]["highest"]["water"] > 0 for arm in arms) and s.done())
     one = mk(root / "split", 48 + 8)
     one.round()
     again = mk(root / "split", 48 + 16)                         # a second search in the same folder: the emitters are read back from disk
@@ -380,6 +471,351 @@ def test_coming_up_from_under_water_is_read_against_a_still_twin_from_the_same_d
     finally:
         c._run = saved
     check("the search names the same stages as the evaluation, the ascent between the water and the exit", cs.STAGES == c.STAGES and list(c.STAGES)[:3] == ["water", "ascent", "exit"], str(list(c.STAGES)))
+
+
+def test_only_the_episodes_asked_for_are_computed_and_the_rest_read_as_missing() -> None:
+    print("\nevaluation: a stage's own episodes alone (修訂十四)")
+    c = solver()
+    if c is None:
+        SKIPS.append("episodes")
+        return
+    Z = np.random.default_rng(5).uniform(-1.0, 1.0, (3, c.NZ))
+    saved, log = c._run, []
+    try:
+        c._run = stub_run(log)
+        full = c._evaluate(Z)
+        log.clear()
+        air = c._evaluate(Z, episodes="BC")
+        check("only the air's two episodes are run", sorted(log) == [("aloft", 3, 0.0), ("aloft", 3, 1.0)], str(log))
+        check("the air reading is the whole evaluation's", all(a["hold"] is not None and a["hold"] == f["hold"] and a["glide"] == f["glide"] for a, f in zip(air, full)), str([(a["hold"], f["hold"]) for a, f in zip(air, full)]))
+        check("the whole evaluation reads the other stages (or the next check proves nothing)", all(f[q] is not None for f in full for q in ("swim", "exit", "exit_share", "exit_mean", "ascend", "soar")))
+        gone = ("swim", "rise", "exit", "exit_share", "exit_mean", "out_time", "ascend", "ascend_alone", "soar", "reach", "vx", "cot")
+        check("every reading of an episode that was not run is missing, not zero", all(a[q] is None for a in air for q in gone), str({q: air[0][q] for q in gone if air[0][q] is not None}))
+        check("the design is computed, and the episodes left out are named as left out and not as failed",
+              all(not a["failed"] and a["failed_in"] == "" and a["skipped"] == "AGTUV" for a in air), str((air[0]["failed"], air[0]["failed_in"], air[0].get("skipped"))))
+        check("a whole evaluation's row names none", all("skipped" not in f for f in full))
+        log.clear()
+        rows = c.evaluate(Z, draws=(0.0, 0.2), episodes="BC")
+        check("through several starts the air's episodes are still run once a design, and nothing else is",
+              sorted(log) == [("aloft", 3, 0.0), ("aloft", 3, 1.0)] and all(r["hold"] == f["hold"] and r["swim"] is None and not r["failed"] for r, f in zip(rows, full)), str(log))
+
+        def lost_aloft(D, start, *a, **kw):
+            R = stub_run(log)(D, start, *a, **kw)
+            if start == "aloft":
+                R["failed"] = np.array([True] + [False] * (len(D["density"]) - 1))
+            return R
+        c._run = lost_aloft
+        part = c._evaluate(Z, episodes="BC")
+        check("a design lost in the only episodes asked for is a design not computed", part[0]["failed"] and part[0]["hold"] is None and part[0]["failed_in"] == "BC" and not part[1]["failed"], str((part[0]["failed"], part[0]["failed_in"])))
+        try:
+            c._evaluate(Z, episodes="BX")
+            check("an episode there is not is refused", False)
+        except ValueError:
+            check("an episode there is not is refused", True)
+    finally:
+        c._run = saved
+
+
+def test_the_exit_is_also_read_as_what_the_body_sheds_over_the_whole_reading() -> None:
+    print("\nevaluation: the exit over the whole reading, beside its driest moment (修訂十四)")
+    c = solver()
+    if c is None:
+        SKIPS.append("exit mean")
+        return
+    Z = np.random.default_rng(6).uniform(-1.0, 1.0, (2, c.NZ))
+    saved, log = c._run, []
+
+    def splash(D, start, periods, schedule, **kw):               # afloat and actuated: out of most of its water for two periods of the ten read
+        R = stub_run(log)(D, start, periods, schedule, **kw)
+        if start == "afloat" and schedule(periods - 1e-6) != 0.0:
+            R["wet"] = np.where(((R["t"] >= 6.0) & (R["t"] < 8.0))[:, None], 0.1, R["wet"]).astype(np.float32)
+        return R
+    try:
+        c._run = splash
+        rows = c._evaluate(Z)
+        t = np.arange(1, 14 * 120 + 1) / 120.0
+        read = t >= 4.0 - 1e-9
+        share = 0.4 * ((t >= 6.0) & (t < 8.0) & read).sum() / read.sum() / 0.5
+        check("at its driest moment the body has shed 0.8 of the wetness it floats at", all(abs(r["exit_share"] - 0.8) < 1e-6 for r in rows), str([r["exit_share"] for r in rows]))
+        check("over the whole reading it has shed that for two periods of ten", all(abs(r["exit_mean"] - share) < 1e-5 for r in rows) and 0.15 < share < 0.17, str(([r["exit_mean"] for r in rows], share)))
+        still = c._evaluate(Z, still=True)
+        check("with the actuation off both read zero", all(r["exit_mean"] == 0.0 and r["exit_share"] == 0.0 for r in still), str([(r["exit_mean"], r["exit_share"]) for r in still]))
+        check("it is read over several starts as the other stage scores are", "exit_mean" in c.MEDIAN_OF and "exit_mean" in c.ROBUST)
+
+        def soaked(D, start, periods, schedule, **kw):
+            R = stub_run(log)(D, start, periods, schedule, **kw)
+            if start == "afloat" and schedule(periods - 1e-6) != 0.0:
+                R["wet"] = np.full_like(R["wet"], 0.6)
+            return R
+        c._run = soaked
+        check("a body the wetter for moving reads below zero over the whole reading, not at it", all(abs(r["exit_mean"] + 0.2) < 1e-5 and r["exit_share"] == 0.0 for r in c._evaluate(Z)))
+    finally:
+        c._run = saved
+
+
+def test_the_air_is_read_over_the_second_half_so_that_the_first_strokes_do_not_count() -> None:
+    print("\nevaluation: the hold over the second half of the reading (修訂十四)")
+    c = solver()
+    if c is None:
+        SKIPS.append("hold late")
+        return
+    Z = np.random.default_rng(8).uniform(-1.0, 1.0, (4, c.NZ))
+    saved, log = c._run, []
+    # aloft and actuated: four bodies with the still twin's fall and, over it, (0) the stub's 4 a period, (1) a push of 20 in the
+    # first period and nothing after, (2) all of the fall made good after the first two periods, (3) a stroke of +-3 every period.
+    # With what the twin falls (10 a period) a reading over 8 periods has it down 80, and 40 of them in its second half.
+
+    def fly(D, start, periods, schedule, **kw):
+        R = stub_run(log)(D, start, periods, schedule, **kw)
+        if start == "aloft" and schedule(periods - 1e-6) != 0.0:
+            t, y0 = R["t"], 200.0
+            R["y"] = np.stack([y0 - 6.0 * t, y0 - 10.0 * t + 20.0 * np.clip(t, 0.0, 1.0), y0 - 10.0 * np.minimum(t, 2.0), y0 - 10.0 * t + 3.0 * np.sin(2.0 * np.pi * t)], 1)
+        return R
+    g = c.G_DIV
+    try:
+        c._run = fly
+        c.regime(64)                                            # the weak gravity: moving and still are watched for the same eight periods
+        rows = c._evaluate(Z, episodes="BC")
+        late, whole = [r["hold_late"] for r in rows], [r["hold"] for r in rows]
+        check("a steady lift reads the same over the second half as over the whole", abs(late[0] - 0.4) < 1e-6 and abs(whole[0] - 0.4) < 1e-3, str((late[0], whole[0])))
+        check("a push at the start and no lift after it reads in the whole and not in the second half", whole[1] > 0.2 and abs(late[1]) < 1e-9, str((late[1], whole[1])))
+        check("a body that keeps its height through the second half reads 1, whatever it lost before", abs(late[2] - 1.0) < 1e-9 and whole[2] < 0.8, str((late[2], whole[2])))
+        check("a body that beats and is not carried by it reads zero", abs(late[3]) < 1e-9, str(late[3]))
+        still = c._evaluate(Z, still=True, episodes="BC")
+        check("a still body reads zero", all(r["hold_late"] == 0.0 for r in still), str([r["hold_late"] for r in still]))
+        check("it is read over several starts as the other stage scores are", "hold_late" in c.MEDIAN_OF and "hold_late" in c.ROBUST)
+    finally:
+        c._run = saved
+        c.regime(g)
+    y = np.linspace(0.0, -100.0, 960)[:, None]
+    check("a body that reaches the water early is read over the second half of what there was", abs(c.read_late(2.0 * y, y, [239])[0] + 1.0) < 1e-9 and abs(c.read_late(0.5 * y, y, [30])[0] - 0.5) < 1e-9)
+    t = np.arange(1, 961)[:, None] / 120.0
+    beat = c.read_late(-10.0 * t + 3.0 * np.sin(2.0 * np.pi * t), -10.0 * t, [899])[0]       # read until 7.5 periods: from three quarters of a stroke to a half
+    check("where in its stroke a body is when a reading begins and ends does not count", abs(beat) < 1e-6, f"{beat:.4f}; single heights would give {(3.0 * np.sin(2 * np.pi * 7.5) - 3.0 * np.sin(2 * np.pi * 3.75)) / 37.5:+.3f}")
+    check("a twin that does not fall gives no reading, not a zero", np.isnan(c.read_late(y, np.zeros_like(y), [959])[0]))
+
+
+def test_the_hand_made_sheet_is_a_v_by_default_and_an_arch_when_asked() -> None:
+    print("\nhand-made bodies: the V, and an arch with the same ends")
+    c = solver()
+    if c is None:
+        SKIPS.append("hand-made sheet")
+        return
+    top = lambda D: np.array([np.where(D["solid"][0][:, col] > 0)[0].max() for col in range(c.BX)])     # the sheet's upper row in each column
+    v, arch, flat = top(c.sheet_flapper(drop_rows=6)), top(c.sheet_flapper(drop_rows=6, power=2.0)), top(c.sheet_flapper(drop_rows=0, power=2.0))
+    d = np.abs(np.arange(c.BX) - (c.BX - 1) / 2.0)
+    check("by default the sheet is the V it was: straight arms", np.array_equal(v, np.array([int(round(11 - 6 * (x - 0.5) / 13.0)) for x in d]) + 1), str(v))
+    check("...and the V with its ends 10 rows down is cell for cell what it was before the arch", np.array_equal(top(c.sheet_flapper()), np.array([int(round(11 - 10 * (x - 0.5) / 13.0)) for x in d]) + 1))
+    check("the arch has the V's apex and the V's ends", arch[13] == v[13] and arch[0] == v[0] and arch[-1] == v[-1], str(arch))
+    check("...is higher than the V everywhere between", bool((arch >= v).all() and (arch[3:11] > v[3:11]).all()), str(arch - v))
+    check("...is flat at the top (its 6 middle columns are one row) where the V is not", len(set(arch[11:17])) == 1 and len(set(v[11:17])) > 1, str((arch[11:17], v[11:17])))
+    check("...and stays one piece: a column is never more than a row from the next", int(np.abs(np.diff(arch)).max()) <= 1, str(np.diff(arch)))
+    check("a flat sheet is flat whatever the shape asked for", len(set(flat)) == 1)
+    same = lambda a, b: all(np.array_equal(a[k], b[k]) for k in ("solid", "amp", "ph", "stiff", "density"))
+    check("a hand-made body is had by a short name", same(c.hand_body("V10"), c.sheet_flapper()) and same(c.hand_body("A6"), c.sheet_flapper(drop_rows=6, power=2.0)) and
+          same(c.hand_body("U10@0.04"), c.sheet_flapper(strain=0.04, apex_up=False)) and same(c.hand_body("F0"), c.sheet_flapper(drop_rows=0)) and
+          same(c.hand_body("V8~-0.25*0.9"), c.sheet_flapper(drop_rows=8, travel=-0.25, stiff=0.9)))
+    try:
+        c.hand_body("X3")
+        check("a name that is none is refused", False)
+    except ValueError as e:
+        check("a name that is none is refused", "X3" in str(e))
+    check("both are two cells thick, the two sides straining against each other",
+          all(int((D["amp"][0, 0] > 0).sum()) == c.BX and int((D["amp"][0, 0] < 0).sum()) == c.BX and int((D["solid"][0] > 0).sum()) == 2 * c.BX for D in (c.sheet_flapper(drop_rows=6), c.sheet_flapper(drop_rows=6, power=2.0))))
+
+
+def test_a_vector_is_fitted_to_a_body_by_its_cells() -> None:
+    print("\nhand-made bodies: the design vector whose body covers one best (fit_shape.py)")
+    c = solver()
+    if c is None:
+        SKIPS.append("fit shape")
+        return
+    import fit_shape as fs
+    saved = c.REP
+    try:
+        c.representation(2)
+        V = c.hand_body("V8")
+        S = fs.sides(V)
+        check("a body covers itself wholly, also with its sides swapped", fs.match(np.concatenate([S, -S]), S[0]).tolist() == [1.0, 1.0])
+        half = S.copy()
+        half[:, :, :14] = 0.0
+        check("half of it covers half", abs(fs.match(half, S[0])[0] - 0.5) < 1e-12)
+        wrong = np.abs(S)
+        check("cells on the wrong side of the sheet are not covered", abs(fs.match(wrong, S[0])[0] - 0.5) < 1e-12)
+        z, m = fs.fit(V, restarts=1, generations=60)
+        D = c.decode2(z[None])
+        first = float(fs.match(fs.sides(c.decode2(c.seed_sheet()[None])), S[0])[0])
+        check("the fitted vector's body covers the inverted V far better than the least-squares seed's", m > 0.6 > first, f"{m:.2f} against {first:.2f}")
+        check("...the match it reports is that of the vector it returns", abs(float(fs.match(fs.sides(D), S[0])[0]) - m) < 1e-12)
+        check("...it is one piece, both arms hanging from the middle", fs.drop(D)[0] >= 4 and fs.drop(D)[1] >= 4 and fs.drop(D)[2] >= 20, str(fs.drop(D)))
+        rest = c.seed_sheet()
+        check("only the numbers that make the shape were touched", np.allclose(z[fs.N_SHAPE:], rest[fs.N_SHAPE:], atol=1e-5) and not np.allclose(z[:fs.N_SHAPE], rest[:fs.N_SHAPE]))
+    finally:
+        c.representation(saved)
+
+
+def test_a_stage_searched_alone_keeps_what_it_cannot_feel_and_goes_on_from_disk() -> None:
+    print("\none stage searched alone (run_stage_ceiling.py)")
+    nz, frozen, pop = 12, (8, 9, 10), 8
+    target = np.linspace(-0.5, 0.5, nz)
+    start = np.zeros(nz)
+    start[list(frozen)] = 0.3
+    calls = []
+
+    def ev(Z):                                                  # the nearer the first 8 numbers to the target the better; a design with its first number over 0.1 cannot be computed
+        calls.append(len(Z))
+        return [dict(hold_late=None if z[0] > 0.1 else float(-((z - target) ** 2)[:8].sum()), failed=bool(z[0] > 0.1), failed_in="BC" if z[0] > 0.1 else "") for z in Z]
+    root = temp()
+    a = rc.Ceiling(root / "a", "air", start, seed=1, pop=pop, sigma=0.2, evaluate=ev, frozen=frozen)
+    for _ in range(8):
+        last = a.generation()
+    rows = cs.load(a.rows_path)
+    check("the first batch holds the start itself beside the first generation, and later ones a generation", calls == [pop + 1] + [pop] * 7 and rows[0]["gen"] == -1 and rows[0]["z"] == list(start), str(calls))
+    check("the start's own reading is kept as where the search began", last["start"] == float(-(target ** 2)[:8].sum()), str(last["start"]))
+    check("the numbers the stage cannot feel are the start's in every design", all(r["z"][i] == 0.3 for r in rows for i in frozen))
+    check("...and the others are searched", last["searched_numbers"] == nz - len(frozen) and all(len({r["z"][i] for r in rows}) > pop for i in range(8)))
+    first_gen, last_gen = [r for r in rows if r["gen"] == 0], [r for r in rows if r["gen"] == 7]
+    check("some designs of the first generation cannot be computed (or the next check proves nothing)", 0 < sum(r["failed"] for r in first_gen) < pop, str(sum(r["failed"] for r in first_gen)))
+    check("a design not computed ranks under every one that was: the search leaves where they are",
+          sum(r["failed"] for r in last_gen) <= 1 and np.mean([r["z"][0] for r in last_gen]) < np.mean([r["z"][0] for r in first_gen]), str((sum(r["failed"] for r in last_gen), np.mean([r["z"][0] for r in last_gen]))))
+    check("the reading rises: the last generation's median is above the first's and above the start",
+          last["by_generation"][-1]["median"] > last["by_generation"][0]["median"] and last["by_generation"][-1]["median"] > last["start"], str([g["median"] for g in last["by_generation"]]))
+    check("the best is a computed design and is named with its generation", last["best"] == max(r["hold_late"] for r in rows if not r["failed"]) and rows[1 + last["best_row"]]["hold_late"] == last["best"] and last["best_generation"] == rows[1 + last["best_row"]]["gen"])
+
+    b = rc.Ceiling(root / "b", "air", start, seed=1, pop=pop, sigma=0.2, evaluate=ev, frozen=frozen)
+    for _ in range(3):
+        b.generation()
+    b2 = rc.Ceiling(root / "b", "air", start, seed=1, pop=pop, sigma=0.2, evaluate=ev, frozen=frozen)
+    check("a second search in the same folder begins where the first stopped", b2.es.generation == 3 and len(b2.rows) == 3 * pop)
+    for _ in range(5):
+        b2.generation()
+    check("...and gives the rows an uninterrupted run gives", (root / "b" / "ceiling_air_1.jsonl").read_text() == a.rows_path.read_text())
+
+    # the run ended after a generation's rows were written and before the strategy was told of them
+    d = rc.Ceiling(root / "d", "air", start, seed=1, pop=pop, sigma=0.2, evaluate=ev, frozen=frozen)
+    for _ in range(2):
+        d.generation()
+    told = d.state_path.read_bytes()
+    d.generation()
+    d.state_path.write_bytes(told)
+    n_before = len(calls)
+    d2 = rc.Ceiling(root / "d", "air", start, seed=1, pop=pop, sigma=0.2, evaluate=ev, frozen=frozen)
+    check("a generation on disk and not yet told is told from its rows, not computed again", d2.es.generation == 3 and len(calls) == n_before and len(d2.rows) == 3 * pop)
+    for _ in range(5):
+        d2.generation()
+    check("...and the run is still the uninterrupted one", d2.rows_path.read_text() == a.rows_path.read_text())
+    # ...and rows on disk that are not what the strategy asks for (another run's, or a file cut short) are not told to it
+    e = rc.Ceiling(root / "e", "air", start, seed=1, pop=pop, sigma=0.2, evaluate=ev, frozen=frozen)
+    e.generation()
+    told = e.state_path.read_bytes()
+    e.generation()
+    lines = e.rows_path.read_text().splitlines()
+    wrong = json.loads(lines[-1])
+    wrong["z"][0] = round(wrong["z"][0] - 0.01, 5)
+    e.rows_path.write_text("\n".join(lines[:-1] + [json.dumps(wrong)]) + "\n")
+    e.state_path.write_bytes(told)
+    e2 = rc.Ceiling(root / "e", "air", start, seed=1, pop=pop, sigma=0.2, evaluate=ev, frozen=frozen)
+    check("rows that are not what the strategy asks for are dropped and computed again", e2.es.generation == 1 and len(e2.rows) == pop and len(cs.load(e2.rows_path)) == 1 + pop)
+    for _ in range(7):
+        e2.generation()
+    check("...which again ends as the uninterrupted run", e2.rows_path.read_text() == a.rows_path.read_text())
+
+    c = solver()
+    if c is None:
+        SKIPS.append("field numbers")
+        return
+    saved = c.REP
+    try:
+        c.representation(2)
+        Z = np.random.default_rng(7).uniform(-1.0, 1.0, (4, c.NZ))
+        D = c.decode(Z)
+        air, cross, water = (c.field_numbers(m) for m in range(3))
+        check("the three media's fields are 8 numbers each, one after the other, and end where the density begins", (air.stop, cross.stop) == (cross.start, water.start) and water.stop == c.NZ - 1 and air.stop - air.start == c.NA + 3)
+        Zw = Z.copy()
+        Zw[:, cross], Zw[:, water] = 0.11, -0.37
+        Dw = c.decode(Zw)
+        check("the crossing and water fields' numbers change nothing a dry body is made of: its cells, stiffness, density and air field",
+              all(np.array_equal(D[k], Dw[k]) for k in ("solid", "stiff", "density")) and np.array_equal(D["amp"][:, 0], Dw["amp"][:, 0]) and np.array_equal(D["ph"][:, 0], Dw["ph"][:, 0]))
+        check("...and do change the other two fields", not np.array_equal(D["amp"][:, 1], Dw["amp"][:, 1]) and not np.array_equal(D["amp"][:, 2], Dw["amp"][:, 2]))
+        Za = Z.copy()
+        Za[:, air] = 0.2
+        check("the air field's numbers are the air field's", not np.array_equal(D["amp"][:, 0], c.decode(Za)["amp"][:, 0]) and np.array_equal(D["amp"][:, 2], c.decode(Za)["amp"][:, 2]))
+        check("the air stage alone searches all but the crossing and water fields", sorted(rc.frozen_numbers("air", c)) == list(range(cross.start, water.stop)) and len(rc.frozen_numbers("glide", c)) == 3 * (c.NA + 3) and rc.frozen_numbers("water", c) == [])
+        check("each stage's own episodes are named, and are episodes there are", all(set(e) <= set(c.EPISODES) for e in rc.STAGE_EPISODES.values()) and set(rc.STAGE_EPISODES) == set(c.STAGES) - {"entry"})
+        g = c.number_groups()
+        order = sorted(g.values(), key=lambda v: v.start)
+        check("the groups of numbers are all of the vector, each number in one", order[0].start == 0 and order[-1].stop == c.NZ and all(a.stop == b.start for a, b in zip(order, order[1:])) and len(g) == 6)
+        for name, keys in (("shape", ("solid",)), ("stiffness", ("stiff",)), ("density", ("density",))):
+            Zg = Z.copy()
+            Zg[:, g[name]] = -0.4 * Zg[:, g[name]]
+            Dg = c.decode(Zg)
+            others = [k for k in ("solid", "stiff", "density") if k not in keys]
+            check(f"the {name} numbers change the body's {name}" + ("" if name == "shape" else " and no other part of it"),
+                  all(not np.array_equal(D[k], Dg[k]) for k in keys) and (name == "shape" or all(np.array_equal(D[k], Dg[k]) for k in others)))
+        keep = rc.numbers_to_keep("ascent", c, ["water"])
+        check("asked to move the water field alone, a search keeps the body and the other fields", len(keep) == c.NZ - 8 and not set(keep) & set(range(water.start, water.stop)))
+        check("asked for nothing in particular it keeps what the stage cannot feel", rc.numbers_to_keep("air", c) == rc.frozen_numbers("air", c))
+        for what, move in (("a group there is not", ["wings"]), ("a field the stage cannot feel", ["air", "water"])):
+            try:
+                rc.numbers_to_keep("air", c, move)
+                check(f"{what} is refused", False)
+            except ValueError as e:
+                check(f"{what} is refused", True, str(e)[:90])
+        c.representation(1)
+        check("in the first representation a field is 7 numbers", c.field_numbers(0).stop - c.field_numbers(0).start == c.NA + 2 and c.field_numbers(2).stop == c.NZ - 1)
+        order = sorted(c.number_groups().values(), key=lambda v: v.start)
+        check("...and its groups too are all of its vector", order[0].start == 0 and order[-1].stop == c.NZ and all(a.stop == b.start for a, b in zip(order, order[1:])))
+    finally:
+        c.representation(saved)
+
+
+def test_the_water_is_left_alone_while_every_body_is_far_above_it() -> None:
+    print("\nfluid: an air episode with the water asleep")
+    c = solver()
+    if c is None:
+        SKIPS.append("asleep")
+        return
+    D = c.join(c.hand_body("V10"), c.hand_body("A6"))
+    saved = (c.AIR_NX, c.AIR_NY, c.DROP, c.SLEEP, c.G_DIV)
+    try:
+        c.regime(64)
+        c.AIR_NX, c.AIR_NY, c.DROP = 128, 240, 60                # a small tank: the comparison is of the two ways, not of a reading
+        runs, slept, water, force = {}, {}, {}, {}
+        for on in (False, True):
+            c.SLEEP, slept[on] = on, []
+
+            def look(w, k, on=on):
+                slept[on].append(w.asleep)
+                if k == 1:                                      # the first step the water sleeps through, from the state both ways share
+                    force[on] = np.stack([w.tank.Hx.numpy(), w.tank.Hy.numpy()])
+                if k in (0, 249):
+                    water.setdefault(on, []).append((w.tank.typ.numpy().copy(), w.tank.m.numpy().copy()))
+            runs[on] = c._run(D, "aloft", 250 / c.PERIOD, lambda t: 1.0, probe=look)
+        a, b = runs[False], runs[True]
+        moved, apart = float(np.ptp(a["y"], axis=0).max()), max(float(np.abs(a[q] - b[q]).max()) for q in ("x", "y", "pitch"))
+        check("the water sleeps from the first step to the last with every body 60 cells above it, and never when told not to", all(slept[True]) and not any(slept[False]))
+        check("the force on the bodies is the same, the air's weight in the cells their edges cut through with it", float(np.abs(force[True] - force[False]).max()) < 1e-5 * float(np.abs(force[False]).max()) > 0.0,
+              f"apart {float(np.abs(force[True] - force[False]).max()):.1e} of {float(np.abs(force[False]).max()):.1e}")
+        check("the bodies fly the same way: the two are within a thousandth of how far they moved", moved > 0.3 and apart < 1e-3 * moved, f"moved {moved:.3f} cells, apart {apart:.1e}")
+        rows = slice(0, 1 + c.DEPTH + 2)
+        check("the water lies as it lay", all(np.array_equal(x[:, rows], y[:, rows]) for x, y in zip(*water[True])))
+        # let go 13 cells above the water in 64 times the gravity: it has to be awake before the body is there
+        c.regime(1)
+        c.AIR_NX, c.AIR_NY, c.DROP, c.SLEEP = 128, 200, 13, True
+        seen = []
+        c._run(c.hand_body("V10"), "aloft", 600 / c.PERIOD, lambda t: 0.0, probe=lambda w, k: seen.append((w.asleep, float(w.X.numpy()[0, ..., 1][w.node_mass[0] > 0].min()) - (1.0 + c.DEPTH))) if k % 25 == 24 or k == 0 else None)
+        sl = [v[0] for v in seen]
+        check("it wakes when a body comes near and does not go to sleep again", sl[0] and not sl[-1] and sl == sorted(sl, reverse=True), str([(s, round(h, 1)) for s, h in seen[::4]]))
+        check("...before the body is at the water", min(h for s, h in seen if s) > 5.0, f"lowest with the water asleep: {min(h for s, h in seen if s):.1f} cells above it")
+        w = c.World([c.still_tank(64, 64, 20, froude_speed=0.01, nu=0.01, air_nu=15.0)], *(c.hand_body("F0")[k][..., :8, :8] if k != "ph" else c.hand_body("F0")[k][..., :8, :8] for k in ("solid", "stiff", "amp", "ph")), np.array([[20.0, 35.0]]), density=np.array([0.1]), period=3000)
+        try:
+            w.sleep()
+            check("the water cannot be put to sleep before a whole step has been made", False)
+        except RuntimeError as e:
+            check("the water cannot be put to sleep before a whole step has been made", True, str(e))
+    finally:
+        c.regime(saved[4])
+        c.AIR_NX, c.AIR_NY, c.DROP, c.SLEEP = saved[:4]
 
 
 def test_every_start_of_a_design_is_in_one_batch_and_read_back_as_its_own() -> None:
@@ -535,8 +971,8 @@ def test_a_body_moving_with_the_fluid_around_it_feels_no_force_from_it() -> None
         check("...and the kernels too", float(np.abs(G).max()) < 0.05, f"{G[0]:+.4f}, {G[1]:+.4f}")
 
 
-def control_files(root):
-    (root / "norms.json").write_text(json.dumps({"stages": {"water": {"scale": 0.1}, "exit": {"scale": 0.05}}}))
+def control_files(root, exit_score="exit_share"):
+    (root / "norms.json").write_text(json.dumps({"stages": {"water": {"scale": 0.1, "score": "swim"}, "exit": {"scale": 0.05, "score": exit_score}}}))
     (root / "rows.jsonl").write_text(json.dumps({"z": [0.0] * NZ, "slow": 1.0}) + "\n")
     return str(root / "norms.json"), str(root / "rows.jsonl")
 
@@ -548,7 +984,7 @@ def stub_rollout(target):
         thetas = np.atleast_2d(np.asarray(thetas, float))
         v = 0.08 * np.exp(-((thetas - target) ** 2).sum(1))
         vx = v[:, None] * (1.0 - 0.5 * (np.asarray(starts, float)[None] > 0.25))
-        return dict(vx=vx, exit=np.zeros_like(vx), failed=np.zeros(vx.shape, bool))
+        return dict(vx=vx, exit=dict(exit_share=np.zeros_like(vx), exit_mean=np.zeros_like(vx) + 0.05), failed=np.zeros(vx.shape, bool))
     return run
 
 
@@ -583,6 +1019,14 @@ def test_the_control_search_ranks_whole_episodes_and_keeps_only_what_beats_the_o
     kept = json.loads((b / "out" / "best.json").read_text())
     check("where the open loop is the best there is, it is what is kept", none["best"] == none["open_loop"] and none["best_generation"] == -1 and not any(kept["theta"]),
           f"best {none['best']}, generation {none['best_generation']}")
+    d = temp()
+    other = cc.learn(d / "out", *control_files(d, "exit_mean"), 0, 1, rollout=stub_rollout(np.zeros(cc.N_THETA)), twin=lambda z, slow, start: None)
+    check("the exit a law is paid for is the reading the norms name", abs(other["open_loop"] - none["open_loop"] - 0.5) < 1e-9, f"{none['open_loop']:.3f} by the driest moment, {other['open_loop']:.3f} by the whole reading")
+    try:
+        cc.rewards([[0.1] * 4], [[0.0] * 4], {"stages": {"water": {"scale": 0.1}, "exit": {"scale": 0.0}}})
+        check("norms with no scale for the exit are refused, not divided by", False)
+    except ValueError as e:
+        check("norms with no scale for the exit are refused, not divided by", "exit" in str(e), str(e))
     c1, c2 = temp(), temp()
     cc.learn(c1 / "out", *control_files(c1), 0, 3, rollout=stub_rollout(target), twin=lambda z, slow, start: None)
     again = cc.learn(c1 / "out", *control_files(c1), 0, 6, rollout=stub_rollout(target), twin=lambda z, slow, start: None)
@@ -599,15 +1043,23 @@ def main() -> int:
     try:
         test_thresholds_come_from_the_still_body_and_the_pilot()
         test_a_design_not_computed_has_no_score_and_is_not_built_on()
+        test_designs_are_ranked_by_the_stage_they_do_worst()
         test_a_round_is_on_disk_and_a_second_search_goes_on_from_it()
         test_the_trainer_checkpoints_every_round_and_its_checkpoint_carries_the_search()
         test_the_search_arms_ask_where_the_archive_gains_and_go_on_from_disk()
         test_a_designs_unactuated_episodes_are_computed_once_and_read_for_each_of_its_starts()
         test_every_start_of_a_design_is_in_one_batch_and_read_back_as_its_own()
+        test_only_the_episodes_asked_for_are_computed_and_the_rest_read_as_missing()
+        test_the_exit_is_also_read_as_what_the_body_sheds_over_the_whole_reading()
+        test_the_air_is_read_over_the_second_half_so_that_the_first_strokes_do_not_count()
+        test_the_hand_made_sheet_is_a_v_by_default_and_an_arch_when_asked()
+        test_a_vector_is_fitted_to_a_body_by_its_cells()
+        test_a_stage_searched_alone_keeps_what_it_cannot_feel_and_goes_on_from_disk()
         test_coming_up_from_under_water_is_read_against_a_still_twin_from_the_same_depth()
         test_the_control_search_ranks_whole_episodes_and_keeps_only_what_beats_the_open_loop()
         test_the_wetness_an_actuation_goes_by_follows_its_surroundings_and_does_not_jump()
         test_a_body_moving_with_the_fluid_around_it_feels_no_force_from_it()
+        test_the_water_is_left_alone_while_every_body_is_far_above_it()
         test_a_node_too_fast_for_one_step_is_seen_at_the_next_reading()
     finally:
         for p in TEMPS:

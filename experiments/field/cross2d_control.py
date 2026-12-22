@@ -67,6 +67,9 @@ def rewards(vx, exit_, norms):
     """An episode's reward [candidates, starts]: swim and exit over their scales, each held to 0..2, halved and added.
     The swim is the speed along the direction most of the candidate's starts went, never below zero."""
     st = norms["stages"]
+    for q in ("water", "exit"):
+        if not st[q]["scale"] > 0.0:                            # nine in ten random designs read no more than nothing there
+            raise ValueError(f"the norms have no scale for {q} ({st[q]['scale']}): a reward cannot be made of it")
     vx = np.asarray(vx, float)
     way = np.where(np.nanmedian(vx, axis=1, keepdims=True) >= 0.0, 1.0, -1.0)
     swim = np.maximum(way * vx, 0.0)
@@ -94,8 +97,9 @@ def still_twin(z, slow, start=0.0):
 
 def rollout(z, slow, thetas, starts, twin=None):
     """Design ``z`` under each law of ``thetas`` from each of ``starts``, all in one batch (body = law x starts + start).
-    Returns the signed speed, the exit reading and whether it could be computed, each [laws, starts].  The exit is the stage's
-    reading (修訂十三): the share of the wetness the body floats at that it sheds at its driest moment, as a search's row has it."""
+    Returns the signed speed, the exit readings by their names in a search's row and whether it could be computed, each
+    [laws, starts].  The exits are shares of the wetness the body floats at: what it sheds at its driest moment
+    (``exit_share``) and over the whole reading (``exit_mean``); the norms say which of them is the stage's."""
     import cross2d
     assert (cross2d.N_OBS, cross2d.MODES) == (N_OBS, MODES)
     thetas = np.atleast_2d(np.asarray(thetas, float))
@@ -109,8 +113,8 @@ def rollout(z, slow, thetas, starts, twin=None):
     BL = np.full(n, float(cross2d.BX * cross2d.H0))
     dx, swim, rise, w0, exit_, out_time = cross2d.read_afloat(A, T, BL, PERIODS)
     vx = dx / np.maximum(cross2d.read_afloat.until - 4.0, 1e-9) / BL
-    share = np.where(w0 >= 0.05, np.asarray(exit_) / np.maximum(w0, 0.05), np.nan)     # no share for a body that floats dry: not a zero
-    return dict(vx=vx.reshape(P, K), exit=share.reshape(P, K), failed=np.asarray(A["failed"]).reshape(P, K))
+    share = lambda v: np.where(w0 >= 0.05, np.asarray(v) / np.maximum(w0, 0.05), np.nan).reshape(P, K)     # no share for a body that floats dry: not a zero
+    return dict(vx=vx.reshape(P, K), exit=dict(exit_share=share(exit_), exit_mean=share(cross2d.read_afloat.held)), failed=np.asarray(A["failed"]).reshape(P, K))
 
 
 def learn(out, norms_file, rows_file, row, generations, pop=12, starts=STARTS, seed=0, sigma0=0.3, rollout=rollout, twin=still_twin):
@@ -124,7 +128,12 @@ def learn(out, norms_file, rows_file, row, generations, pop=12, starts=STARTS, s
     r = [json.loads(l) for l in open(rows_file)][row]
     z, slow = np.array(r["z"]), float(r.get("slow", 1.0))
     tw = twin(z, slow, starts[0])
-    score = lambda thetas, st: (lambda res: (fitness(rewards(res["vx"], res["exit"], norms), res["failed"]), res))(rollout(z, slow, thetas, st, tw))
+    left = norms["stages"]["exit"]["score"]                     # the exit reading the norms' scale is of
+
+    def score(thetas, st):
+        res = rollout(z, slow, thetas, st, tw)
+        res = dict(res, exit=res["exit"][left])
+        return fitness(rewards(res["vx"], res["exit"], norms), res["failed"]), res
     log = [json.loads(l) for l in open(out / "log.jsonl")] if (out / "log.jsonl").exists() else []
     if log and (out / "es.pkl").exists():                       # go on from the generation last written
         es = pickle.loads((out / "es.pkl").read_bytes())

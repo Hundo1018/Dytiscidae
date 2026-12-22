@@ -423,6 +423,32 @@ def k_pool(lost: wp.array(dtype=wp.int64), nface: wp.array(dtype=float), pool: w
 
 
 @wp.kernel
+def k_dry(typ: wp.array3d(dtype=int), share: wp.array3d(dtype=float), Hx: wp.array3d(dtype=float), Hy: wp.array3d(dtype=float),
+          Kx: wp.array3d(dtype=float), Ky: wp.array3d(dtype=float), cx: wp.array(dtype=int), cy: wp.array(dtype=int), grav: float, r: float):
+    """What `k_stream` leaves in the force fields where no body has water next to it: nothing of the water's, and the air's
+    weight in the sliver of a cell that a body's edge covers or its whole cell overstates.  In its place while the water
+    sleeps (`TankW.step`); the air's force is added to it as always."""
+    b, j, i = wp.tid()
+    t = typ[b, j, i]
+    sh = share[b, j, i]
+    hy = float(0.0)
+    if t == T_BODY:
+        n = int(0)
+        for k in range(1, 9):
+            tn = typ[b, j + cy[k], i + cx[k]]
+            if tn != T_BODY and tn != T_WALL:
+                n += 1
+        if n > 0:
+            hy = grav * (sh - 1.0) * r
+    elif t != T_WALL and sh > 0.0:
+        hy = grav * sh * r
+    Hx[b, j, i] = 0.0
+    Hy[b, j, i] = hy
+    Kx[b, j, i] = 0.0
+    Ky[b, j, i] = 0.0
+
+
+@wp.kernel
 def k_wallvel(typ: wp.array3d(dtype=int), fresh: wp.array3d(dtype=int), m: wp.array3d(dtype=float), rho_: wp.array3d(dtype=float),
               ux_: wp.array3d(dtype=float), uy_: wp.array3d(dtype=float), bvx: wp.array3d(dtype=float), bvy: wp.array3d(dtype=float),
               wvx: wp.array3d(dtype=float), wvy: wp.array3d(dtype=float), grav: float):
@@ -569,13 +595,30 @@ class TankW:
                 wp.copy(dst, src)
         self.has_body = True
 
-    def step(self):
+    def step(self, asleep=False):
+        """One step of both fluids.  ``asleep``: the water is left as it lies and only the air moves, over a surface that stands
+        still.  For a body in the air with no water near it: what its wind does to water 800 times as dense is not in a
+        reading, and the water's kernels are 0.36 of an air episode's time (results/c2d_tp/profile.json).  The step before the
+        first such one must be a whole one (it leaves the water's density and velocity, which the air reads at the surface),
+        and the caller sees to it that no body comes near the water meanwhile (`cross2d._run`)."""
         d, dim = self.dev, (self.B, self.ny, self.nx)
         c = [self.cx, self.cy, self.w]
         wp.copy(self.was, self.typ)
         if self.has_body:
             wp.launch(k_place, dim=dim, inputs=[self.typ, self.typ2, self.share, self.bvx, self.bvy, self.f, self.m, self.fresh, *c], device=d)
             wp.launch(k_expose, dim=dim, inputs=[self.typ2, self.typ, self.cx, self.cy], device=d)
+        if asleep:
+            wp.launch(k_dry, dim=dim, inputs=[self.typ, self.share, self.Hx, self.Hy, self.Kx, self.Ky, self.cx, self.cy, self.g, self.r], device=d)
+        else:
+            self._water(d, dim, c)
+        if self.r >= 0.0:
+            wp.launch(k_wallvel, dim=dim, inputs=[self.typ, self.fresh, self.m, self.rho, self.ux, self.uy, self.bvx, self.bvy, self.wvx, self.wvy, self.g], device=d)
+            wp.launch(k_air_new, dim=dim, inputs=[self.was, self.typ, self.a, self.wvx, self.wvy, *c], device=d)
+            wp.launch(k_air_collide, dim=dim, inputs=[self.typ, self.a, self.ab, self.ra, *c, self.g, self.tau_a], device=d)
+            wp.launch(k_air_stream, dim=dim, inputs=[self.typ, self.ab, self.a, self.ra, self.m, self.rho, self.wvx, self.wvy, self.Hx, self.Hy, *c, self.opp, self.r], device=d)
+        self.t += 1
+
+    def _water(self, d, dim, c):
         wp.launch(k_collide, dim=dim, inputs=[self.typ, self.f, self.fb, self.m, self.rho, self.ux, self.uy, self.eps, *c, self.g, self.tau, fs2d.CS2], device=d)
         wp.launch(k_stream, dim=dim, inputs=[self.typ, self.fb, self.f, self.m, self.m2, self.rho, self.ux, self.uy, self.eps, self.a, self.share, self.bvx, self.bvy,
                                              self.Hx, self.Hy, self.Kx, self.Ky, *c, self.opp, self.g, self.r], device=d)
@@ -586,12 +629,6 @@ class TankW:
         wp.launch(k_take, dim=dim, inputs=[self.typ2, self.give, self.m2, self.m, self.pool, self.nface, self.cx, self.cy], device=d)
         wp.launch(k_pool, dim=self.B, inputs=[self.lost, self.nface, self.pool], device=d)
         self.typ, self.typ2 = self.typ2, self.typ
-        if self.r >= 0.0:
-            wp.launch(k_wallvel, dim=dim, inputs=[self.typ, self.fresh, self.m, self.rho, self.ux, self.uy, self.bvx, self.bvy, self.wvx, self.wvy, self.g], device=d)
-            wp.launch(k_air_new, dim=dim, inputs=[self.was, self.typ, self.a, self.wvx, self.wvy, *c], device=d)
-            wp.launch(k_air_collide, dim=dim, inputs=[self.typ, self.a, self.ab, self.ra, *c, self.g, self.tau_a], device=d)
-            wp.launch(k_air_stream, dim=dim, inputs=[self.typ, self.ab, self.a, self.ra, self.m, self.rho, self.wvx, self.wvy, self.Hx, self.Hy, *c, self.opp, self.r], device=d)
-        self.t += 1
 
     # ---- reads, on the host
     def fill(self):

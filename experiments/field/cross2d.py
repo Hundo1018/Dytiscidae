@@ -477,7 +477,8 @@ class World:
         # What changes from step to step is on the device, so that a step is the same list of launches every time and can be
         # recorded once and replayed (``step``): the step count the phase is read from, and whether work is being booked.
         self.nw, self.bookw, self._book = wp.zeros(1, dtype=int, device=dev), wp.zeros(1, dtype=int, device=dev), 0
-        self.capture, self.graphs, self._gain = bool(CAPTURE and wp.get_device(dev).is_cuda), [None, None], np.ones(B, np.float32)
+        self.capture, self.graphs, self._gain = bool(CAPTURE and wp.get_device(dev).is_cuda), [None, None, None], np.ones(B, np.float32)
+        self.asleep, self.swaps = False, 0                      # the water is left as it lies (``sleep``); whole steps so far
         self.box, self.kw = wp.vec4(2.0, float(t.nx) - 2.0, 2.0, float(t.ny) - 2.0), float(k_hard)     # a cell inside the walls' faces (at 1 and n - 1)
         self.gainw = wp.array(np.ones(B, np.float32), dtype=float, device=dev)
         self.gm = wp.array(np.ones((B, MODES), np.float32), dtype=float, device=dev)   # a gain a field: 1 is the design's own pattern
@@ -504,26 +505,39 @@ class World:
             self._book = int(v)
             self.bookw.assign(np.array([self._book], np.int32))
 
+    def sleep(self):
+        """From the next step on the water is left as it lies (`fs2d_wp.TankW.step`).  Once in a world's life: a recording holds
+        the arrays it was made with, and which of the tank's two is in use changes with every whole step."""
+        if self.swaps == 0 or self.graphs[2] is not None:
+            raise RuntimeError("the water can be put to sleep once, after at least one whole step")
+        self.asleep = True
+
+    def wake(self):
+        self.asleep = False
+
     def step(self):
         """One fluid step.  On a GPU the step's launches are recorded once (a CUDA graph) and replayed: some fifty launches
         a step cost about a millisecond of the host's time however small the batch, and the device waited for them
-        (run_throughput.py).  The tank swaps two of its arrays every step, so there are two recordings, one for each parity;
+        (run_throughput.py).  The tank swaps two of its arrays every step, so there are two recordings, one for each parity,
+        and a third for the steps in which the water sleeps, which swap nothing;
         what a recording cannot hold (the step count, the book flag, the gains) is read from the device.  The numbers are
         the same either way (run_throughput.py compares them bit for bit); ``DYTISCIDAE_FIELD_CAPTURE=0`` launches as before."""
         t = self.tank
         if not self.capture:
             self._launch()
         else:
-            p = self.n % 2
+            p = 2 if self.asleep else self.swaps % 2
             if self.graphs[p] is None:
                 with wp.ScopedCapture(device=wp.get_device(t.dev)) as cap:
                     self._launch()                              # recorded, not run; the tank's swap on the host happens here
                 self.graphs[p] = cap.graph
             else:
-                t.typ, t.typ2 = t.typ2, t.typ                   # what TankW.step does on the host
+                if not self.asleep:
+                    t.typ, t.typ2 = t.typ2, t.typ               # what TankW.step does on the host
                 t.t += 1
             wp.capture_launch(self.graphs[p])
         self.n += 1
+        self.swaps += int(not self.asleep)
 
     def _launch(self):
         t, d, B = self.tank, self.tank.dev, self.B
@@ -536,7 +550,7 @@ class World:
         wp.launch(k_grid_float, dim=grid, inputs=[self.Wi, self.Mxi, self.Myi, self.Wf, self.Mx, self.My], device=d)
         wp.launch(k_fields, dim=grid, inputs=[self.Wf, self.Mx, self.My, t.share, t.bvx, t.bvy], device=d)
         t.has_body = True
-        t.step()
+        t.step(self.asleep)
         wp.launch(k_per_weight, dim=grid, inputs=[self.Wf, t.Hx, t.Hy, t.Kx, t.Ky, t.typ, t.eps, self.wetg, t.cx, t.cy], device=d)
         wp.launch(k_gather_i, dim=(B, self.by * self.bx, self.ns * self.ns), inputs=[self.X, self.d, self.ns, self.area, t.Hx, t.Hy, self.Fxi, self.Fyi], device=d)
         wp.launch(k_gather_i, dim=(B, self.by * self.bx, self.ns * self.ns), inputs=[self.X, self.d, self.ns, self.area, t.Kx, t.Ky, self.Kxi, self.Kyi], device=d)
@@ -765,7 +779,10 @@ N_OBS = 7                                                       # what a control
 # stages, coming up to the surface from under it (``ascent``) and leaving the surface (``exit``, read afloat as before).
 # 修訂十三: the exit is read as a share of what the body has to shed (``exit_share``): ``exit`` itself is at most the wetness
 # the body floats at, 0.13 to 0.64 over 96 random designs, so the same number was a different feat for each of them.
-STAGES = dict(water="swim", ascent="ascend", exit="exit_share", air="hold", glide="soar", entry="dive")
+# 修訂十四 (2026-12-22): the exit over the whole reading and not at its driest moment (``exit_mean``), the air over the second half
+# of the reading and not from the moment of letting go (``hold_late``).  A norms file names the readings it ranks by, so a
+# search under an older file is ranked by the older ones; a row keeps both.
+STAGES = dict(water="swim", ascent="ascend", exit="exit_mean", air="hold_late", glide="soar", entry="dive")
 
 
 def _basis(lc, m):
@@ -867,17 +884,21 @@ def decode2(Z):
                 dirs=dirs, sheet=sheet, core=core)
 
 
-def sheet_flapper(drop_rows=10, strain=0.07, density=0.1, stiff=0.7, apex_up=True, travel=0.0, wet_strain=None):
+def sheet_flapper(drop_rows=10, strain=0.07, density=0.1, stiff=0.7, apex_up=True, travel=0.0, wet_strain=None, power=1.0):
     """A hand-made body in ``decode``'s form, for checks and films: a sheet two cells thick across the whole design domain, bent
     as an inverted V whose ends are ``drop_rows`` lower than its apex (a V with ``apex_up`` off, flat with 0), the upper cell
     of each column straining against the lower so that both arms flap together (``travel``: wavelengths of phase from the
     apex to an end).  At strain 0.07 and a tenth of the water's density it kept 0.6 of a still twin's sink in gravity 1/16
     and climbed in 1/64; the V drove itself down and the flat sheet did nothing (RESULT_CROSS2D.md, 2026-12-22).  ``wet_strain``:
-    the strain of the crossing and water fields when it is not the air's (at 0.07 the sheet could not be computed afloat)."""
+    the strain of the crossing and water fields when it is not the air's (at 0.07 the sheet could not be computed afloat).
+    ``power``: how the sheet's height goes from the apex to an end: 1, the straight arms of a V; 2, an arch (flat at the
+    top and steepest at its ends, as the arch `seed_sheet` decodes to is; with ends more than 6 rows down its last columns
+    step two rows at once and hold on by a corner)."""
     solid, side, ph = np.zeros((BY, BX), np.float32), np.zeros((BY, BX), np.float32), np.zeros((BY, BX), np.float32)
     for col in range(BX):
         d = abs(col - (BX - 1) / 2.0)
-        r0 = int(round(11 - drop_rows * (d - 0.5) / 13.0)) if apex_up else int(round(1 + drop_rows * (d - 0.5) / 13.0))
+        fall = drop_rows * (d - 0.5) / 13.0 if power == 1.0 else drop_rows * ((d - 0.5) / 13.0) ** power     # rows below the apex here
+        r0 = int(round(11 - fall)) if apex_up else int(round(1 + fall))
         solid[r0:r0 + 2, col], side[r0, col], side[r0 + 1, col] = 1.0, -1.0, 1.0
         ph[:, col] = 2.0 * math.pi * travel * d / 13.5
     rows = np.where(solid.any(1))[0]
@@ -887,6 +908,20 @@ def sheet_flapper(drop_rows=10, strain=0.07, density=0.1, stiff=0.7, apex_up=Tru
     return dict(solid=solid[None], stiff=np.full((1, BY, BX), stiff, np.float32), amp=amp[None].astype(np.float32),
                 ph=np.repeat(ph[None], MODES, 0)[None], density=np.array([float(density)]), ok=np.ones(1, bool), long=np.array([float(BX)]),
                 tall=np.array([float(len(rows))]), low=np.array([int(rows.min())]), dirs=dirs, sheet=solid[None] > 0, core=np.zeros((1, BY, BX), bool))
+
+
+def hand_body(spec):
+    """A hand-made sheet by a short name, in ``decode``'s form: a letter for its shape (``V`` apex up, ``U`` apex down, ``A``
+    an arch, ``F`` flat), how many rows its ends lie from the apex, and what is not the usual after it: ``@`` the strain
+    (0.07), ``~`` the wavelengths of phase from the apex to an end (0), ``*`` the stiffness (0.7).  "V10", "A6", "V10@0.04",
+    "V10~0.25", "F0"."""
+    import re
+    m = re.fullmatch(r"([VUAF])(\d+)(?:@([\d.]+))?(?:~(-?[\d.]+))?(?:\*([\d.]+))?", spec)
+    if m is None:
+        raise ValueError(f"no such hand-made body: {spec!r}")
+    shape, rows, strain, travel, stiff = m.groups()
+    return sheet_flapper(drop_rows=0 if shape == "F" else int(rows), strain=float(strain or 0.07), stiff=float(stiff or 0.7), apex_up=shape != "U",
+                         travel=float(travel or 0.0), power=2.0 if shape == "A" else 1.0)
 
 
 def seed_sheet(drop_rows=6, air=1.2, wet=0.25, stiff=0.7):
@@ -929,6 +964,23 @@ def representation(k):
 
 def decode(Z):
     return decode2(Z) if REP == 2 else decode1(Z)
+
+
+def field_numbers(m):
+    """The design vector's numbers that are medium ``m``'s actuation field (0 the air's, 1 the crossing's, 2 the water's), as
+    a slice, in the representation the names stand for now.  A body that is dry all over weighs the other two at nothing
+    (`k_strain`: the weights are (1-w)^2, 2w(1-w) and w^2 of a cell's wetness w), so a search of the air stage alone can
+    leave them as they are (run_stage_ceiling.py)."""
+    first, each = (NB2 + NSH2 + 1 + NS2, NA + 3) if REP == 2 else (NM + NS, NA + 2)
+    return slice(first + int(m) * each, first + (int(m) + 1) * each)
+
+
+def number_groups():
+    """What each number of the design vector is of, by name: {group: slice}, in the representation the names stand for now.
+    The body is ``shape``, ``stiffness`` and ``density``; how it moves is a field a medium.  A body can be kept and one of its
+    fields searched (run_stage_ceiling.py)."""
+    shape, stiff = (NB2 + NSH2 + 1, NS2) if REP == 2 else (NM, NS)
+    return dict(shape=slice(0, shape), stiffness=slice(shape, shape + stiff), air=field_numbers(0), crossing=field_numbers(1), water=field_numbers(2), density=slice(NZ - 1, NZ))
 
 
 def shape_numbers(D):
@@ -981,6 +1033,10 @@ def start_height(D, start):
     return surface + DROP - D["low"] * H0                       # aloft, launched: its lowest solid row ``DROP`` cells over the water
 
 
+SLEEP = os.environ.get("DYTISCIDAE_FIELD_SLEEP", "1") != "0"     # 0: the water moves in every episode, as until 2026-12-22
+WAKE = 12                                                       # cells above the water: between two looks (25 steps) a node that is still computed moves 5 at the most
+
+
 def _run(D, start, periods, schedule, book=None, period=None, record=None, slow=1.0, control=None, decide=15, shift=0.0, probe=None):
     """One kind of episode for every design in ``D``; returns the traces read 120 times a period.
 
@@ -1015,12 +1071,18 @@ def _run(D, start, periods, schedule, book=None, period=None, record=None, slow=
     left = m * (np.arange(BX + 1)[None, None] <= (D["long"][:, None, None] / 2 + np.array([np.where(s.any(0))[0].min() if s.any() else 0 for s in D["solid"]])[:, None, None]))
     tr = dict(t=[], x=[], y=[], wet=[], pitch=[], work=[], lo=[], hi=[])
     has = (m > 0).reshape(n, -1)
+    # 修訂十四: a body let go far above the water has only the air to do with, and the water is left as it lies until any body of
+    # the batch comes within WAKE cells of it; from then on it moves, to the end of the episode.
+    clear = lambda X, lost: bool(np.where(has & ~lost[:, None], X[..., 1].reshape(n, -1), np.inf).min() > surface + WAKE * RES)
+    may_sleep = SLEEP and start in ("aloft", "launch")
     failed, fast = ~D["ok"], np.zeros(n)
     reads, y_last = 0, None
     for k in range(int(periods * period)):
         w.gain = np.where(failed, 0.0, schedule(k / period))
         w.book = int(book is not None and book[0] <= k / period < book[1])
         w.step()
+        if may_sleep and k == 0 and clear(w.X.numpy(), failed):
+            w.sleep()
         if probe is not None:
             probe(w, k)
         if k % every == every - 1:
@@ -1030,6 +1092,8 @@ def _run(D, start, periods, schedule, book=None, period=None, record=None, slow=
             fast = np.maximum(fast, top)
             failed |= bad
             X = np.nan_to_num(X, nan=0.0, posinf=0.0, neginf=0.0)
+            if w.asleep and not clear(X, failed):
+                w.wake()
             c = (X * m[..., None]).sum((1, 2)) / M[:, None]
             cl = (X * left[..., None]).sum((1, 2)) / np.maximum(left.sum((1, 2)), 1e-9)[:, None]
             cr = (X * (m - left)[..., None]).sum((1, 2)) / np.maximum((m - left).sum((1, 2)), 1e-9)[:, None]
@@ -1071,6 +1135,27 @@ def read_glide(G, steps_a_period, slow=1.0):
     return soar, took / np.maximum(tb, 1e-9), landed
 
 
+def read_late(moving, still, k):
+    """How much of the still twin's fall over the second half of an air reading the moving body has not fallen; ``k`` is each
+    body's last reading (`_evaluate`'s ``kh``), the traces [readings, bodies] are heights.  0 for a still body, 1 for one that
+    keeps its height, however it began.
+
+    ``hold`` is taken over the whole fall from the moment of letting go, and what a body gets out of its first strokes stays in
+    it: the hand-made inverted V read 1.6 after two periods, 1.12 after four and 0.78 after eight (results/c2d_air_starts and
+    c2d_open), so it had stopped keeping its height long before a reading of 0.78 says so.  Heights are means over a period (120
+    readings; less when the reading is shorter than two), so that where in its stroke a body is does not count."""
+    n = moving.shape[1]
+    out = np.zeros(n)
+    for i in range(n):
+        end = int(k[i]) + 1
+        half = end // 2
+        w = max(1, min(120, half))
+        fell = lambda y: float(y[half - w:half, i].mean() - y[end - w:end, i].mean())
+        fs = fell(still)
+        out[i] = 1.0 - fell(moving) / fs if fs > 1e-6 else np.nan
+    return out
+
+
 def _spread(R, inv):
     """A run of one body a design as a run of one body a start: body ``inv[k]``'s traces stand for body k."""
     # (in C order, as a run's own traces are: numpy sums a column of another layout in another order, and a mean then differs in its last digit)
@@ -1103,6 +1188,11 @@ def read_afloat(A, T, BL, swim_periods, room=0.25):
     rise = (A["y"][at(2.0):].max(0) - T["y"][at(2.0):].max(0)) / BL
     w0 = T["wet"][at(1.0):at(2.0) + 1].mean(0)
     exit_ = np.clip(T["wet"][at(4.0):].min(0) - A["wet"][at(4.0):].min(0), 0.0, None)
+    # 修訂十四: the same over the whole reading and not at its driest moment (``read_afloat.held``, beside ``exit_``): the lowest
+    # of 1,200 readings is one splash, and over 96 designs a design's four starts differed in it by as much as designs did.
+    # Below zero when the body is wetter for moving; not cut off there, as the ascent and the hold are not: 57 of the 96
+    # read exactly 0 at their driest moment, and a ranking cannot tell 57 equal designs apart.
+    read_afloat.held = T["wet"][at(4.0):].mean(0) - A["wet"][at(4.0):].mean(0)
     out_time = (A["wet"][at(4.0):] < 0.05).mean(0) * (swim_periods - 4.0)
     return dx, swim, rise, w0, exit_, out_time
 
@@ -1122,7 +1212,7 @@ def read_ascent(U, V):
     return ascend, alone, first
 
 
-def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.0, shift=0.0, bodies=None):
+def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.0, shift=0.0, bodies=None, episodes=None):
     """The three episodes and four scores of PREREG_CROSS2D.md for design vectors ``Z`` at one time resolution; one dict a design.
     A design that could not be computed has ``failed`` set and no score (None): not computed is not a measured zero.
     ``air`` is None when the still body did not reach the water within its episode (there is no still time to compare with),
@@ -1141,7 +1231,15 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.
             first, inv = f, np.asarray(v).reshape(-1)
     Du = D if len(first) == n else {k: np.asarray(v)[first] for k, v in D.items()}
 
+    # 修訂十四: ``episodes`` names the ones to compute ("BC": the air stage's two); the rest are not run, and every reading
+    # that needs one of them is missing, as it is for an episode that could not be computed.  A row says which were left out.
+    want = set(EPISODES if episodes is None else episodes)
+    if not want <= set(EPISODES):
+        raise ValueError(f"no such episode: {sorted(want - set(EPISODES))}; there are {EPISODES}")
+
     def run(name, start, periods, schedule, **kw):
+        if name not in want:
+            return _blank(n)
         if name in ONCE and len(first) < n:
             return _spread(_run(Du, start, periods, schedule, period=period, slow=slow, shift=sh[first], **kw), inv)
         return _run(D, start, periods, schedule, period=period, slow=slow, shift=sh, **kw)
@@ -1161,7 +1259,7 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.
     at = lambda tt: int(np.argmin(np.abs(t - tt)))
     span = swim_periods - 4.0
     dx, swim, rise, w0, exit_, out_time = read_afloat(A, T, BL, swim_periods)
-    until = read_afloat.until
+    until, held = read_afloat.until, read_afloat.held
     work = A["work"][-1]
     cot = np.where(swim >= 0.02, work / (A["mass"] * np.maximum(np.abs(dx), 1e-9)), np.nan)
     surface = 1.0 + DEPTH
@@ -1187,6 +1285,7 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.
     drop = np.maximum(C["y"][0] - C["y"][kh, ar], 1e-6)
     hold = (Bq["y"][kh, ar] - C["y"][kh, ar]) / drop
     glide = np.abs((Bq["x"][kh, ar] - Bq["x"][0]) - (C["x"][kh, ar] - C["x"][0])) / drop
+    late = read_late(Bq["y"], C["y"], kh)                       # the same over the second half only: flight, not the push of the first strokes (修訂十四)
 
     # Glide (修訂八): at the moment the dropped still body first touches the water, or at the end of the shorter of the two
     # episodes, how much of that body's fall the launched one has not fallen.  Both are still; the launched one has speed, so
@@ -1210,16 +1309,31 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.
         rows.append(dict(ascend=None if u_ else float(ascend[i]), ascend_alone=None if W["failed"][i] else float(alone[i]),
                          surfaced=None if u_ or not np.isfinite(surfaced[i]) else float(surfaced[i]),
                          swim=None if a_ else float(swim[i]), rise=None if a_ else float(rise[i]), air=None if b_ or not lc[i] else float(ab[i] - ac[i]), dive=None if b_ or not (lb[i] and lc[i]) else float((db[i] - dc[i]) / BL[i]),
-                         hold=None if b_ or drop[i] < 1.0 else float(hold[i]), glide=None if b_ or drop[i] < 1.0 else float(glide[i]),
-                         exit=None if a_ else float(exit_[i]), exit_share=None if a_ or w0[i] < 0.05 else float(exit_[i] / w0[i]), soar=None if g_ or C["failed"][i] or dropq[i] < 1.0 else float(soar[i]), reach=None if g_ or C["failed"][i] or dropq[i] < 1.0 else float(reach[i]),
+                         hold=None if b_ or drop[i] < 1.0 else float(hold[i]),
+                         hold_late=None if b_ or drop[i] < 1.0 or not np.isfinite(late[i]) else float(late[i]), glide=None if b_ or drop[i] < 1.0 else float(glide[i]),
+                         exit=None if a_ else float(exit_[i]), exit_share=None if a_ or w0[i] < 0.05 else float(exit_[i] / w0[i]),
+                         exit_mean=None if a_ or w0[i] < 0.05 else float(held[i] / w0[i]), soar=None if g_ or C["failed"][i] or dropq[i] < 1.0 else float(soar[i]), reach=None if g_ or C["failed"][i] or dropq[i] < 1.0 else float(reach[i]),
                          soar_ballistic=None if g_ or not landed_g[i] else float(soar_b[i]), soar_time=None if g_ or not landed_g[i] else float(soar_t[i]), out_time=None if a_ or w0[i] < 0.05 else float(out_time[i]), wet_float=float(w0[i]),
                          cot=None if a_ or not np.isfinite(cot[i]) else float(cot[i]), dx=float(dx[i]), swim_until=float(until[i]), g_div=float(G_DIV), rep=int(REP),
                          vx=None if a_ else float(dx[i] / max(until[i] - 4.0, 1e-9) / BL[i]), pitch_range=float(np.ptp(A["pitch"][at(4.0):, i])),
                          air_time=float(ab[i]), air_time_still=float(ac[i]), landed=bool(lb[i]), landed_still=bool(lc[i]), depth=float(db[i]), depth_still=float(dc[i]),
-                         strain=float(max(A["strain"][i], Bq["strain"][i])), failed=bool(z), failed_in="".join(q for q, R in (("A", A), ("B", Bq), ("C", C), ("T", T), ("G", G), ("U", U), ("V", W)) if R["failed"][i]),
-                         fastest=[round(float(R["fast"][i]), 3) for R in (A, Bq, C, U)], density=float(D["density"][i]), empty=not bool(D["ok"][i]), slow=float(slow), sub=int(A["sub"]),
+                         strain=float(max(A["strain"][i], Bq["strain"][i])), failed=bool(z), failed_in="".join(q for q, R in (("A", A), ("B", Bq), ("C", C), ("T", T), ("G", G), ("U", U), ("V", W)) if R["failed"][i] and q in want),
+                         fastest=[round(float(R["fast"][i]), 3) for R in (A, Bq, C, U)], density=float(D["density"][i]), empty=not bool(D["ok"][i]), slow=float(slow), sub=int(max(R["sub"] for R in (A, Bq, C, T, G, U, W))),
                          area=float(D["solid"][i].mean()), long=int(D["long"][i]), tall=int(D["tall"][i]), stiff_mean=float((D["stiff"][i] * D["solid"][i]).sum() / max(D["solid"][i].sum(), 1.0))))
+        if len(want) < len(EPISODES):
+            rows[-1]["skipped"] = "".join(q for q in EPISODES if q not in want)
     return rows
+
+
+EPISODES = "ABCGTUV"                                            # afloat actuated and its still twin T; aloft actuated B and still C; launched G; under water U and its twin V
+
+
+def _blank(n):
+    """What `_run` returns, for an episode that is not computed: two readings of nothing, and every body marked as not
+    computed there, which is what keeps each reading that needs the episode out of a row."""
+    z = np.zeros((2, n))
+    return dict(t=np.array([0.0, 1.0]), x=z.copy(), y=z.copy(), wet=z.copy(), pitch=z.copy(), work=z.copy(), lo=z.copy(), hi=z.copy(),
+                failed=np.ones(n, bool), mass=np.ones(n), strain=np.zeros(n), fast=np.zeros(n), sub=0)
 
 
 LADDER = (1.0,)
@@ -1234,11 +1348,11 @@ LADDER = (1.0,)
 ONCE = tuple(os.environ.get("DYTISCIDAE_FIELD_ONCE", "TBCGUV"))
 BATCH_MAX = int(os.environ.get("DYTISCIDAE_FIELD_BATCH_MAX", "0"))   # most bodies in one batch (0: no limit); more are computed in parts (the device's memory)
 DRAWS = (0.0,)                                                  # starts a design is computed from, cells to the side of the middle
-MEDIAN_OF = ("swim", "rise", "air", "dive", "hold", "glide", "exit", "exit_share", "out_time", "cot", "soar", "soar_time", "ascend")
-ROBUST = ("swim", "ascend", "exit", "exit_share", "hold", "soar", "dive")     # the stage scores: over several starts, their lower quartile (修訂八)
+MEDIAN_OF = ("swim", "rise", "air", "dive", "hold", "hold_late", "glide", "exit", "exit_share", "exit_mean", "out_time", "cot", "soar", "soar_time", "ascend")
+ROBUST = ("swim", "ascend", "exit", "exit_share", "exit_mean", "hold", "hold_late", "soar", "dive")     # the stage scores: over several starts, their lower quartile (修訂八)
 
 
-def evaluate(Z, record=None, still=False, swim_periods=14, period=None, ladder=LADDER, draws=DRAWS):
+def evaluate(Z, record=None, still=False, swim_periods=14, period=None, ladder=LADDER, draws=DRAWS, episodes=None):
     """``_ladder`` from each start of ``draws``; a design's scores are read over the starts it could be computed from.
 
     One start is not a measurement: with the body a tenth of a cell to the side, a swim of 0.20 read 0.10, 0.34 and 0.17
@@ -1254,11 +1368,11 @@ def evaluate(Z, record=None, still=False, swim_periods=14, period=None, ladder=L
     every reading's)."""
     Z = np.atleast_2d(np.asarray(Z, float))
     if len(draws) == 1:
-        return _ladder(Z, record, still, swim_periods, period, ladder, float(draws[0]))
+        return _ladder(Z, record, still, swim_periods, period, ladder, float(draws[0]), episodes)
     # Every start of every design in one batch (until 2026-12-22 one batch a start, one after the other): a body's numbers do
     # not depend on what else is in its batch, and the device is the fuller for it (run_throughput.py measures both).
     n = len(Z)
-    flat = _ladder(np.tile(Z, (len(draws), 1)), None, still, swim_periods, period, ladder, np.repeat(np.asarray(draws, float), n))
+    flat = _ladder(np.tile(Z, (len(draws), 1)), None, still, swim_periods, period, ladder, np.repeat(np.asarray(draws, float), n), episodes)
     per = [flat[k * n:(k + 1) * n] for k in range(len(draws))]
     rows = []
     for i in range(len(Z)):
@@ -1285,7 +1399,7 @@ def evaluate(Z, record=None, still=False, swim_periods=14, period=None, ladder=L
     return rows
 
 
-def _ladder(Z, record=None, still=False, swim_periods=14, period=None, ladder=LADDER, shift=0.0):
+def _ladder(Z, record=None, still=False, swim_periods=14, period=None, ladder=LADDER, shift=0.0, episodes=None):
     """``_evaluate`` at the first time resolution of ``ladder``; a design that could not be computed there (a node past 0.2 cells
     a step, or not finite) is run again at the next one, and only that design.  A row says at which resolution it was computed
     (``slow``) and what happened at each one tried (``tried``: resolution, the episodes that failed)."""
@@ -1295,7 +1409,7 @@ def _ladder(Z, record=None, still=False, swim_periods=14, period=None, ladder=LA
     tried = [[] for _ in Z]
     for s in ladder:
         parts = [todo] if not BATCH_MAX else [todo[k:k + BATCH_MAX] for k in range(0, len(todo), BATCH_MAX)]
-        got = [r for part in parts for r in _evaluate(Z[part], record if len(ladder) == 1 else None, still, swim_periods, period, slow=float(s), shift=sh[part])]
+        got = [r for part in parts for r in _evaluate(Z[part], record if len(ladder) == 1 else None, still, swim_periods, period, slow=float(s), shift=sh[part], **({} if episodes is None else dict(episodes=episodes)))]
         for i, r in zip(todo, got):
             tried[i].append([float(s), r["failed_in"]])
             rows[i] = dict(r, tried=list(tried[i]))

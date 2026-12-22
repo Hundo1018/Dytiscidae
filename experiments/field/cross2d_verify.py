@@ -68,11 +68,11 @@ def read(X, solid, h):
     return strain, amin, inside
 
 
-def mechanics(outdir, norms_file, pilot, result=None, seed=0, rows_at=None, arm="qd"):
+def mechanics(outdir, norms_file, pilot, result=None, seed=0, rows_at=None, arm="elite"):
     import cross2d
     import cross2d_search as cs
     n = json.loads(Path(norms_file).read_text())
-    rows = cs.at_level(cs.load(pilot), n.get("ladder")) + cs.load(Path(outdir) / f"{arm}_{seed}.jsonl")
+    rows = cs.at_level(cs.load(pilot), n.get("ladder")) + cs.arm_rows(outdir, arm, seed)
     pick = [(k, v) for k, v in sorted(cs.archive(rows, n).items()) if rows_at is None or v["row"] in rows_at]
     out = []
     for k, v in pick:
@@ -82,7 +82,7 @@ def mechanics(outdir, norms_file, pilot, result=None, seed=0, rows_at=None, arm=
         strain, area, inside = max(g[0] for g in got), min(g[1] for g in got), max(g[2] for g in got)
         ok = dict(elastic=row["strain"] <= BARS["elastic"], area=area >= BARS["area"], self=inside <= BARS["self"], computed=not row["failed"])
         item = dict(cell=list(k), row=v["row"], combined=v["combined"], reached=v["reached"], edge_strain=strain, elastic_strain=row["strain"], min_area=area, nodes_inside=inside,
-                    again={q: row.get(q) for q in cs.STAGES.values()}, stored={q: v.get(q) for q in cs.STAGES.values()}, ok=ok, passed=all(ok.values()))
+                    again={q: cs.value(row, q) for q in cs.readings(n)}, stored={q: cs.value(v, q) for q in cs.readings(n)}, ok=ok, passed=all(ok.values()))
         out.append(item)
         print({q: item[q] for q in ("cell", "row", "edge_strain", "elastic_strain", "min_area", "nodes_inside", "ok", "passed")}, flush=True)
     if result:
@@ -91,8 +91,12 @@ def mechanics(outdir, norms_file, pilot, result=None, seed=0, rows_at=None, arm=
 
 
 if __name__ == "__main__":
-    a = sys.argv
+    a, arm = sys.argv, {}
+    if "--arm" in a:                                             # --arm qd: whose elites (elite's)
+        k = a.index("--arm")
+        arm = dict(arm=a[k + 1])
+        del a[k:k + 2]
     if a[1] == "mechanics":
-        mechanics(a[2], a[3], a[4], a[5] if len(a) > 5 else None, int(a[6]) if len(a) > 6 else 0, [int(v) for v in a[7].split(",")] if len(a) > 7 else None)
+        mechanics(a[2], a[3], a[4], a[5] if len(a) > 5 else None, int(a[6]) if len(a) > 6 else 0, [int(v) for v in a[7].split(",")] if len(a) > 7 else None, **arm)
     else:
         sys.exit(f"unknown command {a[1]}")
