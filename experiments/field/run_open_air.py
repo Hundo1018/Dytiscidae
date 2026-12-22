@@ -1,6 +1,6 @@
 """Is the lift of the hand-made flapping sheets theirs, or the tank's?  The air episode again with the walls far away.
 
-    python experiments/field/run_open_air.py OUT.json GDIV [--code SHA12]
+    python experiments/field/run_open_air.py OUT.json GDIV [--tank NX NY DROP] [--code SHA12]
 
 In the search's tank the air is 120 cells high over the water and the body is 84 long: the ceiling, the water and the end
 walls are all within one and a half body lengths, and a body flapping in a closed box pushes on them.  Here the tank is
@@ -11,7 +11,8 @@ side, and the same five bodies are watched for 10 periods, actuated and still:
   the flat sheet at 0.04 (a control: it should go nowhere), and the arch `cross2d.seed_sheet` decodes to.
 
 ``hold`` is `cross2d._evaluate`'s: at the end, how much of the still twin's fall the moving body has not fallen.
-What is read from it is written in PREREG_CROSS2D.md before the run.
+What is read from it is written in PREREG_CROSS2D.md before the run.  ``--tank NX NY DROP`` runs another tank (the body DROP
+cells above the water): how small can the air be before its walls show in the reading?
 """
 import hashlib
 import json
@@ -24,10 +25,10 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
-def main(out, gdiv, periods=10):
+def main(out, gdiv, periods=10, tank=(644, 602, 250)):
     import cross2d as c
-    c._BASE["NX"], c._BASE["NY"] = 644, 602
-    c.regime(gdiv, drop=250)
+    c._BASE["NX"], c._BASE["NY"] = int(tank[0]), int(tank[1])
+    c.regime(gdiv, drop=int(tank[2]))
     names = ["inverted V 0.07", "inverted V 0.04", "V 0.04", "flat 0.04", "arch from the second representation's seed"]
     D = c.join(c.sheet_flapper(strain=0.07), c.sheet_flapper(strain=0.04), c.sheet_flapper(strain=0.04, apex_up=False), c.sheet_flapper(strain=0.04, drop_rows=0), c.decode2(c.seed_sheet()[None]))
     t = time.time()
@@ -56,4 +57,9 @@ if __name__ == "__main__":
         if got != a[k + 1]:
             sys.exit(f"cross2d.py is {got}, not {a[k + 1]}: not run")
         del a[k:k + 2]
-    main(a[1], float(a[2]))
+    tank = (644, 602, 250)
+    if "--tank" in a:
+        k = a.index("--tank")
+        tank = tuple(int(v) for v in a[k + 1:k + 4])
+        del a[k:k + 4]
+    main(a[1], float(a[2]), tank=tank)
