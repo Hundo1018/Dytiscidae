@@ -598,7 +598,7 @@ class TankW:
     def step(self, asleep=False):
         """One step of both fluids.  ``asleep``: the water is left as it lies and only the air moves, over a surface that stands
         still.  For a body in the air with no water near it: what its wind does to water 800 times as dense is not in a
-        reading, and the water's kernels are 0.36 of an air episode's time (results/c2d_tp/profile.json).  The step before the
+        reading, and the water's kernels are 0.36 of an air episode's time on the GPU (results/c2d_tp/profile.json).  The step before the
         first such one must be a whole one (it leaves the water's density and velocity, which the air reads at the surface),
         and the caller sees to it that no body comes near the water meanwhile (`cross2d._run`)."""
         d, dim = self.dev, (self.B, self.ny, self.nx)

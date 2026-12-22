@@ -1,15 +1,19 @@
-"""How far one stage's reading goes when it is searched alone: what the design vector can do in that stage, before any
-design is asked to do every stage.
+"""How far one stage's reading goes when it is searched alone (or a few stages' together): what the design vector can do
+there, before any design is asked to do every stage.
 
-    python experiments/field/run_stage_ceiling.py OUT STAGE NORMS.json [--start seed | fit:FILE.json:NAME | best:ROWS.jsonl]
-        [--score NAME] [--move GROUP,GROUP] [--pop 16] [--generations 20] [--sigma 0.1] [--seed 0] [--minutes M] [--code SHA12]
+    python experiments/field/run_stage_ceiling.py OUT STAGE[,STAGE] NORMS.json
+        [--start seed | fit:FILE.json:NAME | best:ROWS.jsonl:READING | row:ROWS.jsonl:N] [--score READING] [--move GROUP,GROUP]
+        [--pop 16] [--generations 20] [--sigma 0.1] [--seed 0] [--minutes M] [--code SHA12]
 
 PREREG_CROSS2D.md 修訂十四 says what is asked and what each outcome decides, written before the first run.  Of 96 random
 designs the best keeps 0.02 of its fall in the air (2026-12-22, results/c2d_p3) and a hand-made flapping sheet kept 0.6 to
 0.8 (before the force of 修訂十一).  Whether a search can take the vector to a body that stays up is not something a search
 for every stage at once says cheaply: it computes seven episodes a design to learn from two.
 
-One covariance-adapting evolution strategy (`dytiscidae.evolution.cmaes.CMAES`, the reading maximised) from one start vector:
+One covariance-adapting evolution strategy (`dytiscidae.evolution.cmaes.CMAES`) from one start vector.  It is told an order and
+nothing else: one stage's designs by their reading, several stages' by the stage each design does worst, as a search ranks
+them (`cross2d_search.scores`, among every design of the run so far).
+
 
 * only the stage's own episodes are computed (`STAGE_EPISODES`, `cross2d.evaluate(..., episodes=)`): the air stage's two
   are 5.0 of a whole design's 14.4 seconds;
@@ -47,12 +51,19 @@ UNUSED_FIELDS = dict(water=(), exit=(), ascent=(0, 1), air=(1, 2), glide=(0, 1, 
 
 
 def frozen_numbers(stage, cross2d):
-    """The numbers of the design vector that ``stage`` alone cannot tell apart, in the representation that stands now."""
+    """The numbers of the design vector that ``stage`` (or several, commas between them) cannot tell apart, in the
+    representation that stands now."""
     out = []
-    for m in UNUSED_FIELDS[stage]:
-        sl = cross2d.field_numbers(m)
-        out += list(range(sl.start, sl.stop))
+    for m in range(3):
+        if all(m in UNUSED_FIELDS[q] for q in stage.split(",")):
+            sl = cross2d.field_numbers(m)
+            out += list(range(sl.start, sl.stop))
     return out
+
+
+def episodes_of(stage):
+    """The episodes the stages named are read from, each once."""
+    return "".join(sorted({e for q in stage.split(",") for e in STAGE_EPISODES[q]}))
 
 
 def numbers_to_keep(stage, cross2d, move=None):
@@ -71,20 +82,25 @@ def numbers_to_keep(stage, cross2d, move=None):
     return [i for i in range(cross2d.NZ) if i not in free]
 
 
-def start_vector(start, stage, cross2d, score=None):
+def start_vector(start, cross2d):
     """``seed``: the arch `cross2d.seed_sheet` writes (the second representation's).  ``fit:FILE.json:NAME``: the vector
-    fit_shape.py found for that body.  ``best:ROWS.jsonl``: of those rows, the design that read highest in the stage."""
-    if start == "seed":
+    fit_shape.py found for that body.  ``best:ROWS.jsonl:READING``: of those rows, the design that read highest in it.
+    ``row:ROWS.jsonl:N``: the file's row N, from 0."""
+    kind, *rest = start.split(":")
+    if kind == "seed" and not rest:
         if cross2d.REP != 2:
             raise ValueError("the seed vector is the second representation's")
         return cross2d.seed_sheet()
-    if start.startswith("fit:"):
-        _, path, name = start.split(":")
-        return np.array(json.loads(Path(path).read_text())[name]["z"], float)
-    if start.startswith("best:"):
-        q = score or cs.STAGES[stage]
-        rows = [r for r in cs.load(start[5:]) if not r["failed"] and cs.value(r, q) is not None]
-        return np.array(max(rows, key=lambda r: cs.value(r, q))["z"], float)
+    if kind == "fit" and len(rest) == 2:
+        return np.array(json.loads(Path(rest[0]).read_text())[rest[1]]["z"], float)
+    if kind in ("best", "row") and len(rest) == 2:
+        rows = cs.load(rest[0])
+        if kind == "row":
+            return np.array(rows[int(rest[1])]["z"], float)
+        read = [r for r in rows if not r["failed"] and cs.value(r, rest[1]) is not None]
+        if not read:
+            raise ValueError(f"no design in {rest[0]} has a reading {rest[1]!r}")
+        return np.array(max(read, key=lambda r: cs.value(r, rest[1]))["z"], float)
     raise ValueError(f"no such start: {start}")
 
 
@@ -99,8 +115,13 @@ class Ceiling:
         self.start = np.round(np.asarray(start, float), 5)
         self.frozen = np.array(sorted({int(i) for i in frozen}), int)
         self.free = np.setdiff1d(np.arange(len(self.start)), self.frozen)
-        self.score, self.evaluate = score or cs.STAGES[stage], evaluate
-        self.rows_path, self.state_path = self.out / f"ceiling_{stage}_{self.seed}.jsonl", self.out / f"ceiling_{stage}_{self.seed}.pkl"
+        names = stage.split(",")
+        if score and len(names) > 1:
+            raise ValueError("a reading is named for one stage alone")
+        self.readings = [score] if score else [cs.STAGES[q] for q in names]
+        self.n = dict(ranking="weakest", dropped=[], stages={q: dict(score=v) for q, v in zip(names, self.readings)})     # what `cross2d_search.scores` ranks by
+        self.evaluate, self.name = evaluate, f"ceiling_{'_'.join(names)}_{self.seed}"
+        self.rows_path, self.state_path = self.out / f"{self.name}.jsonl", self.out / f"{self.name}.pkl"
         strategy = lambda: pickle.loads(self.state_path.read_bytes()) if self.state_path.exists() else CMAES(self.start[self.free], sigma0=float(sigma), popsize=self.pop, seed=self.seed, bounds=(-1.0, 1.0))
         self.es = strategy()
         rows = cs.load(self.rows_path) if self.rows_path.exists() else []
@@ -110,7 +131,7 @@ class Ceiling:
         if len(self.rows) >= told + self.pop:                    # a generation computed and not told (the run ended between the two):
             pending = self.rows[told:told + self.pop]            # the strategy asks again, which draws the numbers it drew then, and is told from the rows
             if np.array_equal(self.full(self.es.ask()), np.array([r["z"] for r in pending], float)):
-                self._tell(pending)
+                self._tell(told + self.pop)
             else:                                               # rows that are not what this strategy asks for are not its run's
                 self.es = strategy()
         if len(self.rows) != self.es.generation * self.pop:      # anything past what the strategy has been told is computed again
@@ -128,14 +149,12 @@ class Ceiling:
         Z[:, self.free] = X
         return np.round(Z, 5)
 
-    def reading(self, r):
-        v = None if r["failed"] else cs.value(r, self.score)
-        return None if v is None or not np.isfinite(v) else float(v)
-
-    def _tell(self, rows):
-        Z = np.array([r["z"] for r in rows], float)
-        got = [self.reading(r) for r in rows]
-        self.es.tell(Z[:, self.free], np.array([-np.inf if v is None else v for v in got]))      # not computed: under every design that was
+    def _tell(self, upto):
+        """Tells the strategy the generation that ends at row ``upto``: each design's score among all of the run until then
+        (one stage's designs are in the order of their readings); one that could not be computed ranks under all."""
+        rows = self.rows[upto - self.pop:upto]
+        got = cs.scores(self.lead + self.rows[:upto], self.n)[-len(rows):]
+        self.es.tell(np.array([r["z"] for r in rows], float)[:, self.free], np.array([-np.inf if v is None else v for v in got]))
         self.state_path.write_bytes(pickle.dumps(self.es))
 
     def generation(self):
@@ -151,29 +170,41 @@ class Ceiling:
         got = [dict(r, z=[float(v) for v in z], gen=g, k=k) for k, (r, z) in enumerate(zip(new, Z))]
         self._write("a", got)
         self.rows += got
-        self._tell(got)
+        self._tell(len(self.rows))
         return dict(self.summary(), wall_s=round(time.time() - t, 1), s_a_design=round((time.time() - t) / (len(got) + int(first)), 2))
 
+    def read(self, r):
+        """{reading: a row's number}, None for one it has not."""
+        v = {q: None if r["failed"] else cs.value(r, q) for q in self.readings}
+        return {q: None if x is None or not np.isfinite(x) else round(float(x), 5) for q, x in v.items()}
+
     def summary(self):
+        """Where the run began, how each generation read, and the best design so far, the start among them: ``best_row`` is its
+        line in the rows' file (0 is the start), ``best_generation`` -1 when nothing has read better than the start."""
+        col = lambda rows, q: [v for v in (self.read(r)[q] for r in rows) if v is not None]
         gens = []
         for g in range(self.es.generation):
-            v = [x for x in (self.reading(r) for r in self.rows[g * self.pop:(g + 1) * self.pop]) if x is not None]
-            gens.append(dict(computed=len(v), median=round(float(np.median(v)), 5) if v else None, best=round(float(max(v)), 5) if v else None))
-        ok = [(self.reading(r), i) for i, r in enumerate(self.rows) if self.reading(r) is not None]
-        best = max(ok) if ok else (None, None)
-        return dict(stage=self.stage, score=self.score, generations=self.es.generation, designs=len(self.rows), computed=len(ok), searched_numbers=int(len(self.free)),
-                    start=self.reading(self.lead[0]) if self.lead else None, best=best[0], best_generation=None if best[1] is None else int(self.rows[best[1]]["gen"]),
-                    best_row=best[1], sigma=round(float(self.es.sigma), 5), by_generation=gens)
+            rows = self.rows[g * self.pop:(g + 1) * self.pop]
+            gens.append(dict(computed=sum(not r["failed"] for r in rows), median={q: round(float(np.median(col(rows, q))), 5) if col(rows, q) else None for q in self.readings},
+                             best={q: max(col(rows, q), default=None) for q in self.readings}))
+        every = self.lead + self.rows
+        ranked = [(c, -i) for i, c in enumerate(cs.scores(every, self.n)) if c is not None]
+        at = -max(ranked)[1] if ranked else None                 # the first of equals
+        return dict(stage=self.stage, generations=self.es.generation, designs=len(self.rows), computed=sum(not r["failed"] for r in self.rows), searched_numbers=int(len(self.free)),
+                    start=self.read(self.lead[0]) if self.lead else None, best=None if at is None else self.read(every[at]), best_row=at,
+                    best_generation=None if at is None else int(every[at]["gen"]), highest={q: max(col(every, q), default=None) for q in self.readings},
+                    sigma=round(float(self.es.sigma), 5), by_generation=gens)
 
 
 def run(outdir, stage, norms_file, start="seed", pop=16, generations=20, sigma=0.1, seed=0, minutes=None, score=None, move=None):
     n = json.loads(Path(norms_file).read_text())
     cross2d = cs.conditions(n)
     print("code", cs.code_sha(), flush=True)
-    eps, ladder = STAGE_EPISODES[stage], tuple(n.get("ladder", cross2d.LADDER))
+    eps, ladder = episodes_of(stage), tuple(n.get("ladder", cross2d.LADDER))
     draws = (0.0,) if set(eps) <= set(cross2d.ONCE) else tuple(n.get("draws", cross2d.DRAWS))    # episodes that do not move with the start are read from one
-    c = Ceiling(outdir, stage, start_vector(start, stage, cross2d, score), seed, pop, sigma, lambda Z: cross2d.evaluate(Z, ladder=ladder, draws=draws, episodes=eps), numbers_to_keep(stage, cross2d, move), score)
-    print(dict(stage=stage, score=c.score, start=start, move=move or "all the stage can feel", episodes=eps, draws=list(draws), g_div=float(cross2d.G_DIV), rep=int(cross2d.REP), numbers=int(cross2d.NZ), searched=int(len(c.free)), pop=pop, sigma=sigma, generations_done=c.es.generation), flush=True)
+    twins = {}                                                  # a body kept through the search has one still twin
+    c = Ceiling(outdir, stage, start_vector(start, cross2d), seed, pop, sigma, lambda Z: cross2d.evaluate(Z, ladder=ladder, draws=draws, episodes=eps, twins=twins), numbers_to_keep(stage, cross2d, move), score)
+    print(dict(stage=stage, readings=c.readings, start=start, move=move or "all the stage can feel", episodes=eps, draws=list(draws), g_div=float(cross2d.G_DIV), rep=int(cross2d.REP), numbers=int(cross2d.NZ), searched=int(len(c.free)), pop=pop, sigma=sigma, generations_done=c.es.generation), flush=True)
     t0 = time.time()
     while c.es.generation < generations:
         if (Path(outdir) / "STOP").exists() or (minutes is not None and time.time() - t0 > 60.0 * minutes):
@@ -181,7 +212,7 @@ def run(outdir, stage, norms_file, start="seed", pop=16, generations=20, sigma=0
             break
         print(c.generation(), flush=True)
     s = c.summary()
-    (Path(outdir) / f"ceiling_{stage}_{seed}.json").write_text(json.dumps(s, indent=1))
+    (Path(outdir) / f"{c.name}.json").write_text(json.dumps(s, indent=1))
     print("done" if c.es.generation >= generations else "not finished", {k: v for k, v in s.items() if k != "by_generation"}, flush=True)
     return s
 

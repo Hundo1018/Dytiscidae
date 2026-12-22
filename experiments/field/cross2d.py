@@ -925,10 +925,12 @@ def hand_body(spec):
 
 
 def seed_sheet(drop_rows=6, air=1.2, wet=0.25, stiff=0.7):
-    """A design vector of the core-and-sheets representation whose body is as near as that representation comes to the
-    hand-made inverted V of ``sheet_flapper``: no core, a sheet two cells thick along an arch (the V's corner is not
-    something ten smooth modes can say: fitted to the V, the line breaks at the apex and one arm is all that is left;
-    an arch whose ends are 6 rows lower than its top comes out whole, 46 cells), both sides straining against
+    """A design vector of the core-and-sheets representation, by least squares on each field: no core, a sheet two cells
+    thick along an arch.  Fitted to the V of ``sheet_flapper`` this way the line breaks at the apex and one arm is all that
+    is left; an arch whose ends are 6 rows lower than its top comes out whole, 46 cells.  It is not the nearest this
+    representation comes to that V (what stood here until 2026-12-22 20:00): compared cell by cell instead, fit_shape.py
+    finds vectors that cover 0.74 of it with both arms where this one covers 0.06, and the first of them falls as little as
+    the V does (a hold of 0.80; RESULT_CROSS2D.md, results/c2d_shape/fit.json).  Both sides strain against
     each other in one phase, the air field near its full strain (tanh(1.5 x ``air``) of it) and the crossing and water fields
     at tanh(1.5 x ``wet``) of it, the lightest body.  Each field is the least-squares fit of its target on the field's
     modes, so the body is what the representation can say, not the hand-made one: ``decode2`` it to see what came out."""
@@ -1212,7 +1214,7 @@ def read_ascent(U, V):
     return ascend, alone, first
 
 
-def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.0, shift=0.0, bodies=None, episodes=None):
+def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.0, shift=0.0, bodies=None, episodes=None, twins=None):
     """The three episodes and four scores of PREREG_CROSS2D.md for design vectors ``Z`` at one time resolution; one dict a design.
     A design that could not be computed has ``failed`` set and no score (None): not computed is not a measured zero.
     ``air`` is None when the still body did not reach the water within its episode (there is no still time to compare with),
@@ -1229,7 +1231,11 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.
         _, f, v = np.unique(np.asarray(Z, float).reshape(n, -1), axis=0, return_index=True, return_inverse=True)
         if len(f) < n:
             first, inv = f, np.asarray(v).reshape(-1)
-    Du = D if len(first) == n else {k: np.asarray(v)[first] for k, v in D.items()}
+    some = lambda idx: D if len(idx) == n else {k: np.asarray(v)[idx] for k, v in D.items()}
+    # 修訂十四: with the actuation off, designs that have the same body are the same, whatever their fields say: such an episode
+    # is computed once a body.  (A search that keeps a body and looks for one of its fields computed the one twin every time.)
+    _, f, v = np.unique(np.concatenate([np.asarray(D[k], float).reshape(n, -1) for k in ("solid", "stiff", "density")], 1), axis=0, return_index=True, return_inverse=True)
+    groups = dict.fromkeys(EPISODES, (first, inv)) | dict.fromkeys("CGTV", (f, np.asarray(v).reshape(-1)))
 
     # 修訂十四: ``episodes`` names the ones to compute ("BC": the air stage's two); the rest are not run, and every reading
     # that needs one of them is missing, as it is for an episode that could not be computed.  A row says which were left out.
@@ -1240,8 +1246,11 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.
     def run(name, start, periods, schedule, **kw):
         if name not in want:
             return _blank(n)
+        first, inv = groups[name]
+        if name in "CGTV" and name in ONCE and twins is not None:
+            return _spread(_from_twins(twins, D, first, start, periods, sh[first], period, slow), inv)
         if name in ONCE and len(first) < n:
-            return _spread(_run(Du, start, periods, schedule, period=period, slow=slow, shift=sh[first], **kw), inv)
+            return _spread(_run(some(first), start, periods, schedule, period=period, slow=slow, shift=sh[first], **kw), inv)
         return _run(D, start, periods, schedule, period=period, slow=slow, shift=sh, **kw)
     A = run("A", "afloat", swim_periods, lambda t: on * float(np.clip(t - 2.0, 0.0, 1.0)), book=(4.0, swim_periods), record=record and record.get("A"))
     Bq = run("B", "aloft", AIR_PERIODS, lambda t: on * float(np.clip(t / 0.1, 0.0, 1.0)), record=record and record.get("B"))
@@ -1325,6 +1334,23 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.
     return rows
 
 
+def _from_twins(twins, D, idx, start, periods, shift, period, slow):
+    """The bodies ``idx`` of ``D`` through an episode with the actuation off, as `_run` returns it; those that have been through
+    it are taken from ``twins`` (a dict that belongs to one run under one set of conditions) and the rest are put there.  A
+    search that keeps a body and looks for one of its fields has the same twin in every generation, and one body alone in a
+    batch takes the device nearly as long as sixteen."""
+    import hashlib
+    made_of = lambda i: hashlib.sha1(b"".join(np.ascontiguousarray(np.asarray(D[q][i], np.float64)).tobytes() for q in ("solid", "stiff", "density"))).hexdigest()
+    keys = [(start, float(periods), period, float(slow), float(shift[k]), made_of(i)) for k, i in enumerate(idx)]
+    new = [k for k, key in enumerate(keys) if key not in twins]
+    if new:
+        R = _run({q: np.asarray(v)[np.asarray(idx)[new]] for q, v in D.items()}, start, periods, lambda t: 0.0, period=period, slow=slow, shift=np.asarray(shift)[new])
+        for j, k in enumerate(new):
+            twins[keys[k]] = {q: (v if q in ("t", "sub") else np.asarray(v)[..., j].copy()) for q, v in R.items()}
+    got = [twins[key] for key in keys]
+    return {q: (v if q in ("t", "sub") else np.stack([g[q] for g in got], -1)) for q, v in got[0].items()}
+
+
 EPISODES = "ABCGTUV"                                            # afloat actuated and its still twin T; aloft actuated B and still C; launched G; under water U and its twin V
 
 
@@ -1352,7 +1378,7 @@ MEDIAN_OF = ("swim", "rise", "air", "dive", "hold", "hold_late", "glide", "exit"
 ROBUST = ("swim", "ascend", "exit", "exit_share", "exit_mean", "hold", "hold_late", "soar", "dive")     # the stage scores: over several starts, their lower quartile (修訂八)
 
 
-def evaluate(Z, record=None, still=False, swim_periods=14, period=None, ladder=LADDER, draws=DRAWS, episodes=None):
+def evaluate(Z, record=None, still=False, swim_periods=14, period=None, ladder=LADDER, draws=DRAWS, episodes=None, twins=None):
     """``_ladder`` from each start of ``draws``; a design's scores are read over the starts it could be computed from.
 
     One start is not a measurement: with the body a tenth of a cell to the side, a swim of 0.20 read 0.10, 0.34 and 0.17
@@ -1368,11 +1394,11 @@ def evaluate(Z, record=None, still=False, swim_periods=14, period=None, ladder=L
     every reading's)."""
     Z = np.atleast_2d(np.asarray(Z, float))
     if len(draws) == 1:
-        return _ladder(Z, record, still, swim_periods, period, ladder, float(draws[0]), episodes)
+        return _ladder(Z, record, still, swim_periods, period, ladder, float(draws[0]), episodes, twins)
     # Every start of every design in one batch (until 2026-12-22 one batch a start, one after the other): a body's numbers do
     # not depend on what else is in its batch, and the device is the fuller for it (run_throughput.py measures both).
     n = len(Z)
-    flat = _ladder(np.tile(Z, (len(draws), 1)), None, still, swim_periods, period, ladder, np.repeat(np.asarray(draws, float), n), episodes)
+    flat = _ladder(np.tile(Z, (len(draws), 1)), None, still, swim_periods, period, ladder, np.repeat(np.asarray(draws, float), n), episodes, twins)
     per = [flat[k * n:(k + 1) * n] for k in range(len(draws))]
     rows = []
     for i in range(len(Z)):
@@ -1399,7 +1425,7 @@ def evaluate(Z, record=None, still=False, swim_periods=14, period=None, ladder=L
     return rows
 
 
-def _ladder(Z, record=None, still=False, swim_periods=14, period=None, ladder=LADDER, shift=0.0, episodes=None):
+def _ladder(Z, record=None, still=False, swim_periods=14, period=None, ladder=LADDER, shift=0.0, episodes=None, twins=None):
     """``_evaluate`` at the first time resolution of ``ladder``; a design that could not be computed there (a node past 0.2 cells
     a step, or not finite) is run again at the next one, and only that design.  A row says at which resolution it was computed
     (``slow``) and what happened at each one tried (``tried``: resolution, the episodes that failed)."""
@@ -1409,7 +1435,7 @@ def _ladder(Z, record=None, still=False, swim_periods=14, period=None, ladder=LA
     tried = [[] for _ in Z]
     for s in ladder:
         parts = [todo] if not BATCH_MAX else [todo[k:k + BATCH_MAX] for k in range(0, len(todo), BATCH_MAX)]
-        got = [r for part in parts for r in _evaluate(Z[part], record if len(ladder) == 1 else None, still, swim_periods, period, slow=float(s), shift=sh[part], **({} if episodes is None else dict(episodes=episodes)))]
+        got = [r for part in parts for r in _evaluate(Z[part], record if len(ladder) == 1 else None, still, swim_periods, period, slow=float(s), shift=sh[part], **{k: v for k, v in dict(episodes=episodes, twins=twins).items() if v is not None})]
         for i, r in zip(todo, got):
             tried[i].append([float(s), r["failed_in"]])
             rows[i] = dict(r, tried=list(tried[i]))

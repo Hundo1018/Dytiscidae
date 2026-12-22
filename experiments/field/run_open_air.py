@@ -1,7 +1,8 @@
 """Hand-made and fitted bodies in the air: how much of a still twin's fall does each not fall, and is that the body's doing or
 the tank's?
 
-    python experiments/field/run_open_air.py run OUT.npz GDIV BODY,BODY,... [--tank NX NY DROP] [--periods 8] [--which both] [--code SHA12]
+    python experiments/field/run_open_air.py run OUT.npz GDIV BODY,BODY,... [--tank NX NY DROP] [--periods 8] [--which both]
+        [--shifts 0,0.1,0.2,0.3] [--slow 2] [--code SHA12]
     python experiments/field/run_open_air.py table OUT.json TRACES.npz [MORE.npz ...]
 
 ``run`` lets each body go aloft, moving and still (``--which moving`` or ``still``: one of the two, for a machine where one takes
@@ -18,6 +19,9 @@ The tank is the search's own for the air (`cross2d.AIR_NX`, `AIR_NY`, a body let
 unless ``--tank`` names another: 644 602 250 has 280 cells of air to each side of the body and 230 above it, and says how
 much of a reading is the walls'.  (Until 2026-12-22 ``--tank`` set the afloat tank's size, which the air episodes stopped
 using that afternoon: the files in results/c2d_open were computed before that and are what they say.)
+
+``--shifts``: each body let go from each of these starts, cells to the side.  ``--slow 2``: half the time step (the same motion
+in twice the steps).  With ``--tank`` they are what a body that keeps its height is asked before it counts (修訂十五).
 
 The table's readings: ``hold`` after each whole period (the share of the still twin's fall until then that the body has not
 fallen) and ``hold_late`` (`cross2d.read_late`: over the second half only, so that the first strokes do not count).
@@ -47,18 +51,20 @@ def body(spec, c):
     return c.hand_body(spec)
 
 
-def run(out, gdiv, specs, tank=None, periods=8, which="both"):
+def run(out, gdiv, specs, tank=None, periods=8, which="both", shifts=(0.0,), slow=1.0):
     import cross2d as c
     c.representation(2)
     c.regime(gdiv, drop=None if tank is None else int(tank[2]))
     if tank is not None:
         c.AIR_NX, c.AIR_NY = int(tank[0]), int(tank[1])
     D = c.join(*[body(s, c) for s in specs])
+    D, shift = c.join(*([D] * len(shifts))), np.repeat(np.asarray(shifts, float), len(specs))
+    specs = [s if v == 0.0 else f"{s} +{v:g}" for v in shifts for s in specs]
     n, on = len(specs), dict(both=(1.0, 0.0), moving=(1.0,), still=(0.0,))[which]
     gain = np.repeat(np.asarray(on), n)
     t = time.time()
-    R = c._run(c.join(*([D] * len(on))), "aloft", periods, lambda t: gain * float(np.clip(t / 0.1, 0.0, 1.0)))
-    about = dict(g_div=float(gdiv), gravity_number=round(float(c.gravity_number()), 4), tank=[int(c.AIR_NX), int(c.AIR_NY)], drop=int(c.DROP), periods=float(periods),
+    R = c._run(c.join(*([D] * len(on))), "aloft", periods, lambda t: gain * float(np.clip(t / 0.1, 0.0, 1.0)), slow=float(slow), shift=np.tile(shift, len(on)))
+    about = dict(g_div=float(gdiv), gravity_number=round(float(c.gravity_number()), 4), tank=[int(c.AIR_NX), int(c.AIR_NY)], drop=int(c.DROP), periods=float(periods), slow=float(slow),
                  code=hashlib.sha256(Path(c.__file__).read_bytes()).hexdigest()[:12], wall_s=round(time.time() - t, 1))
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(out, about=json.dumps(about), name=np.array(list(specs) * len(on)), on=gain, t=R["t"], x=R["x"], y=R["y"], wet=R["wet"], pitch=R["pitch"], failed=R["failed"], fast=R["fast"],
@@ -74,9 +80,9 @@ def table(out, files):
         about.append(dict(json.loads(str(d["about"])), file=Path(f).name))
         for k, (name, on) in enumerate(zip(d["name"], d["on"])):
             (moving if on > 0 else still)[str(name)] = {q: (d[q] if q == "t" else d[q][..., k]) for q in ("t", "x", "y", "wet", "pitch", "failed", "fast", "cells", "density")}
-    same = {(a["g_div"], tuple(a["tank"]), a["drop"]) for a in about}
+    same = {(a["g_div"], tuple(a["tank"]), a["drop"], a.get("slow", 1.0)) for a in about}
     if len(same) > 1:
-        raise ValueError(f"these files are of different tanks or gravities: {same}")
+        raise ValueError(f"these files are of different tanks, gravities or time steps: {same}")
     rows = []
     for name in moving:
         if name not in still:
@@ -110,7 +116,7 @@ if __name__ == "__main__":
         k = a.index("--tank")
         kw["tank"] = tuple(int(v) for v in a[k + 1:k + 4])
         del a[k:k + 4]
-    for name, key, cast in (("--periods", "periods", float), ("--which", "which", str)):
+    for name, key, cast in (("--periods", "periods", float), ("--which", "which", str), ("--slow", "slow", float), ("--shifts", "shifts", lambda v: tuple(float(x) for x in v.split(",")))):
         if name in a:
             k = a.index(name)
             kw[key] = cast(a[k + 1])

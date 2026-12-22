@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "experiments" / "field"))
 
 import cross2d_control as cc                                       # noqa: E402
 import cross2d_search as cs                                        # noqa: E402
+import run_blocks as rb                                            # noqa: E402
 import run_stage_ceiling as rc                                     # noqa: E402
 from dytiscidae.adapters import trainers                           # noqa: E402
 from dytiscidae.adapters.composition import build                  # noqa: E402
@@ -429,6 +430,30 @@ def test_a_designs_unactuated_episodes_are_computed_once_and_read_for_each_of_it
         log.clear()
         c._evaluate(Z, shift=0.0)
         check("one body a design: nothing is shared, every episode holds both", all(n == 2 for _, n, _ in log), str(log))
+        # three designs of one body: they differ in the numbers of one actuation field alone
+        Zf = np.tile(Z[:1], (3, 1))
+        Zf[1:, c.field_numbers(0)] = [[0.3], [-0.6]]
+        log.clear()
+        fields = c._evaluate(Zf)
+        check("designs with one body and different fields have one still twin between them, and each its own actuated episodes",
+              sorted(log) == sorted([("afloat", 3, 1.0), ("afloat", 1, 0.0), ("aloft", 3, 1.0), ("aloft", 1, 0.0), ("launch", 1, 0.0), ("under", 3, 1.0), ("under", 1, 0.0)]), str(log))
+        check("...read for each of them", len({r["hold_late"] for r in fields}) == 1 and len({r["ascend_alone"] for r in fields}) == 1 and all(r["hold_late"] is not None for r in fields))
+        Zd = np.tile(Z[:1], (2, 1))
+        Zd[1, -1] = -Zd[1, -1]
+        log.clear()
+        plain = c._evaluate(Zd)
+        check("two designs that differ in density have each their own", all(n == 2 for _, n, _ in log), str(log))
+        # a search's own store of twins: a body that has been through an episode still is not sent through it again
+        kept = {}
+        first = c._evaluate(Zf, twins=kept)
+        log.clear()
+        again = c._evaluate(Zf[::-1], twins=kept)
+        check("with a store of twins the second generation of one body computes its actuated episodes alone", sorted(log) == sorted([("afloat", 3, 1.0), ("aloft", 3, 1.0), ("under", 3, 1.0)]), str(log))
+        check("...and reads as it does without one", json.dumps(first, sort_keys=True) == json.dumps(fields, sort_keys=True) and json.dumps(again[::-1], sort_keys=True) == json.dumps(fields, sort_keys=True))
+        log.clear()
+        mixed = c._evaluate(Zd, twins=kept)
+        check("...another density is another body: it alone is computed, and each reads against its own", sorted(q for q in log if not q[2]) == sorted([("afloat", 1, 0.0), ("aloft", 1, 0.0), ("launch", 1, 0.0), ("under", 1, 0.0)]) and
+              json.dumps(mixed, sort_keys=True) == json.dumps(plain, sort_keys=True), str(log))
     finally:
         c._run, c.ONCE = saved
 
@@ -671,16 +696,18 @@ def test_a_stage_searched_alone_keeps_what_it_cannot_feel_and_goes_on_from_disk(
         last = a.generation()
     rows = cs.load(a.rows_path)
     check("the first batch holds the start itself beside the first generation, and later ones a generation", calls == [pop + 1] + [pop] * 7 and rows[0]["gen"] == -1 and rows[0]["z"] == list(start), str(calls))
-    check("the start's own reading is kept as where the search began", last["start"] == float(-(target ** 2)[:8].sum()), str(last["start"]))
+    check("the start's own reading is kept as where the search began", abs(last["start"]["hold_late"] + (target ** 2)[:8].sum()) < 1e-5, str(last["start"]))
     check("the numbers the stage cannot feel are the start's in every design", all(r["z"][i] == 0.3 for r in rows for i in frozen))
     check("...and the others are searched", last["searched_numbers"] == nz - len(frozen) and all(len({r["z"][i] for r in rows}) > pop for i in range(8)))
     first_gen, last_gen = [r for r in rows if r["gen"] == 0], [r for r in rows if r["gen"] == 7]
     check("some designs of the first generation cannot be computed (or the next check proves nothing)", 0 < sum(r["failed"] for r in first_gen) < pop, str(sum(r["failed"] for r in first_gen)))
     check("a design not computed ranks under every one that was: the search leaves where they are",
           sum(r["failed"] for r in last_gen) <= 1 and np.mean([r["z"][0] for r in last_gen]) < np.mean([r["z"][0] for r in first_gen]), str((sum(r["failed"] for r in last_gen), np.mean([r["z"][0] for r in last_gen]))))
-    check("the reading rises: the last generation's median is above the first's and above the start",
-          last["by_generation"][-1]["median"] > last["by_generation"][0]["median"] and last["by_generation"][-1]["median"] > last["start"], str([g["median"] for g in last["by_generation"]]))
-    check("the best is a computed design and is named with its generation", last["best"] == max(r["hold_late"] for r in rows if not r["failed"]) and rows[1 + last["best_row"]]["hold_late"] == last["best"] and last["best_generation"] == rows[1 + last["best_row"]]["gen"])
+    med = [g["median"]["hold_late"] for g in last["by_generation"]]
+    check("the reading rises: the last generation's median is above the first's and above the start", med[-1] > med[0] and med[-1] > last["start"]["hold_late"], str(med))
+    top = max(r["hold_late"] for r in rows if not r["failed"])
+    check("the best is a computed design, named by its line in the file and its generation",
+          last["best"] == {"hold_late": round(top, 5)} and rows[last["best_row"]]["hold_late"] == top and last["best_generation"] == rows[last["best_row"]]["gen"] >= 0)
 
     b = rc.Ceiling(root / "b", "air", start, seed=1, pop=pop, sigma=0.2, evaluate=ev, frozen=frozen)
     for _ in range(3):
@@ -720,6 +747,33 @@ def test_a_stage_searched_alone_keeps_what_it_cannot_feel_and_goes_on_from_disk(
         e2.generation()
     check("...which again ends as the uninterrupted run", e2.rows_path.read_text() == a.rows_path.read_text())
 
+    # two stages at once: told by the stage a design does worst, among all of the run so far
+    def ev2(Z):
+        return [dict(swim=float(10.0 - 100.0 * (z[0] - 0.3) ** 2), exit_mean=float(-((z[1:8] - 0.2) ** 2).sum()), failed=False, failed_in="") for z in Z]
+    two = rc.Ceiling(root / "two", "water,exit", np.zeros(nz), seed=2, pop=pop, sigma=0.2, evaluate=ev2, frozen=frozen)
+    for _ in range(12):
+        end = two.generation()
+    every = cs.load(two.rows_path)
+    worst = cs.scores(every, dict(ranking="weakest", dropped=[], stages=dict(water=dict(score="swim"), exit=dict(score="exit_mean"))))
+    check("with two stages both are read and named", set(end["best"]) == set(end["highest"]) == {"swim", "exit_mean"} and two.rows_path.name == "ceiling_water_exit_2.jsonl")
+    check("...the best design is the one whose worst stage is best, not the one highest in either", end["best_row"] == int(np.argmax(worst)), str((end["best_row"], end["best"], end["highest"])))
+    check("...and the search raises both", end["by_generation"][-1]["median"]["swim"] > end["start"]["swim"] and end["by_generation"][-1]["median"]["exit_mean"] > end["start"]["exit_mean"], str((end["start"], end["by_generation"][-1]["median"])))
+    alone = rc.Ceiling(root / "alone", "air", start, seed=1, pop=pop, sigma=0.2, evaluate=lambda Z: [dict(r, hold_late=None if r["hold_late"] is None else r["hold_late"] - 7.0) for r in ev(Z)], frozen=frozen)
+    alone.generation()
+    alone.generation()
+    check("one stage's designs are told in the order of their readings: a constant added to every one changes nothing it asks for",
+          [r["z"] for r in cs.load(alone.rows_path)] == [r["z"] for r in cs.load(a.rows_path)][:1 + 2 * pop])
+    write(root / "starts.jsonl", [dict(failed=False, swim=0.1, hold_late=0.5), dict(failed=True, swim=None, hold_late=None), dict(failed=False, swim=0.3, hold_late=0.2)], [[0.1] * 3, [0.2] * 3, [0.3] * 3])
+    pick = lambda what: rc.start_vector(what, None).tolist()
+    check("a search may start from the design that read highest in a named reading, or from a row", pick(f"best:{root / 'starts.jsonl'}:swim") == [0.3] * 3 and pick(f"best:{root / 'starts.jsonl'}:hold_late") == [0.1] * 3 and
+          pick(f"row:{root / 'starts.jsonl'}:1") == [0.2] * 3)
+    for bad in ("best:nothing", "arch", f"best:{root / 'starts.jsonl'}:exit_mean"):
+        try:
+            rc.start_vector(bad, None)
+            check(f"a start that is none is refused ({bad.split('/')[-1]})", False)
+        except ValueError as e:
+            check(f"a start that is none is refused ({bad.split('/')[-1]})", True)
+
     c = solver()
     if c is None:
         SKIPS.append("field numbers")
@@ -741,6 +795,8 @@ def test_a_stage_searched_alone_keeps_what_it_cannot_feel_and_goes_on_from_disk(
         Za[:, air] = 0.2
         check("the air field's numbers are the air field's", not np.array_equal(D["amp"][:, 0], c.decode(Za)["amp"][:, 0]) and np.array_equal(D["amp"][:, 2], c.decode(Za)["amp"][:, 2]))
         check("the air stage alone searches all but the crossing and water fields", sorted(rc.frozen_numbers("air", c)) == list(range(cross.start, water.stop)) and len(rc.frozen_numbers("glide", c)) == 3 * (c.NA + 3) and rc.frozen_numbers("water", c) == [])
+        check("of two stages only what neither can feel is kept, and the episodes are those of both", rc.frozen_numbers("air,ascent", c) == list(range(cross.start, cross.stop)) and
+              rc.frozen_numbers("air,water", c) == [] and rc.episodes_of("air,ascent") == "BCUV" and rc.episodes_of("water,exit") == "AT")
         check("each stage's own episodes are named, and are episodes there are", all(set(e) <= set(c.EPISODES) for e in rc.STAGE_EPISODES.values()) and set(rc.STAGE_EPISODES) == set(c.STAGES) - {"entry"})
         g = c.number_groups()
         order = sorted(g.values(), key=lambda v: v.start)
@@ -816,6 +872,112 @@ def test_the_water_is_left_alone_while_every_body_is_far_above_it() -> None:
     finally:
         c.regime(saved[4])
         c.AIR_NX, c.AIR_NY, c.DROP, c.SLEEP = saved[:4]
+
+
+def test_a_design_is_made_in_blocks_each_leaving_what_the_others_found() -> None:
+    print("\none design in blocks: air, then under water, then the surface (run_blocks.py)")
+    c = solver()
+    if c is None:
+        SKIPS.append("blocks")
+        return
+    saved = c.REP
+    c.representation(2)
+    try:
+        g = c.number_groups()
+        aim = np.random.default_rng(9).uniform(-0.4, 0.4, c.NZ)
+        calls = []
+
+        def ev(Z, draws=(0.0,), episodes=None, still=False):    # each stage's reading is how near its own numbers are to where they should be: 1 there
+            calls.append((len(Z), episodes, still, len(draws)))
+            near = lambda z, *names: float(1.0 - 2.0 * sum(((z[g[q]] - aim[g[q]]) ** 2).sum() for q in names) / sum((aim[g[q]] ** 2).sum() for q in names))
+            e = set(episodes or c.EPISODES)
+            on = 0.0 if still else 1.0
+            return [dict(failed=False, failed_in="", hold_late=on * near(z, "shape", "air") if "B" in e else None, ascend=on * near(z, "water") if "U" in e else None,
+                         swim=on * near(z, "crossing") if "A" in e else None, exit_mean=on * near(z, "crossing") - 0.1 if "A" in e else None, exit_share=None, exit=None, wet_float=0.3, hold=None, soar=0.0) for z in Z]
+        blocks = (dict(stage="air", move=("shape", "stiffness", "air"), pop=8, generations=8, more=4, rise=0.0, need=-0.9), dict(stage="ascent", move=("water",), pop=6, generations=5), dict(stage="water,exit", move=("crossing",), pop=6, generations=5))
+        norms = dict(draws=[0.0, 0.1], ladder=[1.0])
+        root, start = temp(), np.zeros(c.NZ)
+        done, rep = rb.run(root / "a", norms, start, seed=3, blocks=blocks, cross2d=c, evaluate=ev, sigma=0.2)
+        fin = cs.load(root / "a" / "final.jsonl")
+        Z = {r["name"]: np.array(r["z"]) for r in fin}
+        names = list(Z)
+        check("the start and every block's best are computed through every episode at the end, and the last one still", done and names == ["start", "after air", "after ascent", "after water,exit", "after water,exit, still"] and
+              calls[-2:] == [(4, None, False, 2), (1, None, True, 2)], str((names, calls[-2:])))
+        moved = lambda a, b: {q for q, sl in g.items() if not np.array_equal(Z[a][sl], Z[b][sl])}
+        check("each block moved its own numbers and no other", moved("start", "after air") <= {"shape", "stiffness", "air"} and "air" in moved("start", "after air") and moved("after air", "after ascent") == {"water"} and
+              moved("after ascent", "after water,exit") == {"crossing"}, str((moved("start", "after air"), moved("after air", "after ascent"), moved("after ascent", "after water,exit"))))
+        R = {r["name"]: r for r in fin}
+        check("what flies is not touched by what is found for the water", R["after water,exit"]["hold_late"] == R["after air"]["hold_late"] > R["start"]["hold_late"] and R["after water,exit"]["ascend"] == R["after ascent"]["ascend"] > R["start"]["ascend"])
+        check("a block is computed with its own stage's episodes, and from one start where a start does not matter", {(e, d) for _, e, _, d in calls[:-2]} == {("BC", 1), ("UV", 1), ("AT", 2)}, str({(e, d) for _, e, _, d in calls[:-2]}))
+        check("a block still rising at its last generation goes on, once", rep[0]["generations"] == 12, str(rep[0]["generations"]))
+
+        # the rule for going on, on a search whose best rises by the same step every generation
+        class Rising:
+            readings, pop, name, lead = ["hold_late"], 1, "rising", [dict(failed=False, hold_late=-1.0, gen=-1)]
+
+            def __init__(self, step, out):
+                self.step, self.out, self.rows, self.es = step, out, [], type("E", (), dict(generation=0))()
+
+            def read(self, r):
+                return dict(hold_late=r["hold_late"])
+
+            def generation(self):
+                self.es.generation += 1
+                self.rows.append(dict(failed=False, hold_late=-1.0 + self.step * self.es.generation, gen=self.es.generation - 1))
+                return dict(self.summary(), wall_s=0.0, s_a_design=0.0)
+
+            def summary(self):
+                return dict(stage="air", generations=self.es.generation, best=self.read(self.rows[-1]), best_generation=self.es.generation - 1, best_row=len(self.rows), sigma=0.1)
+        ends = {}
+        for step in (0.06, 0.01, 0.30):                         # over the last quarter of 8 generations: 0.12, 0.02 and 0.60 more; the third is past 1 by then
+            f = Rising(step, root)
+            rb.search_block(f, dict(generations=8, more=4, rise=0.05), lambda: True)
+            ends[step] = f.es.generation
+        check("a block still rising by more than the rule asks goes on once and not again, one that is not or that is there already does not", ends == {0.06: 12, 0.01: 8, 0.30: 8}, str(ends))
+
+        # out of time after every generation, and started again until it is done
+        n = 0
+        while True:
+            n += 1
+            left = [1]
+
+            class Clock:                                        # one generation a run: the second look at the clock is past the end
+                @staticmethod
+                def time():
+                    left[0] += 1
+                    return 0.0 if left[0] <= 3 else 1e9
+            keep, rb.time = rb.time, Clock
+            try:
+                ok, _ = rb.run(root / "b", norms, start, seed=3, minutes=1.0, blocks=blocks, cross2d=c, evaluate=ev, sigma=0.2)
+            finally:
+                rb.time = keep
+            if ok or n > 60:
+                break
+        same = [json.loads(l) for l in open(root / "b" / "final.jsonl")] == fin if (root / "b" / "final.jsonl").exists() else False
+        check("stopped after every generation and started again, it ends with the same designs", ok and n > 10 and same, f"{n} runs")
+        poor = (dict(blocks[0], need=2.0),) + blocks[1:]
+        done, rep = rb.run(root / "c", norms, start, seed=3, blocks=poor, cross2d=c, evaluate=ev, sigma=0.2)
+        check("a first block that does not reach what the next need ends the run, and says so", done and len(rep) == 1 and "under the 2.0" in rep[0]["stopped"] and [r["name"] for r in cs.load(root / "c" / "final.jsonl")] == ["start", "after air", "after air, still"], str(rep))
+        # what films are painted from, on toy tanks
+        keep = (c.PERIOD, c.EPS_SHEET, c.NX, c.NY, c.AIR_NX, c.AIR_NY, c.DROP, c.G_DIV)
+        try:
+            c.regime(64)
+            c.PERIOD, c.EPS_SHEET, c.NX, c.NY, c.AIR_NX, c.AIR_NY, c.DROP = 20, 0.0005, 140, 130, 300, 240, 100
+            files = rb.keep_films(root, "last", c.seed_sheet(), c, a_period=2)
+            got = {f: np.load(root / f) for f in files}
+            air, wet, top = (got[f"film_last_{q}.npz"] for q in ("air", "under", "afloat"))
+            check("films keep the flight, the way up and the surface, each with the fields a picture is painted from", len(files) == 3 and all(set(g_.files) == {"steps", "per", "surface", "failed_step", "typ", "fill", "speed", "air", "cover"} for g_ in got.values()))
+            check("...aloft the air round the body alone, the water line where it would be below it", air["typ"].shape == (16, 240 - 91, 260) and float(air["surface"]) == 81.0 - 91.0 and bool((air["cover"].reshape(16, -1).max(1) > 0.9).all()), str((air["typ"].shape, float(air["surface"]))))
+            check("...afloat from period 4 on", top["steps"].tolist() == list(range(80, 200, 10)) and wet["steps"][0] == 0, str(top["steps"].tolist()))
+        finally:
+            c.regime(keep[7])
+            c.PERIOD, c.EPS_SHEET, c.NX, c.NY, c.AIR_NX, c.AIR_NY, c.DROP = keep[:7]
+        D = c.decode(rc.start_vector(rb.SEED, c)[None])
+        check("the start it takes when none is given is there and is a whole body with both arms", bool(D["ok"][0]) and int(D["long"][0]) >= 24 and int(D["tall"][0]) >= 8, str((int(D["long"][0]), int(D["tall"][0]))))
+        check("the blocks' numbers are numbers their stages can feel, and together all but the density", all(rc.numbers_to_keep(b["stage"], c, list(b["move"])) for b in rb.BLOCKS) and
+              sorted(q for b in rb.BLOCKS for q in b["move"]) == sorted(set(g) - {"density"}))
+    finally:
+        c.representation(saved)
 
 
 def test_every_start_of_a_design_is_in_one_batch_and_read_back_as_its_own() -> None:
@@ -1055,6 +1217,7 @@ def main() -> int:
         test_the_hand_made_sheet_is_a_v_by_default_and_an_arch_when_asked()
         test_a_vector_is_fitted_to_a_body_by_its_cells()
         test_a_stage_searched_alone_keeps_what_it_cannot_feel_and_goes_on_from_disk()
+        test_a_design_is_made_in_blocks_each_leaving_what_the_others_found()
         test_coming_up_from_under_water_is_read_against_a_still_twin_from_the_same_depth()
         test_the_control_search_ranks_whole_episodes_and_keeps_only_what_beats_the_open_loop()
         test_the_wetness_an_actuation_goes_by_follows_its_surroundings_and_does_not_jump()

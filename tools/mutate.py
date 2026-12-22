@@ -109,8 +109,8 @@ MUTATIONS: tuple = (
     Mutation(
         id="field-starts-given-to-the-wrong-designs",
         path="experiments/field/cross2d.py",
-        find="np.repeat(np.asarray(draws, float), n), episodes)",
-        replace="np.tile(np.asarray(draws, float), n), episodes)",
+        find="np.repeat(np.asarray(draws, float), n), episodes, twins)",
+        replace="np.tile(np.asarray(draws, float), n), episodes, twins)",
         defect="with every start in one batch, the starts are dealt out in the wrong order: a design's row holds "
                "readings taken from other designs' starts, and its lower quartile is over the wrong four numbers",
         suites=("test_field::test_every_start_of_a_design_is_in_one_batch_and_read_back_as_its_own",), item="field search"),
@@ -339,12 +339,12 @@ MUTATIONS: tuple = (
                "the start could do in the water",
         suites=("test_field::test_a_stage_searched_alone_keeps_what_it_cannot_feel_and_goes_on_from_disk",), item="field search"),
     Mutation(
-        id="field-ceiling-design-not-computed-reads-zero",
+        id="field-ceiling-design-not-computed-ranks-first",
         path="experiments/field/run_stage_ceiling.py",
         find='np.array([-np.inf if v is None else v for v in got])',
-        replace='np.array([0.0 if v is None else v for v in got])',
-        defect="a design that could not be computed is told to the strategy as a zero, over every design that did worse "
-               "than nothing, and the search is drawn to where nothing can be computed",
+        replace='np.array([1.0 if v is None else v for v in got])',
+        defect="a design that could not be computed is told to the strategy as one of the best there is, and the search "
+               "is drawn to where nothing can be computed",
         suites=("test_field::test_a_stage_searched_alone_keeps_what_it_cannot_feel_and_goes_on_from_disk",), item="field search"),
     Mutation(
         id="field-ceiling-told-without-asking",
@@ -390,8 +390,47 @@ MUTATIONS: tuple = (
         path="experiments/field/cross2d.py",
         find="        if may_sleep and k == 0 and clear(w.X.numpy(), failed):\n            w.sleep()\n",
         replace="",
-        defect="the water's kernels run in every air episode again: a third of its time on the GPU, three quarters on a CPU",
+        defect="the water's kernels run in every air episode again: a third of its time",
         suites=("test_field::test_the_water_is_left_alone_while_every_body_is_far_above_it",), item="field search"),
+    Mutation(
+        id="field-bodies-of-two-densities-share-a-twin",
+        path="experiments/field/cross2d.py",
+        find='for k in ("solid", "stiff", "density")], 1), axis=0,',
+        replace='for k in ("solid", "stiff")], 1), axis=0,',
+        defect="the still twin of a design is that of another with the same shape and another weight: it falls, floats "
+               "and rises as the other does, and what the actuation is credited with is the difference in weight",
+        suites=("test_field::test_a_designs_unactuated_episodes_are_computed_once_and_read_for_each_of_its_starts",), item="field search"),
+    Mutation(
+        id="field-block-starts-from-the-first-start-again",
+        path="experiments/field/run_blocks.py",
+        find='            z = np.array(row["z"], float)\n',
+        replace="",
+        defect="each block starts from the design the run began with: the body that was found to fly is not the one "
+               "whose water field is searched, and the last design has only the last block's numbers",
+        suites=("test_field::test_a_design_is_made_in_blocks_each_leaving_what_the_others_found",), item="field search"),
+    Mutation(
+        id="field-blocks-go-on-without-what-they-need",
+        path="experiments/field/run_blocks.py",
+        find='            if b.get("need") is not None and not (first is not None and first >= b["need"]):\n',
+        replace="            if False:\n",
+        defect="a body that does not stay up is given a water field and a crossing field all the same: the stopping "
+               "rule written before the run is not kept, and the money goes on",
+        suites=("test_field::test_a_design_is_made_in_blocks_each_leaving_what_the_others_found",), item="field search"),
+    Mutation(
+        id="field-block-goes-on-for-ever-while-it-rises",
+        path="experiments/field/run_blocks.py",
+        find='        if block.get("more") and last == block["generations"] and ',
+        replace='        if block.get("more") and last < 5 * block["generations"] and ',
+        defect="a block that is still rising is given its extra generations again and again, not once",
+        suites=("test_field::test_a_design_is_made_in_blocks_each_leaving_what_the_others_found",), item="field search"),
+    Mutation(
+        id="field-stored-twin-of-another-weight",
+        path="experiments/field/cross2d.py",
+        find='for q in ("solid", "stiff", "density"))).hexdigest()',
+        replace='for q in ("solid", "stiff"))).hexdigest()',
+        defect="a search's store of still twins does not tell two weights of one shape apart: a lighter design is read "
+               "against the fall of a heavier one",
+        suites=("test_field::test_a_designs_unactuated_episodes_are_computed_once_and_read_for_each_of_its_starts",), item="field search"),
     Mutation(
         id="field-search-computed-at-another-gravity-than-its-pilot",
         path="experiments/field/cross2d_search.py",
