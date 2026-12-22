@@ -13,6 +13,9 @@ that a designer would call small but would notice.  For each sheet (the two of a
   machine    5, speed in air and in water, stiffness, mass, and how long the wing is (the body stays as it is: 10 g)
 
 A piece that hangs on nothing is no part of the machine: `trim` takes it away.  `count` counts openings and lobes.
+
+A sheet that stands across the box's mirror (the flying fish's tail) is its own image, so what its numbers would make of one side is made of
+both: `_even`.  Left to themselves they made a tail of one fluke, which such a box takes for two half ones (rounds 0 to 20 of `out/evo/c`).
 """
 from __future__ import annotations
 
@@ -39,6 +42,11 @@ def bumps(n, u):
 def field(a, n, m):
     """[RU, RV] from n x m numbers."""
     return bumps(n, d3.U) @ np.asarray(a).reshape(n, m) @ bumps(m, d3.V).T
+
+
+def _even(F):
+    """A field over the patch, the same on both sides of its middle line."""
+    return 0.5 * (F + F[:, ::-1])
 
 
 def normals(X):
@@ -112,7 +120,14 @@ class Genome:
         return D
 
     def _skin(self, D, k, q, g):
-        i = min(k, self.own - 1)
+        i, both = min(k, self.own - 1), _even if q.whole else lambda F: F
+        g = g.copy()
+        if q.whole:                                                 # nothing that turns it to one side: twist, sweep, roll and yaw, leading with one edge
+            g[self.at[i, "form"]][0] = g[self.at[i, "plan"]][2] = 0.0
+            g[self.at[i, "mount"]][[1, 3, 5]] = 0.0
+            for m in d3.MEDIA:
+                g[self.at[i, m + "_root"]][5:] = 0.0
+                g[self.at[i, m + "_act"]][15:30] = 0.0
         at = lambda b: g[self.at[i, b]]
         X, s = self.plane[k] + (1 + 0.35 * at("form")[3]) * (q.X - self.plane[k]), q.s
         # the patch's own frame: out along the span, back along the chord, and how wide it is
@@ -130,7 +145,7 @@ class Genome:
         X = ax + (X - ax) * wide[:, None, None] + (0.08 * a[2] * r ** 2)[:, None, None] * back
         q.inside = q.inside * wide[:, None] ** 0.5
         # ---- surface: bulges, twist, camber and a curve along the span
-        n, a, w = normals(X), at("form"), 0.03 * field(at("bulge"), 5, 4)
+        n, a, w = normals(X), at("form"), 0.03 * both(field(at("bulge"), 5, 4))
         v = d3.V - q.axis
         c = (chord * wide)[:, None]
         w = w - w[r <= 0.02].mean(0) if (r <= 0.02).any() else w                                     # not at the held end
@@ -141,7 +156,7 @@ class Genome:
         X = turned(X - mid[0], np.radians(6.0) * (a[3] * out + a[4] * back + a[5] * np.cross(back, out))) + mid[0] + np.array([0.04 * a[0], 0.02 * a[1] * (0 if q.whole else 1), 0.04 * a[2]])
         q.hold = float(np.clip(q.hold + 0.03 * a[6], 0.0, 0.5))
         # ---- outline and openings
-        edge = q.inside + 0.05 * field(at("edge"), 7, 5) * np.clip(r / 0.12, 0.0, 1.0)[:, None]
+        edge = q.inside + 0.05 * both(field(at("edge"), 7, 5)) * np.clip(r / 0.12, 0.0, 1.0)[:, None]
         d = at("holes").reshape(3, 5)
         U_, V_ = np.meshgrid(d3.U, d3.V, indexing="ij")
         span = np.linalg.norm(np.diff(mid, axis=0), axis=-1).sum()
@@ -154,11 +169,11 @@ class Genome:
                 x, y = np.cos(t) * du + np.sin(t) * dv, -np.sin(t) * du + np.cos(t) * dv
                 rho = np.sqrt((x / r1) ** 2 + (y / r2) ** 2)
                 edge = np.minimum(edge, (rho - 1) * np.sqrt(r1 * r2))
-        q.X, q.inside = X, edge
+        q.X, q.inside = X, np.minimum(edge, edge[:, ::-1]) if q.whole else edge                    # (an opening on one side is one on the other)
         # ---- material
-        q.mass = q.mass + 0.25 * field(at("mass"), 4, 3)
+        q.mass = q.mass + 0.25 * both(field(at("mass"), 4, 3))
         a = at("stiff")
-        q.stiff = q.stiff + 0.5 * field(a[:12], 4, 3)[..., None] + 0.5 * np.array([0.0, a[12], a[13]])
+        q.stiff = q.stiff + 0.5 * both(field(a[:12], 4, 3))[..., None] + 0.5 * np.array([0.0, a[12], a[13]])
         # ---- drives
         for medium in d3.MEDIA:
             a, R = at(medium + "_root").reshape(2, 5), D.root[medium][k]

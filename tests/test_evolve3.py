@@ -124,6 +124,26 @@ def test_it_goes_on_where_it_stood():
     check("a start that was dropped begins anew with itself, the other goes on", len(how) == 16 and how[0] == "start" and "model" not in {h.rstrip("+") for h in how} and len(D.kinds["hawkmoth"].X) == 64)
 
 
+def test_two_folders_join():
+    a, b = tempfile.mkdtemp(), tempfile.mkdtemp()
+    _run(["hawkmoth", "rotor"], 3, 5, a)
+    B, _ = _run(["rotor"], 2, 6, b)
+    A = v3.Search(a, ["hawkmoth", "rotor"], seed=5)
+    A.join(v3.Search(b, ["rotor"], seed=6))
+    C = v3.Search(a, ["hawkmoth", "rotor"], seed=5)
+    check("the start that was searched elsewhere comes from there, the other stays", len(C.kinds["hawkmoth"].X) == 48 and len(C.kinds["rotor"].X) == 32 and np.allclose(np.array(C.kinds["rotor"].X), np.array(B.kinds["rotor"].X), atol=1e-4))
+
+
+def test_a_sheet_across_the_mirror_is_its_own_image():
+    G, r = g3.Genome("flyingfish"), np.random.default_rng(3)
+    off = 0.0
+    for _ in range(3):
+        D = G.make(1.2 * r.normal(size=G.n))
+        q = D.skins[1]
+        off = max(off, np.abs(q.X - q.X[:, ::-1] * np.array([1, -1, 1])).max(), np.abs(q.inside - q.inside[:, ::-1]).max(), np.abs(q.stiff - q.stiff[:, ::-1]).max(), np.abs(D.root["water"][1, 1]).max())
+    check("whatever its numbers, both sides of the tail are alike", q.whole and off < 1e-12, f"off by {off:.1e}")
+
+
 def test_the_control_learns_from_nothing():
     S, _ = _run(["hawkmoth", "bat"], 6, 7)
     k = S.kinds["hawkmoth"]

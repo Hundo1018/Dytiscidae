@@ -3,7 +3,8 @@
     python experiments/field/evolve3.py run DIR [rounds=10] [each=16] [names=alcid,bat] [seconds=S]     # goes on where DIR stands
     python experiments/field/evolve3.py tell DIR
     python experiments/field/evolve3.py forget DIR name                                                 # drop all that is known of one start: it begins anew
-    python experiments/field/evolve3.py again DIR OUT.json [cells=72]                                   # the archive once more, all beats, on a finer grid, and how it glides
+    python experiments/field/evolve3.py join DIR OTHER                                                  # the starts that OTHER searched take the place of DIR's own
+    python experiments/field/evolve3.py again DIR OUT.json [cells=72] [known=OLD.json]                                   # the archive once more, all beats, on a finer grid, and how it glides
     python experiments/field/evolve3.py try [rounds=12] [each=16]                                       # on made-up landscapes, no flow
 
 Every start has the same share of each round.  Of its designs a quarter are the control: a change of some blocks of the start's numbers,
@@ -402,6 +403,14 @@ class Search:
         self.kinds[name] = Kind(name, int(self.rng.integers(1 << 30)))
         self.save()
 
+    def join(self, other):
+        """The starts that another folder has searched take the place of this one's."""
+        rows = [v for v in self.log.read_text().splitlines() if v and json.loads(v)["name"] not in other.kinds]
+        self.log.write_text("".join(v + "\n" for v in rows + [v for v in other.log.read_text().splitlines() if v]))
+        self.kinds.update(other.kinds)
+        self.round = max(self.round, other.round)
+        self.save()
+
     def save(self):
         t = self.dir / "state.tmp"
         t.write_text(json.dumps(dict(round=self.round, models=[None if p is None else np.asarray(p).tolist() for p in self.models.p], kinds={n: dict(cma=k.cma.state(), rng=k.rng.bit_generator.state) for n, k in self.kinds.items()})))
@@ -493,18 +502,23 @@ def tell(S, full=True):
         print(t3.line(f"{c[0]} {c[1]}", q), f" {S.kinds[c[0]].how[i]} of round {S.kinds[c[0]].round[i]}, openings {q['holes']}, lobes {q['lobes']};  start {base[c[0]]['worth'] or 0:.3f}", flush=True)
 
 
-def again(S, b, cells=72.0, most=24):
-    """The best of each start in each cell, and the starts themselves, through the whole trial on a finer grid; and how each glides."""
+def again(S, b, cells=72.0, most=24, known=()):
+    """The best of each start in each cell, and the starts themselves, through the whole trial on a finer grid; and how each glides.
+    ``known``: what an earlier call returned; a design that is in it is not computed twice."""
     base = {n: next(i for i, h in enumerate(k.how) if h == "start") for n, k in S.kinds.items()}
     jobs = [(n, None, i) for n, i in base.items()] + [(n, c, i) for (n, c), (i, _) in S.archive().items() if i != base[n]]
+    had = {(q["name"], q["index"]): q for q in known if q.get("g") == S.kinds[q["name"]].X[q["index"]].round(4).tolist() if q["index"] < len(S.kinds[q["name"]].X)}
+    out = [had[n, i] for n, _, i in jobs if (n, i) in had]
+    jobs = [j for j in jobs if (j[0], j[2]) not in had]
+    if not jobs:
+        return out
     D = [S.kinds[n].G.make(S.kinds[n].X[i]) for n, _, i in jobs]
     T = t3.trial(D, b, cells=cells, most=most, say=True)
     G = t3.glide(D, b)
-    out = []
     for (n, c, i), d, q, g in zip(jobs, D, T, G):
         k = S.kinds[n]
         holes, lobes = g3.count(d)
-        out.append(dict(name=n, start=c is None, index=i, how=k.how[i], round=k.round[i], found={v: k.Q[i].get(v) for v in (*t3.FIVE, "worth")}, was=k.Q[i].get("cell"), holes=holes, lobes=lobes, glide=g, **dict(q, cell=s3.cell(q, d))))
+        out.append(dict(name=n, start=c is None, index=i, g=k.X[i].round(4).tolist(), how=k.how[i], round=k.round[i], found={v: k.Q[i].get(v) for v in (*t3.FIVE, "worth")}, was=k.Q[i].get("cell"), holes=holes, lobes=lobes, glide=g, **dict(q, cell=s3.cell(q, d))))
     return out
 
 
@@ -575,11 +589,14 @@ if __name__ == "__main__":
         sys.exit()
     b = t3.ready() if what in ("run", "again") else None
     S = Search(arg[0], names)
+    if what == "join":
+        S.join(Search(arg[1], names or sorted({json.loads(v)["name"] for v in (Path(arg[1]) / "designs.jsonl").read_text().splitlines() if v})))
+        sys.exit(tell(Search(arg[0])))
     if what == "forget":
         S.forget(arg[1])
         sys.exit(print(f"{arg[1]} begins anew at round {S.round}"))
     if what == "again":
-        r = again(S, b, float(k.get("cells", 72)))
+        r = again(S, b, float(k.get("cells", 72)), known=json.loads(Path(k["known"]).read_text()) if "known" in k else ())
         Path(arg[1]).write_text(json.dumps(r, default=s3.plain))
         sys.exit(tell_again(r))
     if what == "run":
