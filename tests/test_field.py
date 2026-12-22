@@ -52,7 +52,8 @@ def stub_evaluate(Z, still=False):
         on = 0.0 if still else 1.0
         r = dict(failed=failed, long=int(10 + 8 * (z[2] + 1)), tall=int(5 + 3 * (z[3] + 1)), density=float(10 ** (z[4] - 1.0)))
         r.update(swim=None if failed else on * abs(float(z[0])) * 0.2, exit=None if failed else on * max(0.0, float(z[5])) * 0.1,
-                 hold=None if failed or z[2] > 0.8 else on * float(z[0]) * 0.02, dive=None if failed else 0.0)
+                 hold=None if failed or z[2] > 0.8 else on * float(z[0]) * 0.02, dive=None if failed else 0.0,
+                 soar=None if failed else float(z[3]) * 0.3)      # a glide is a still body's own: the same with the actuation off
         rows.append(r)
     return rows
 
