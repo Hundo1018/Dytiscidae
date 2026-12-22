@@ -253,6 +253,14 @@ MUTATIONS: tuple = (
                "median of random designs, and its score still tops out at twice their 90th percentile",
         suites=("test_field::test_thresholds_come_from_the_still_body_and_the_pilot",), item="field search"),
     Mutation(
+        id="field-search-computed-at-another-gravity-than-its-pilot",
+        path="experiments/field/cross2d_search.py",
+        find='    cross2d.regime(float(n.get("g_div", 1.0)))\n',
+        replace="",
+        defect="a search from a pilot computed in gravity 1/64 evaluates its own designs at the base gravity: its rows "
+               "and the pilot's are not the same measurement, and they are ranked together",
+        suites=("test_field::test_thresholds_come_from_the_still_body_and_the_pilot",), item="field search"),
+    Mutation(
         id="field-actuation-follows-the-wetness-at-once",
         path="experiments/field/cross2d.py",
         find="        wets[b, j, i] = wets[b, j, i] + rate * (w - wets[b, j, i])",

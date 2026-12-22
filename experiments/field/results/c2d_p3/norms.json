@@ -94,7 +94,9 @@
    "why": "not measured: 0 pilot and 0 still values"
   }
  ],
- "code": "765be2142b55",
+ "code": "850458bf80eb",
+ "g_div": 64.0,
+ "nz": 48,
  "edges": {
   "slender": [
    1.3,

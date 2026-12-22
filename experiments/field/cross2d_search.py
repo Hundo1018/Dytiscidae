@@ -105,6 +105,13 @@ def norms(pilot, still, out=None, ladder=None, draws=None, levels=None):
             if not float(levels[st]) > null:
                 raise ValueError(f"the level of {st}, {levels[st]}, is not above what a still body reads, {null}")
             n["stages"][st].update(level=float(levels[st]), scale=float(levels[st]), threshold=float(levels[st]), pilot_90=scale)
+    # What the pilot was computed under, so that a search from it is computed under the same: gravity (`cross2d.regime`) and
+    # the design vector's length, which names the representation.  Until 2026-12-22 nothing carried them, and a search from
+    # a pilot of the second representation in gravity 1/64 would have run in the first at the base gravity.
+    gd, nz = {float(r.get("g_div", 1.0)) for r in P}, {len(r["z"]) for r in P if "z" in r}
+    if len(gd) > 1 or len(nz) > 1:
+        raise ValueError(f"the pilot's rows were not computed under one set of conditions: gravity over {sorted(gd)}, vectors of {sorted(nz)}")
+    n["g_div"], n["nz"] = (gd.pop() if gd else 1.0), (nz.pop() if nz else None)
     sl = np.array([r["long"] / r["tall"] for r in P])
     n["edges"] = dict(slender=[float(x) for x in np.quantile(sl, [1 / 3, 2 / 3])], density=[float(x) for x in np.quantile([r["density"] for r in P], [1 / 3, 2 / 3])])
     if ladder:
@@ -114,6 +121,23 @@ def norms(pilot, still, out=None, ladder=None, draws=None, levels=None):
     if out:
         Path(out).write_text(json.dumps(n, indent=1))
     return n
+
+
+def conditions(n, cross2d=None):
+    """Put `cross2d` under what the pilot of ``n`` was computed under (its gravity; the representation whose design vector has
+    the pilot's length) and return it.  Refused when no representation has that length."""
+    if cross2d is None:
+        import cross2d
+    assert cross2d.STAGES == STAGES
+    if n.get("nz") is not None:
+        for k in (1, 2):
+            cross2d.representation(k)
+            if cross2d.NZ == n["nz"]:
+                break
+        else:
+            raise ValueError(f"no representation has a design vector of {n['nz']} numbers")
+    cross2d.regime(float(n.get("g_div", 1.0)))
+    return cross2d
 
 
 def used(n):
@@ -219,8 +243,7 @@ class Search:
                 raise ValueError(f"no such arm: {unknown}; there are {ARMS}")
             self.arms = tuple(arms)
         if evaluate is None or (describe is None and "sail" in self.arms):
-            import cross2d
-            assert cross2d.STAGES == STAGES
+            cross2d = conditions(self.n)
             if describe is None:
                 def describe(Z):
                     D = cross2d.decode(Z)
@@ -388,8 +411,8 @@ def check(outdir, norms_file, pilot, seed=0, arm="qd", out=None):
     """Each cell's best design computed again four ways, each way as one batch: in other company (``again``: the combined
     score within 10%, or 0.05), with the actuation off (``still``: no stage score past 0.01), at twice the time resolution
     (``slower``: at least 0.7 of the score) and from four design vectors a little off (``near``: their median at least half)."""
-    import cross2d
     n = json.loads(Path(norms_file).read_text())
+    cross2d = conditions(n)
     a = sorted(archive(at_level(load(pilot), n.get("ladder")) + load(Path(outdir) / f"{arm}_{seed}.jsonl"), n).items())
     Z = np.array([v["z"] for _, v in a])
     lv = [float(v.get("slow", 1.0)) for _, v in a]
@@ -427,9 +450,9 @@ def check(outdir, norms_file, pilot, seed=0, arm="qd", out=None):
 
 def film(outdir, norms_file, pilot, dest, seed=0, arm="qd", rows_at=None):
     """A film of each cell's best design (or of the rows named): afloat and actuated, then let go above the water and actuated."""
-    import cross2d
     import imageio
     n = json.loads(Path(norms_file).read_text())
+    cross2d = conditions(n)
     rows = at_level(load(pilot), n.get("ladder")) + load(Path(outdir) / f"{arm}_{seed}.jsonl")
     pick = [(k, v) for k, v in sorted(archive(rows, n).items()) if rows_at is None or v["row"] in rows_at]
     Path(dest).mkdir(parents=True, exist_ok=True)

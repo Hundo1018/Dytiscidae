@@ -117,6 +117,33 @@ def test_thresholds_come_from_the_still_body_and_the_pilot() -> None:
         check("a task level a still body reaches is refused", False)
     except ValueError as e:
         check("a task level a still body reaches is refused", "water" in str(e), str(e))
+    c = solver()
+    if c is None:
+        SKIPS.append("conditions")
+    else:
+        rows = [dict(r, g_div=64.0, z=list(r["z"]) + [0.0] * (c.NZ2 - NZ)) for r in cs.load(root / "pilot.jsonl")]
+        write(root / "pilot64.jsonl", rows, [r["z"] for r in rows])
+        n64 = cs.norms(root / "pilot64.jsonl", root / "still.jsonl")
+        check("the norms keep what the pilot was computed under: its gravity and the length of its design vectors", n64["g_div"] == 64.0 and n64["nz"] == c.NZ2 and n["g_div"] == 1.0, str((n64["g_div"], n64["nz"])))
+        saved = (c.REP, c.G_DIV)
+        try:
+            cs.conditions(n64, c)
+            check("...and a search from them puts the evaluation under the same", (c.REP, c.G_DIV, c.NZ) == (2, 64.0, c.NZ2), str((c.REP, c.G_DIV, c.NZ)))
+            try:
+                cs.conditions(dict(n64, nz=7), c)
+                check("a pilot of vectors no representation has is refused", False)
+            except ValueError as e:
+                check("a pilot of vectors no representation has is refused", "7" in str(e), str(e))
+        finally:
+            c.representation(saved[0])
+            c.regime(saved[1])
+        mixed = rows[:20] + [dict(r, g_div=1.0) for r in rows[20:]]
+        write(root / "mixed.jsonl", mixed, [r["z"] for r in mixed])
+        try:
+            cs.norms(root / "mixed.jsonl", root / "still.jsonl")
+            check("a pilot computed under two gravities is refused", False)
+        except ValueError as e:
+            check("a pilot computed under two gravities is refused", "gravity" in str(e), str(e))
     old = dict(failed=False, exit=0.06, wet_float=0.3)
     check("a row from before the exit was kept as a share has it made from the exit and the wetness it floats at", abs(cs.value(old, "exit_share") - 0.2) < 1e-12 and cs.value(dict(old, wet_float=0.01), "exit_share") is None)
 

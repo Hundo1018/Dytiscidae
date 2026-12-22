@@ -118,6 +118,9 @@ def learn(out, norms_file, rows_file, row, generations, pop=12, starts=STARTS, s
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     norms = json.loads(Path(norms_file).read_text())
+    if rollout is globals()["rollout"]:                         # the fluid's own rollout: under what the pilot was computed under
+        import cross2d_search
+        cross2d_search.conditions(norms)
     r = [json.loads(l) for l in open(rows_file)][row]
     z, slow = np.array(r["z"]), float(r.get("slow", 1.0))
     tw = twin(z, slow, starts[0])
