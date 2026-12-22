@@ -14,7 +14,8 @@ import flow3 as f3
 
 SN, SF, SS, SE = 256, 41, 6, 24
 R11, R22, R12, K11, K22, K12, L1, KL1, L2, KL2, LD, LE, KD, MS, MA, ME, FIX, ACT, X00 = 0, 3, 6, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 38
-SKIN = 1.0                                                        # times the friction of a laminar layer
+SKIN = 1.4                                                        # times the friction of a laminar layer: the markers meet a fluid that the sheet has slowed already.  With it a
+                                                                  # plate along the stream has the drag of Blasius (1.01 at Re 6,000, 0.93 at 1,600; with 1.0 it had 0.75 and 0.70)
 EDGE = 1.3                                                        # cells by which the fluid sees a sheet reach past its last markers' area (see `drawn_in`)
 OUT = 16                                                          # numbers a shell adds up (see shell_step of flow3.h)
 

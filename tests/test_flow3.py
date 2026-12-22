@@ -5,8 +5,10 @@ card's own way of stepping a tile, which is run here too and laid beside this ma
 
 What is held: a vortex decays at the viscosity asked for; a box with images steps as the whole flow it stands for; two nested
 boxes carry a vortex as one fine box does; a clamped plate has its textbook frequencies; what a sheet loses in momentum the
-fluid gains, and a light stiff sheet, or one with a hole, does not run away; what the muscles spend is what the fluid gets; the
-eleven starts have the outline and the natural frequency they should.
+fluid gains, and a light stiff sheet, or one with a hole, does not run away; what the muscles spend is what the fluid gets, and what
+the drives at the root spend too; a machine that holds still gives nothing at all; a sheet that lies along the stream is only rubbed;
+a ball that is pulled gains speed as it and half the water it moves; a machine whose images are made sheets of their own pushes as
+before; the eleven starts have the outline and the natural frequency they should, and a hawkmoth's wing rings at 86 a second.
 """
 from __future__ import annotations
 
@@ -21,8 +23,11 @@ sys.path.insert(0, str(ROOT / "experiments" / "field"))
 import design3 as d3                                               # noqa: E402
 import flow3 as f3                                                  # noqa: E402
 import flow3_bench as fb                                            # noqa: E402
+import evaluate3 as e3                                              # noqa: E402
+import known3 as k3                                                 # noqa: E402
 import machine3 as m3                                               # noqa: E402
 import starts3d as S                                                # noqa: E402
+import trial3 as t3                                                 # noqa: E402
 
 FAILURES: list[str] = []
 
@@ -191,6 +196,78 @@ def test_what_the_muscles_spend_the_fluid_gets():
     B.advance(T)
     r = B.read()[0, 0]
     check("a beat's work of the muscles is the fluid's within 4 %", r[9] > 0 and abs(r[1] / r[9] - 1) < 0.04, f"{r[1]:.3f} spent, {r[9]:.3f} handed over ({r[1] / r[9] - 1:+.1%})")
+
+
+def test_what_the_drives_at_the_root_spend_the_fluid_gets():
+    T = 400
+    sh = fb.sheet(Rl=24.0, W=10.0, n=(9, 5), at=(19.0, 3.0, 24.3), mass=8.0, D=(1200.0, 400.0, 300.0), amp=0.0, twist=0.0, T=T, fixed=2, flap=[0, 0.5, 0, 0, 0], lead=[0, 0, 0.4, 0, 0])
+    B = m3.Batch([dict(tiles=(6, 5, 12))], [dict(sheets=[sh], kind="open")], nu=0.02, sponge=4)
+    B.advance(2 * T)
+    B.read()
+    B.advance(T)
+    r = B.read()[0, 0]
+    check("a beat's work of the root's drives is the fluid's within 5 %", r[9] > 0 and abs(r[1] / r[9] - 1) < 0.05, f"{r[1]:.3f} spent, {r[9]:.3f} handed over ({r[1] / r[9] - 1:+.1%})")
+    check("  and no drive takes back what it has spent", r[0] >= r[1], f"{r[0]:.3f} put in")
+
+
+def test_a_machine_that_holds_still_gives_nothing():
+    sh = fb.sheet(amp=0.0, twist=0.0, fixed=2, at=(17.0, 1.0, 24.3))
+    B = m3.Batch([dict(tiles=(6, 6, 12))], [dict(sheets=[sh], body=m3.ellipsoid_marks((9, 4, 4), keep=lambda x, y, z: y > 0), at=(24.0, 0.0, 24.3), kind="mirror-y")], nu=0.01, sponge=0)
+    B.advance(80)
+    r = B.read()[0]
+    check("not one bit of impulse, moment, work or motion", not r[:, 3:10].any() and not r[:, :2].any() and float(np.abs(B.S[B.cur][0][3:6]).max()) == 0.0, f"largest {np.abs(r[:, 3:10]).max():.1e}")
+
+
+def test_a_sheet_along_the_stream_is_only_rubbed():
+    U, W, Rl, nu = 0.05, 16.0, 24.0, 1.25e-4
+    y, x = np.meshgrid(np.linspace(0, Rl, 9), np.linspace(0, W, 6), indexing="ij")
+    sh = m3.Sheet.plain(np.stack([x + 10.0, y + 0.5, 0 * x + 20.3], -1), 1.0, 1.0, (100.0, 100.0, 50.0), fixed=np.ones(x.shape, int), closed=(True, False, False, False))
+    B = m3.Batch([dict(tiles=(6, 5, 10))], [dict(sheets=[sh], kind="mirror-y", far=(U, 0.0, 0.0))], nu=nu)
+    B.advance(700)
+    B.read()
+    B.advance(150)
+    f = -B.read()[0, 0, 3:6] / 150
+    blasius = 1.328 * (nu / (U * W)) ** 0.5 * 0.5 * U ** 2 * 2 * W * Rl
+    check("its drag is that of a laminar layer, within a tenth", 0.9 < f[0] / blasius < 1.1, f"{f[0] / blasius:.2f} of Blasius at Re {U * W / nu:.0f}")
+    check("  and nothing pushes across it", abs(f[2]) < 0.03 * f[0], f"{f[2] / f[0]:+.1e} of the drag")
+
+
+def test_a_pulled_ball_gains_speed_as_it_and_half_the_water_it_moves():
+    r, F, M = 7.0, 2.0, 1500.0
+    V = 4 / 3 * np.pi * r ** 3
+    speck = m3.Sheet.plain(np.stack([*np.meshgrid(np.linspace(28, 36, 4), np.linspace(28, 36, 4), indexing="ij"), np.full((4, 4), 32.3)], -1), 1.0, 1.0, (10.0, 10.0, 5.0), fixed=np.ones((4, 4), int), inside=True)      # in the ball, where nothing flows
+    B = m3.Batch([dict(tiles=(8, 8, 16))], [dict(sheets=[speck], body=m3.ellipsoid_marks((r, r, r)), at=(32.0, 32.0, 32.3), kind="open")], nu=0.002)
+    B.free(0, M, 8 * V, (1, 0, 0), (F, 0, 0))
+    B.advance(100)
+    a = B.going()[0, 0]
+    B.advance(100)
+    got = F / ((B.going()[0, 0] - a) / 100)                         # what it seems to weigh; the water inside its skin goes along
+    check("within 6 %", abs(got / (M + 1.5 * V) - 1) < 0.06, f"{got:.0f} for {M:.0f} + 1.5 x {V:.0f}")
+
+
+def test_a_machine_whose_images_are_sheets_of_their_own_pushes_as_before():
+    b = f3.Cpu(1, sheets=4)
+    for name in ("hawkmoth", "flyingfish", "jellyfish"):
+        D = t3.begin(name, best=True)
+        out = []
+        for q in (D, d3.unfold(D)):
+            box = t3.reach([q], "water", b, cells=16)
+            L, o, ax = e3.nest(box[:, 0].min(0) - 2, box[:, 1].max(0) + 2, q.kind, grow=((8, 8), (24, 24)))
+            R = e3.Run([(q, "water")], 16.0, L, o, ax, backend=b)
+            R.go(0.6)
+            r = R.reading(0, 0.3)
+            out.append((np.array(r["force"]), r["muscle"]))
+        (f, m), (g, n) = out
+        e = np.linalg.norm(f - g) / np.linalg.norm(f)
+        check(f"{name}: force and power within 1 %", e < 0.01 and abs(n / m - 1) < 0.01 and abs(t3.wings(D) / t3.wings(d3.unfold(D)) - 1) < 1e-9, f"force off by {e:.1e}, power by {n / m - 1:+.1e}")
+
+
+def test_a_hawkmoths_wing_rings_at_86():
+    D, lib = k3.moth_design(), f3.Cpu()
+    sh = d3.sheets(D, "air", 48.0)[0]
+    w = float(sh.modes(lib, 1)[0][0]) * sh.period / (2 * np.pi) * 26.1
+    # Stokes' layer rides on the sheet's mass here, which in a vacuum it does not: the scale was found with it, as the search's machines have it
+    check("with the stiffness the known answers use", abs(w - 86) < 1.0, f"{w:.1f} a second")
 
 
 def test_the_eleven_starts_are_the_tables():
