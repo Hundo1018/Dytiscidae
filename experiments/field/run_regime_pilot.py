@@ -6,7 +6,8 @@ What is asked (PREREG_CROSS2D.md 修訂八, written before it ran): at gravity 1
 and does any body reach the air stage?  It runs, from one start each,
 
 * four hand-made sheets (`cross2d.sheet_flapper`): the inverted V at strain 0.07 and 0.04, the V (it should drive itself
-  down) and the flat sheet (it should do nothing);
+  down) and the flat sheet (it should do nothing), both at 0.04; and the arch that `cross2d.seed_sheet` decodes to, which is
+  what the second representation can say of such a sheet;
 * N random designs of the one-field representation and N of the core-and-sheets one (the same seed, 0);
 * the first K of each again with the actuation off: what every score reads for a still body.
 
@@ -46,10 +47,10 @@ def main(out, gdiv, n, still=8, only_hand=False):
         print(name, part, flush=True)
 
     t = time.time()
-    names = ["inverted V 0.07", "inverted V 0.04", "V 0.07", "flat 0.07"]
+    names = ["inverted V 0.07", "inverted V 0.04", "V 0.04", "flat 0.04", "arch sheet decoded from the second representation's seed vector"]
     wet = 0.02                                                  # in the water and at the crossing these sheets strain less than in the air
-    hand = c.join(c.sheet_flapper(strain=0.07, wet_strain=wet), c.sheet_flapper(strain=0.04, wet_strain=wet), c.sheet_flapper(strain=0.07, apex_up=False, wet_strain=wet),
-                  c.sheet_flapper(strain=0.07, drop_rows=0, wet_strain=wet))
+    hand = c.join(c.sheet_flapper(strain=0.07, wet_strain=wet), c.sheet_flapper(strain=0.04, wet_strain=wet), c.sheet_flapper(strain=0.04, apex_up=False, wet_strain=wet),
+                  c.sheet_flapper(strain=0.04, drop_rows=0, wet_strain=wet), c.decode2(c.seed_sheet()[None]))    # the two controls at the strain the laptop's scan could compute
     rows = c._evaluate(None, bodies=hand)
     keep("hand", rows, [dict(name=v) for v in names])
     for v, r in zip(names, rows):

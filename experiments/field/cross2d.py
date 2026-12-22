@@ -687,7 +687,7 @@ NB2, NSH2, NS2 = 8, 10, 4
 NZ2 = NB2 + NSH2 + 1 + NS2 + MODES * (NA + 3) + 1
 B_B2, B_SH2, B_S2 = _basis(6.0, NB2), _basis(4.0, NSH2), _basis(10.0, NS2)
 CUT_CORE, CUT_FOOT = 0.6, -0.6                                  # the footprint field: above the first a cell is core, above the second a sheet may lie
-EPS_SHEET = 0.05                                                # a sheet two cells thick at +-0.05 bends 0.1 radians a cell; at 0.10 it rolled up on itself
+EPS_SHEET = 0.07                                                # a sheet two cells thick at +-0.07 bends 0.14 radians a cell; at 0.10 one rolled up on itself
 INNER = np.minimum.reduce([_xx, BX - _xx, _yy, BY - _yy]) >= 1.0      # not the domain's outermost ring of cells
 
 
@@ -755,6 +755,28 @@ def sheet_flapper(drop_rows=10, strain=0.07, density=0.1, stiff=0.7, apex_up=Tru
     return dict(solid=solid[None], stiff=np.full((1, BY, BX), stiff, np.float32), amp=amp[None].astype(np.float32),
                 ph=np.repeat(ph[None], MODES, 0)[None], density=np.array([float(density)]), ok=np.ones(1, bool), long=np.array([float(BX)]),
                 tall=np.array([float(len(rows))]), low=np.array([int(rows.min())]), dirs=dirs, sheet=solid[None] > 0, core=np.zeros((1, BY, BX), bool))
+
+
+def seed_sheet(drop_rows=6, air=1.2, wet=0.25, stiff=0.7):
+    """A design vector of the core-and-sheets representation whose body is as near as that representation comes to the
+    hand-made inverted V of ``sheet_flapper``: no core, a sheet two cells thick along an arch (the V's corner is not
+    something ten smooth modes can say: fitted to the V, the line breaks at the apex and one arm is all that is left;
+    an arch whose ends are 6 rows lower than its top comes out whole, 46 cells), both sides straining against
+    each other in one phase, the air field near its full strain (tanh(1.5 x ``air``) of it) and the crossing and water fields
+    at tanh(1.5 x ``wet``) of it, the lightest body.  Each field is the least-squares fit of its target on the field's
+    modes, so the body is what the representation can say, not the hand-made one: ``decode2`` it to see what came out."""
+    yy, xx = np.mgrid[0:BY, 0:BX] + 0.5
+    fit = lambda basis, target: np.clip(np.linalg.lstsq(basis, np.asarray(target, float).ravel(), rcond=None)[0], -1.0, 1.0)
+    mid = 10.5 - drop_rows * ((xx - BX / 2.0) / 13.5) ** 2      # the height of the arch's middle line in each column
+    z = np.zeros(NZ2)
+    k = NB2                                                     # the footprint field stays 0: sheets may lie anywhere inside the edge, no core
+    z[k:k + NSH2] = fit(B_SH2, np.clip((yy - mid) / 2.0, -1.5, 1.5)); k += NSH2
+    z[k] = -1.0; k += 1                                         # the thinnest sheet
+    z[k:k + NS2] = fit(B_S2, np.full((BY, BX), 0.5 * math.log(stiff / (1.0 - stiff)))); k += NS2
+    for m in range(MODES):
+        z[k:k + NA] = fit(B_A, np.full((BY, BX), air if m == 0 else wet)); k += NA + 3
+    z[-1] = -1.0
+    return z
 
 
 def join(*Ds):
@@ -971,23 +993,27 @@ def _evaluate(Z, record=None, still=False, swim_periods=14, period=None, slow=1.
         depth = np.array([max(0.0, float((surface - R["y"][first[i]:last[i], i]).max())) for i in range(n)])
         return air_t, depth, wet.any(0), first
     ac, dc, lc, kc = fall(C)
-    ab, db, lb, _ = fall(Bq, len(C["t"]) - kc)                  # as long after its entry as the still body had after its own
+    ab, db, lb, kb = fall(Bq, len(C["t"]) - kc)                 # as long after its entry as the still body had after its own
     # Dense readings (修訂三).  Air: at the moment the still body first touches the water (or at the end of its episode if it has
     # not by then: 修訂八, a still sheet in weak gravity does not), how much of that fall the moving body
     # has not fallen (``hold``; below zero when it drove itself down, 1 when it kept its height, above 1 when it climbed) and how far it has gone sideways (``glide``), both over the
     # still body's drop.  Exit: how much less wet the floating body gets than it floats (``exit``, 0..1), and for how long it is
     # out of the water altogether (``out_time``, periods).  With the actuation off every one of them is zero.
     ar = np.arange(n)
-    drop = np.maximum(C["y"][0] - C["y"][kc, ar], 1e-6)
-    hold = (Bq["y"][kc, ar] - C["y"][kc, ar]) / drop
-    glide = np.abs((Bq["x"][kc, ar] - Bq["x"][0]) - (C["x"][kc, ar] - C["x"][0])) / drop
+    # ...or the moving body does first (修訂八): one that drove itself into the water and came out again was read at the end of
+    # the episode, above its twin (a random design in gravity 1/64 read +0.44 that way, having touched the water two periods earlier)
+    kh = np.minimum(np.minimum(kc, kb), len(C["t"]) - 1)
+    drop = np.maximum(C["y"][0] - C["y"][kh, ar], 1e-6)
+    hold = (Bq["y"][kh, ar] - C["y"][kh, ar]) / drop
+    glide = np.abs((Bq["x"][kh, ar] - Bq["x"][0]) - (C["x"][kh, ar] - C["x"][0])) / drop
 
     # Glide (修訂八): at the moment the dropped still body first touches the water, or at the end of the shorter of the two
     # episodes, how much of that body's fall the launched one has not fallen.  Both are still; the launched one has speed, so
     # what it keeps is what its shape does with speed.  The reading against a ballistic path (``soar_ballistic``, 修訂六) is not
     # a null where the air is thick: drag slows the fall as well as the flight, and 12 random bodies in gravity 1/64 read a
     # median of +0.18 with nothing lifting them.
-    kq = np.minimum(kc, len(G["t"]) - 1)
+    wetg = G["wet"] > 0.05
+    kq = np.minimum(np.minimum(kc, np.where(wetg.any(0), wetg.argmax(0), len(G["t"]) - 1)), len(G["t"]) - 1)     # or the launched one does first
     dropq = C["y"][0] - C["y"][kq, ar]
     soar = (G["y"][kq, ar] - C["y"][kq, ar]) / np.maximum(dropq, 1e-6)
     reach = (G["x"][kq, ar] - G["x"][0]) / np.maximum(dropq, 1e-6)
