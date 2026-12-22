@@ -649,6 +649,51 @@ def test_the_hand_made_sheet_is_a_v_by_default_and_an_arch_when_asked() -> None:
           all(int((D["amp"][0, 0] > 0).sum()) == c.BX and int((D["amp"][0, 0] < 0).sum()) == c.BX and int((D["solid"][0] > 0).sum()) == 2 * c.BX for D in (c.sheet_flapper(drop_rows=6), c.sheet_flapper(drop_rows=6, power=2.0))))
 
 
+def test_in_the_third_representation_a_sheet_may_run_to_the_domains_edge() -> None:
+    print("\ndesign vectors: a sheet to the edge of the design domain (修訂十六)")
+    c = solver()
+    if c is None:
+        SKIPS.append("third representation")
+        return
+    saved = c.REP
+    ring = np.ones((c.BY, c.BX), bool)
+    ring[1:-1, 1:-1] = False
+    try:
+        Z = np.random.default_rng(11).uniform(-1.0, 1.0, (400, c.NZ2))
+        two, three = c.decode2(Z), c.decode2(Z, to_the_edge=True)
+        c.representation(3)
+        check("the third representation is as long as the second and is what decode means when it is asked for", c.NZ == c.NZ2 and all(np.array_equal(c.decode(Z)[k], three[k]) for k in ("solid", "amp", "core")))
+        c.representation(2)
+        check("the second is what it was", all(np.array_equal(c.decode(Z)[k], two[k]) for k in ("solid", "amp", "core")) and not (two["solid"][:, ring] > 0).any())
+        check("in the third a sheet lies on the outermost ring of many a random design, and spans the whole domain in some", (three["solid"][:, ring] > 0).any(1).mean() > 0.3 and int(three["long"].max()) == c.BX and int(two["long"].max()) < c.BX,
+              f"{(three['solid'][:, ring] > 0).any(1).mean():.2f} of them; longest {int(three['long'].max())} against {int(two['long'].max())}")
+        check("...a filled core still keeps off the edge", not three["core"][:, ring].any() and two["core"].any())
+        check("what the numbers say of stiffness, density and actuation is the same in both", np.array_equal(two["stiff"], three["stiff"]) and np.array_equal(two["density"], three["density"]) and np.array_equal(two["ph"], three["ph"]))
+        import json as js
+        fits = {q: js.loads((ROOT / "experiments" / "field" / "results" / "c2d_shape" / f).read_text()) for q, f in ((2, "fit.json"), (3, "fit3.json"))}
+        check("the hand-made V with its ends 8 rows down is a body of the third, cell for cell, and not of the second", fits[3]["V8"]["match"] == 1.0 > fits[2]["V8"]["match"], str((fits[3]["V8"]["match"], fits[2]["V8"]["match"])))
+        path = str(ROOT / "experiments" / "field" / "results" / "c2d_shape")
+        import run_open_air as ra
+        S = c.hand_body("V8")
+        got = ra.body(f"fit:{path}/fit3.json:V8", c)
+        check("...and its vector is flown as that body whatever representation stands", np.array_equal(got["solid"], S["solid"]) and c.REP == 2)
+        check("a start says which representation its vector is of, one from before there were two is the second's", rc.start_rep(f"fit:{path}/fit3.json:V8") == 3 and rc.start_rep(f"fit:{path}/fit.json:V8") == 2 and rc.start_rep("seed") is None)
+        try:
+            c.representation(4)
+            check("a representation there is not is refused", False)
+        except ValueError:
+            check("a representation there is not is refused", True)
+        n = dict(nz=c.NZ2, g_div=1.0)
+        keep = c.G_DIV
+        cs.conditions(n, c)
+        old = c.REP
+        cs.conditions(dict(n, rep=3), c)
+        check("norms that name their representation get it, older ones the first of their length", (old, c.REP) == (2, 3))
+        c.regime(keep)
+    finally:
+        c.representation(saved)
+
+
 def test_a_vector_is_fitted_to_a_body_by_its_cells() -> None:
     print("\nhand-made bodies: the design vector whose body covers one best (fit_shape.py)")
     c = solver()
@@ -825,6 +870,26 @@ def test_a_stage_searched_alone_keeps_what_it_cannot_feel_and_goes_on_from_disk(
         c.representation(saved)
 
 
+def test_what_a_flapping_body_gains_the_air_loses() -> None:
+    print("\nfluid: momentum, a flapping body and the air together (run_momentum.py)")
+    c = solver()
+    if c is None:
+        SKIPS.append("momentum")
+        return
+    import run_momentum as rm
+    saved = (c.AIR_NX, c.AIR_NY, c.DROP, c.SLEEP, c.G_DIV, c.REP)
+    try:
+        got = rm.main(temp() / "m.json", 64.0, "V10", steps=150, every=50, tank=(300, 320, 110))
+        last = got["rows"][-1]
+        check("until sound has come back from a wall the two add up to nothing, to a hundredth of what either has", got["quiet"] >= 150 and abs(last["residue_up"]) < 0.01 * abs(last["body_up"]) > 0.0, f"body {last['body_up']:+.2e}, air {last['air_up']:+.2e}, residue {last['residue_up']:+.1e}")
+        check("...which the force of before 修訂十一 did not: what it left out is over five times the residue", abs(last["left_out_up"]) > 5.0 * abs(last["residue_up"]), f"{last['left_out_up']:+.1e}")
+        check("...and is up on an inverted V, and no small part of its weight", last["left_out_up"] > 0.5 * got["weight_x_time"] > 0.0, f"{last['left_out_up']:.1e} against the weight's {got['weight_x_time']:.1e} over the same steps")
+    finally:
+        c.regime(saved[4])
+        c.representation(saved[5])
+        c.AIR_NX, c.AIR_NY, c.DROP, c.SLEEP = saved[:4]
+
+
 def test_the_water_is_left_alone_while_every_body_is_far_above_it() -> None:
     print("\nfluid: an air episode with the water asleep")
     c = solver()
@@ -897,7 +962,8 @@ def test_a_design_is_made_in_blocks_each_leaving_what_the_others_found() -> None
         blocks = (dict(stage="air", move=("shape", "stiffness", "air"), pop=8, generations=8, more=4, rise=0.0, need=-0.9), dict(stage="ascent", move=("water",), pop=6, generations=5), dict(stage="water,exit", move=("crossing",), pop=6, generations=5))
         norms = dict(draws=[0.0, 0.1], ladder=[1.0])
         root, start = temp(), np.zeros(c.NZ)
-        done, rep = rb.run(root / "a", norms, start, seed=3, blocks=blocks, cross2d=c, evaluate=ev, sigma=0.2)
+        one = [("zero", start)]
+        done, rep = rb.run(root / "a", norms, one, seed=3, blocks=blocks, cross2d=c, evaluate=ev, sigma=0.2)
         fin = cs.load(root / "a" / "final.jsonl")
         Z = {r["name"]: np.array(r["z"]) for r in fin}
         names = list(Z)
@@ -948,22 +1014,32 @@ def test_a_design_is_made_in_blocks_each_leaving_what_the_others_found() -> None
                     return 0.0 if left[0] <= 3 else 1e9
             keep, rb.time = rb.time, Clock
             try:
-                ok, _ = rb.run(root / "b", norms, start, seed=3, minutes=1.0, blocks=blocks, cross2d=c, evaluate=ev, sigma=0.2)
+                ok, _ = rb.run(root / "b", norms, one, seed=3, minutes=1.0, blocks=blocks, cross2d=c, evaluate=ev, sigma=0.2)
             finally:
                 rb.time = keep
             if ok or n > 60:
                 break
         same = [json.loads(l) for l in open(root / "b" / "final.jsonl")] == fin if (root / "b" / "final.jsonl").exists() else False
         check("stopped after every generation and started again, it ends with the same designs", ok and n > 10 and same, f"{n} runs")
+        # several starts: the one that reads highest in the first block's stage, computed once
+        near, far = aim * 0.8, -aim
+        calls.clear()
+        name, z = rb.best_start(root / "b", [("far", far), ("near", near), ("zero", start)], "air", ev, (0.0,))
+        check("of several starts the best in the first block's stage is taken, all computed in one batch with that stage's episodes", name == "near" and np.array_equal(z, near) and calls == [(3, "BC", False, 1)], str((name, calls)))
+        rb.best_start(root / "b", [("far", far), ("near", near), ("zero", start)], "air", ev, (0.0,))
+        check("...and not again when the run is started again", len(calls) == 1)
+        rb.best_start(root / "b", [("far", far), ("zero", start)], "air", ev, (0.0,))
+        check("...unless other starts are given", len(calls) == 2)
+        check("one start alone is taken without computing it", rb.best_start(root / "none", one, "air", None, (0.0,))[0] == "zero")
         poor = (dict(blocks[0], need=2.0),) + blocks[1:]
-        done, rep = rb.run(root / "c", norms, start, seed=3, blocks=poor, cross2d=c, evaluate=ev, sigma=0.2)
+        done, rep = rb.run(root / "c", norms, one, seed=3, blocks=poor, cross2d=c, evaluate=ev, sigma=0.2)
         check("a first block that does not reach what the next need ends the run, and says so", done and len(rep) == 1 and "under the 2.0" in rep[0]["stopped"] and [r["name"] for r in cs.load(root / "c" / "final.jsonl")] == ["start", "after air", "after air, still"], str(rep))
         # what films are painted from, on toy tanks
         keep = (c.PERIOD, c.EPS_SHEET, c.NX, c.NY, c.AIR_NX, c.AIR_NY, c.DROP, c.G_DIV)
         try:
             c.regime(64)
             c.PERIOD, c.EPS_SHEET, c.NX, c.NY, c.AIR_NX, c.AIR_NY, c.DROP = 20, 0.0005, 140, 130, 300, 240, 100
-            files = rb.keep_films(root, "last", c.seed_sheet(), c, a_period=2)
+            files = rb.keep_films(root, "last", c.decode(c.seed_sheet()[None]), c, a_period=2)
             got = {f: np.load(root / f) for f in files}
             air, wet, top = (got[f"film_last_{q}.npz"] for q in ("air", "under", "afloat"))
             check("films keep the flight, the way up and the surface, each with the fields a picture is painted from", len(files) == 3 and all(set(g_.files) == {"steps", "per", "surface", "failed_step", "typ", "fill", "speed", "air", "cover"} for g_ in got.values()))
@@ -972,8 +1048,10 @@ def test_a_design_is_made_in_blocks_each_leaving_what_the_others_found() -> None
         finally:
             c.regime(keep[7])
             c.PERIOD, c.EPS_SHEET, c.NX, c.NY, c.AIR_NX, c.AIR_NY, c.DROP = keep[:7]
-        D = c.decode(rc.start_vector(rb.SEED, c)[None])
-        check("the start it takes when none is given is there and is a whole body with both arms", bool(D["ok"][0]) and int(D["long"][0]) >= 24 and int(D["tall"][0]) >= 8, str((int(D["long"][0]), int(D["tall"][0]))))
+        c.representation(rc.start_rep(rb.SEEDS.split(",")[0]))
+        D = c.decode(np.array([rc.start_vector(q, c) for q in rb.SEEDS.split(",")]))
+        check("the starts it takes when none are given are there, of the third representation, whole bodies that span the design domain", c.REP == 3 and bool(D["ok"].all()) and D["long"].tolist() == [28.0, 28.0] and (D["tall"] >= 10).all(),
+              str((c.REP, D["long"].tolist(), D["tall"].tolist())))
         check("the blocks' numbers are numbers their stages can feel, and together all but the density", all(rc.numbers_to_keep(b["stage"], c, list(b["move"])) for b in rb.BLOCKS) and
               sorted(q for b in rb.BLOCKS for q in b["move"]) == sorted(set(g) - {"density"}))
     finally:
@@ -1215,6 +1293,7 @@ def main() -> int:
         test_the_exit_is_also_read_as_what_the_body_sheds_over_the_whole_reading()
         test_the_air_is_read_over_the_second_half_so_that_the_first_strokes_do_not_count()
         test_the_hand_made_sheet_is_a_v_by_default_and_an_arch_when_asked()
+        test_in_the_third_representation_a_sheet_may_run_to_the_domains_edge()
         test_a_vector_is_fitted_to_a_body_by_its_cells()
         test_a_stage_searched_alone_keeps_what_it_cannot_feel_and_goes_on_from_disk()
         test_a_design_is_made_in_blocks_each_leaving_what_the_others_found()
@@ -1222,6 +1301,7 @@ def main() -> int:
         test_the_control_search_ranks_whole_episodes_and_keeps_only_what_beats_the_open_loop()
         test_the_wetness_an_actuation_goes_by_follows_its_surroundings_and_does_not_jump()
         test_a_body_moving_with_the_fluid_around_it_feels_no_force_from_it()
+        test_what_a_flapping_body_gains_the_air_loses()
         test_the_water_is_left_alone_while_every_body_is_far_above_it()
         test_a_node_too_fast_for_one_step_is_seen_at_the_next_reading()
     finally:

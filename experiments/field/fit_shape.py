@@ -1,6 +1,6 @@
 """How near the design vector comes to a given body: the vector whose decoded body covers a target's cells best.  No fluid.
 
-    python experiments/field/fit_shape.py OUT.json V10 A10 V6 ... [--restarts 6] [--generations 300] [--seed 0]
+    python experiments/field/fit_shape.py OUT.json V10 A10 V6 ... [--rep 3] [--restarts 6] [--generations 300] [--seed 0]
 
 `cross2d.seed_sheet` writes a vector by fitting the sheet field to a target's by least squares, which is not the same as the
 body: near the line the fitted field may be close to the target's and the cells it makes still missing.  Here the cells
@@ -12,8 +12,9 @@ vector and from random ones, and maximises
 
 (the sides may be swapped all together: that is half a period of phase).  Everything else of the vector is `seed_sheet`'s:
 the air field near its full strain over the whole body in one phase, the crossing and water fields at about 0.36 of it, the
-lightest body.  Targets are `cross2d.hand_body`'s names.  A match of 1 is not to be had for a sheet that spans the whole
-domain: a sheet cell may not lie on the domain's outermost ring (`cross2d.INNER`), so 26 of 28 columns are open to it.
+lightest body.  Targets are `cross2d.hand_body`'s names.  ``--rep``: the representation the vector is of, 3 unless said
+otherwise; in the second a sheet cannot reach the design domain's edge and spans 24 of 28 columns at the most
+(`cross2d.decode2`).  Each vector is kept with the representation it was found for.
 """
 import json
 import sys
@@ -52,7 +53,7 @@ def fit(target, restarts=6, generations=300, pop=48, seed=0, base=None):
             Z = np.tile(base, (len(X), 1))
             Z[:, :N_SHAPE] = X
             Z = np.round(Z, 5)                                  # as a row keeps a design
-            m = match(sides(c.decode2(Z)), T)
+            m = match(sides(c.decode(Z)), T)
             es.tell(X, m)
             i = int(np.argmax(m))
             if m[i] > best[0]:
@@ -76,20 +77,24 @@ def drop(D, i=0):
 
 
 if __name__ == "__main__":
-    a, kw = sys.argv, {}
+    a, kw, rep = sys.argv, {}, 3
+    if "--rep" in a:
+        k = a.index("--rep")
+        rep = int(a[k + 1])
+        del a[k:k + 2]
     for name, key in (("--restarts", "restarts"), ("--generations", "generations"), ("--seed", "seed")):
         if name in a:
             k = a.index(name)
             kw[key] = int(a[k + 1])
             del a[k:k + 2]
-    c.representation(2)
+    c.representation(rep)
     out = {}
-    S0 = c.decode2(c.seed_sheet()[None])
+    S0 = c.decode(c.seed_sheet()[None])
     for spec in a[2:]:
         T = c.hand_body(spec)
         z, m = fit(T, **kw)
-        D = c.decode2(z[None])
-        out[spec] = dict(match=round(m, 4), z=[float(v) for v in z], cells=int((D["solid"][0] > 0).sum()), target_cells=int((T["solid"][0] > 0).sum()),
+        D = c.decode(z[None])
+        out[spec] = dict(match=round(m, 4), rep=rep, z=[float(v) for v in z], cells=int((D["solid"][0] > 0).sum()), target_cells=int((T["solid"][0] > 0).sum()),
                          drop_left_right_columns=drop(D), target_drop_left_right_columns=drop(T), least_squares_seed_match=round(float(match(sides(S0), sides(T)[0])[0]), 4), picture=picture(D))
         print(spec, {k: v for k, v in out[spec].items() if k not in ("z", "picture")}, flush=True)
         for l, r in zip(picture(T), out[spec]["picture"]):

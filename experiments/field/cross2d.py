@@ -840,20 +840,27 @@ EPS_SHEET = 0.07                                                # a sheet two ce
 INNER = np.minimum.reduce([_xx, BX - _xx, _yy, BY - _yy]) >= 1.0      # not the domain's outermost ring of cells
 
 
-def decode2(Z):
+def decode2(Z, to_the_edge=False):
     """Design vectors [n, NZ2] -> what ``decode`` returns, and ``dirs`` [n, 3, BY, BX] (a cell's strain direction as tx^2, ty^2,
     tx ty), ``sheet`` and ``core`` [n, BY, BX].  Z: footprint field (NB2), sheet field (NSH2), the sheet's half thickness (1),
-    stiffness (NS2), for each medium an amplitude field (NA) and a phase that is a plane wave over the domain (3), density (1)."""
+    stiffness (NS2), for each medium an amplitude field (NA) and a phase that is a plane wave over the domain (3), density (1).
+
+    ``to_the_edge`` (the third representation, 修訂十六): a sheet may run to the design domain's edge.  In the second nothing may
+    lie on the domain's outermost ring and the footprint is pulled down for two and a half cells inside it, a rule made for
+    filled bodies, which the edge would cut off straight.  A sheet ends somewhere anyway, and the rule left it 24 of 28
+    columns: of the hand-made V's arms, whose ends move with the square of their length, a sixth.  The core keeps the rule."""
     from scipy import ndimage
     Z = np.atleast_2d(np.asarray(Z, float))
     n, k = len(Z), 0
-    foot = (Z[:, k:k + NB2] @ B_B2.T).reshape(n, BY, BX) - EDGE[None]; k += NB2
+    field = (Z[:, k:k + NB2] @ B_B2.T).reshape(n, BY, BX); k += NB2
+    foot = field - EDGE[None]
     line = (Z[:, k:k + NSH2] @ B_SH2.T).reshape(n, BY, BX); k += NSH2
     half = 1.0 + 0.5 * (Z[:, k] + 1.0); k += 1                  # 1 to 2 cells either side of the line
     gy, gx = np.gradient(line, axis=(1, 2))
     gn = np.maximum(np.sqrt(gx ** 2 + gy ** 2), 1e-6)
     core = foot > CUT_CORE
-    sheet = (np.abs(line / gn) < half[:, None, None]) & (foot > CUT_FOOT) & INNER[None] & ~core
+    room = field > CUT_FOOT if to_the_edge else (foot > CUT_FOOT) & INNER[None]
+    sheet = (np.abs(line / gn) < half[:, None, None]) & room & ~core
     solid = core | sheet
     ok, long_, tall, low = np.zeros(n, bool), np.ones(n), np.ones(n), np.zeros(n, int)
     for i in range(n):
@@ -958,14 +965,17 @@ NZ1, REP = NZ, 1
 
 def representation(k):
     """Which design vector the names ``NZ`` and ``decode`` mean: 1, one field (``decode1``, 40 numbers, what was searched until
-    2026-12-22); 2, a core and sheets (``decode2``, 48 numbers).  Functions read the names when they are called."""
+    2026-12-22); 2, a core and sheets (``decode2``, 48 numbers); 3, the same 48 with sheets that may run to the domain's edge.
+    Functions read the names when they are called."""
     global REP, NZ
+    if int(k) not in (1, 2, 3):
+        raise ValueError(f"no such representation: {k}")
     REP = int(k)
-    NZ = NZ2 if REP == 2 else NZ1
+    NZ = NZ1 if REP == 1 else NZ2
 
 
 def decode(Z):
-    return decode2(Z) if REP == 2 else decode1(Z)
+    return decode1(Z) if REP == 1 else decode2(Z, to_the_edge=REP == 3)
 
 
 def field_numbers(m):
@@ -973,7 +983,7 @@ def field_numbers(m):
     a slice, in the representation the names stand for now.  A body that is dry all over weighs the other two at nothing
     (`k_strain`: the weights are (1-w)^2, 2w(1-w) and w^2 of a cell's wetness w), so a search of the air stage alone can
     leave them as they are (run_stage_ceiling.py)."""
-    first, each = (NB2 + NSH2 + 1 + NS2, NA + 3) if REP == 2 else (NM + NS, NA + 2)
+    first, each = (NM + NS, NA + 2) if REP == 1 else (NB2 + NSH2 + 1 + NS2, NA + 3)
     return slice(first + int(m) * each, first + (int(m) + 1) * each)
 
 
@@ -981,7 +991,7 @@ def number_groups():
     """What each number of the design vector is of, by name: {group: slice}, in the representation the names stand for now.
     The body is ``shape``, ``stiffness`` and ``density``; how it moves is a field a medium.  A body can be kept and one of its
     fields searched (run_stage_ceiling.py)."""
-    shape, stiff = (NB2 + NSH2 + 1, NS2) if REP == 2 else (NM, NS)
+    shape, stiff = (NM, NS) if REP == 1 else (NB2 + NSH2 + 1, NS2)
     return dict(shape=slice(0, shape), stiffness=slice(shape, shape + stiff), air=field_numbers(0), crossing=field_numbers(1), water=field_numbers(2), density=slice(NZ - 1, NZ))
 
 

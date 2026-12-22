@@ -82,14 +82,28 @@ def numbers_to_keep(stage, cross2d, move=None):
     return [i for i in range(cross2d.NZ) if i not in free]
 
 
+def start_rep(start):
+    """The representation a start's vector is of, where its file says (a vector fitted or computed before there were two of its
+    length is the second's); None for one that is made on the spot."""
+    kind, *rest = start.split(":")
+    if kind == "fit":
+        return int(json.loads(Path(rest[0]).read_text())[rest[1]].get("rep", 2))
+    if kind in ("best", "row"):
+        reps = {r.get("rep") for r in cs.load(rest[0])} - {None}
+        if len(reps) > 1:
+            raise ValueError(f"{rest[0]} holds designs of more than one representation: {sorted(reps)}")
+        return int(reps.pop()) if reps else None
+    return None
+
+
 def start_vector(start, cross2d):
     """``seed``: the arch `cross2d.seed_sheet` writes (the second representation's).  ``fit:FILE.json:NAME``: the vector
     fit_shape.py found for that body.  ``best:ROWS.jsonl:READING``: of those rows, the design that read highest in it.
     ``row:ROWS.jsonl:N``: the file's row N, from 0."""
     kind, *rest = start.split(":")
     if kind == "seed" and not rest:
-        if cross2d.REP != 2:
-            raise ValueError("the seed vector is the second representation's")
+        if cross2d.REP == 1:
+            raise ValueError("the seed vector is of the core and sheets, not of the first representation")
         return cross2d.seed_sheet()
     if kind == "fit" and len(rest) == 2:
         return np.array(json.loads(Path(rest[0]).read_text())[rest[1]]["z"], float)
@@ -199,6 +213,8 @@ class Ceiling:
 def run(outdir, stage, norms_file, start="seed", pop=16, generations=20, sigma=0.1, seed=0, minutes=None, score=None, move=None):
     n = json.loads(Path(norms_file).read_text())
     cross2d = cs.conditions(n)
+    if start_rep(start):                                        # a vector means its body only in its own representation; the norms give the rest
+        cross2d.representation(start_rep(start))
     print("code", cs.code_sha(), flush=True)
     eps, ladder = episodes_of(stage), tuple(n.get("ladder", cross2d.LADDER))
     draws = (0.0,) if set(eps) <= set(cross2d.ONCE) else tuple(n.get("draws", cross2d.DRAWS))    # episodes that do not move with the start are read from one

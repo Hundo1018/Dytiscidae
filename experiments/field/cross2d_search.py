@@ -137,10 +137,12 @@ def norms(pilot, still, out=None, ladder=None, draws=None, levels=LEVELS, rankin
     # What the pilot was computed under, so that a search from it is computed under the same: gravity (`cross2d.regime`) and
     # the design vector's length, which names the representation.  Until 2026-12-22 nothing carried them, and a search from
     # a pilot of the second representation in gravity 1/64 would have run in the first at the base gravity.
-    gd, nz = {float(r.get("g_div", 1.0)) for r in P}, {len(r["z"]) for r in P if "z" in r}
-    if len(gd) > 1 or len(nz) > 1:
-        raise ValueError(f"the pilot's rows were not computed under one set of conditions: gravity over {sorted(gd)}, vectors of {sorted(nz)}")
+    gd, nz, rp = {float(r.get("g_div", 1.0)) for r in P}, {len(r["z"]) for r in P if "z" in r}, {r.get("rep") for r in P}
+    if len(gd) > 1 or len(nz) > 1 or len(rp) > 1:
+        raise ValueError(f"the pilot's rows were not computed under one set of conditions: gravity over {sorted(gd)}, vectors of {sorted(nz)}, representations {sorted(map(str, rp))}")
     n["g_div"], n["nz"] = (gd.pop() if gd else 1.0), (nz.pop() if nz else None)
+    if rp and None not in rp:
+        n["rep"] = int(rp.pop())
     sl = np.array([r["long"] / r["tall"] for r in P])
     n["edges"] = dict(slender=[float(x) for x in np.quantile(sl, [1 / 3, 2 / 3])], density=[float(x) for x in np.quantile([r["density"] for r in P], [1 / 3, 2 / 3])])
     if ladder:
@@ -153,13 +155,14 @@ def norms(pilot, still, out=None, ladder=None, draws=None, levels=LEVELS, rankin
 
 
 def conditions(n, cross2d=None):
-    """Put `cross2d` under what the pilot of ``n`` was computed under (its gravity; the representation whose design vector has
-    the pilot's length) and return it.  Refused when no representation has that length."""
+    """Put `cross2d` under what the pilot of ``n`` was computed under (its gravity; its representation, or under norms that do
+    not name one, from before there were two of a length, the first whose design vector has the pilot's length) and return
+    it.  Refused when no representation has that length."""
     if cross2d is None:
         import cross2d
     assert cross2d.STAGES == STAGES
     if n.get("nz") is not None:
-        for k in (1, 2):
+        for k in (n["rep"],) if n.get("rep") else (1, 2):
             cross2d.representation(k)
             if cross2d.NZ == n["nz"]:
                 break

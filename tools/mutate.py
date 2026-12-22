@@ -432,6 +432,22 @@ MUTATIONS: tuple = (
                "against the fall of a heavier one",
         suites=("test_field::test_a_designs_unactuated_episodes_are_computed_once_and_read_for_each_of_its_starts",), item="field search"),
     Mutation(
+        id="field-air-force-of-a-flapping-body-does-not-balance",
+        path="experiments/field/fs2d_wp.py",
+        find="                hy += wvy[b, j, i] * push * part - float(cy[k]) * give\n",
+        replace="                hy += -float(cy[k]) * give\n",
+        defect="the air's force on a body is counted in the lattice's frame: a flapping body is denied an upward push of "
+               "the size of its weight that the air does pay for, and an inverted V that climbs is seen to sink",
+        suites=("test_field::test_what_a_flapping_body_gains_the_air_loses",), item="field search"),
+    Mutation(
+        id="field-vector-read-in-another-representation",
+        path="experiments/field/run_open_air.py",
+        find='        return c.decode2(np.array(got["z"], float)[None], to_the_edge=got.get("rep", 2) == 3)\n',
+        replace='        return c.decode2(np.array(got["z"], float)[None])\n',
+        defect="a vector fitted in the third representation is flown as the body it means in the second: its sheet is cut "
+               "short two columns before each end",
+        suites=("test_field::test_in_the_third_representation_a_sheet_may_run_to_the_domains_edge",), item="field search"),
+    Mutation(
         id="field-search-computed-at-another-gravity-than-its-pilot",
         path="experiments/field/cross2d_search.py",
         find='    cross2d.regime(float(n.get("g_div", 1.0)))\n',

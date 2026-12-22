@@ -1,6 +1,7 @@
 """One design made in blocks: a body that flies first, then what it does under water, then what it does at the surface.
 
-    python experiments/field/run_blocks.py OUT NORMS.json [--start fit:FILE.json:NAME] [--seed 0] [--minutes M] [--code SHA12]
+    python experiments/field/run_blocks.py OUT NORMS.json [--start fit:FILE.json:NAME,...] [--seed 0] [--minutes M] [--code SHA12]
+    python experiments/field/run_blocks.py film OUT GDIV BODY [air,under,afloat]        # film material of any one body (run_open_air.py's names)
 
 A design moves by three actuation fields and which one it is moving by depends on how wet it is (`cross2d.k_strain`: (1-w)^2,
 2w(1-w) and w^2 of the wetness w for the air's, the crossing's and the water's).  Aloft a body moves by its air field alone and
@@ -9,8 +10,8 @@ what flies, and its crossing field after that: 8 numbers at a time, with the epi
 with all seven.  Each block is a run_stage_ceiling.py search of its own (`BLOCKS`), started from the best design of the one
 before it:
 
-    1  air          the body's shape and stiffness and its air field, from the start given (by default the vector fitted to
-                    the hand-made inverted V, `SEED`)
+    1  air          the body's shape and stiffness and its air field, from the start given; of several (by default `SEEDS`,
+                    vectors fitted to hand-made inverted Vs) from the one that reads highest in the first block's stage
     2  ascent       its water field
     3  water, exit  its crossing field, by the stage it does worse of the two
 
@@ -43,7 +44,8 @@ BLOCKS = (
 )
 
 
-SEED = f"fit:{Path(__file__).resolve().parent / 'results' / 'c2d_shape' / 'fit.json'}:V10"
+FITS = Path(__file__).resolve().parent / "results" / "c2d_shape" / "fit3.json"
+SEEDS = f"fit:{FITS}:V10,fit:{FITS}:V8"
 
 
 class OutOfTime(Exception):
@@ -75,15 +77,33 @@ def search_block(c, block, go_on):
     return (c.lead + c.rows)[s["best_row"]], s
 
 
-def keep_films(out, name, z, cross2d, a_period=20):
-    """What films of one design are painted from (`cross2d.frame_fields`, as `run_diverge.py --film` keeps it): actuated aloft
-    and under water from beginning to end, and afloat from period 4 to 10.  ``a_period`` frames a period; aloft only the air
-    round the body is kept, 130 cells to each side and 90 below where it is let go."""
+def best_start(out, starts, stage, evaluate, draws):
+    """Of several (name, design vector) the one that reads highest in ``stage``, computed in one batch and kept in
+    ``starts.jsonl``: a run started again reads them there.  One start alone is taken as it is."""
+    if len(starts) == 1:
+        return starts[0]
+    path, q = Path(out) / "starts.jsonl", cs.STAGES[stage]
+    rows = cs.load(path)
+    if [r["name"] for r in rows] != [name for name, _ in starts]:
+        got = evaluate(np.array([z for _, z in starts]), draws=draws, episodes=rc.episodes_of(stage))
+        rows = [dict(r, name=name, z=[float(v) for v in z]) for r, (name, z) in zip(got, starts)]
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    read = [(-np.inf if r["failed"] or cs.value(r, q) is None else cs.value(r, q)) for r in rows]
+    print("starts:", {r["name"]: v for r, v in zip(rows, read)}, flush=True)
+    return starts[int(np.argmax(read))]
+
+
+def keep_films(out, name, D, cross2d, a_period=20, only=("air", "under", "afloat")):
+    """What films of one body (``D``, in ``decode``'s form) are painted from (`cross2d.frame_fields`, as `run_diverge.py
+    --film` keeps it): actuated aloft and under water from beginning to end, and afloat from period 4 to 10.  ``a_period``
+    frames a period; aloft only the air round the body is kept, 130 cells to each side and 90 below where it is let go."""
     c = cross2d
-    D, surface, wrote = c.decode(np.asarray(z, float)[None]), 1.0 + c.DEPTH, []
+    surface, wrote = 1.0 + c.DEPTH, []
     for what, start, periods, ramp, first in (("air", "aloft", c.AIR_PERIODS, lambda t: float(np.clip(t / 0.1, 0.0, 1.0)), 0.0),
                                               ("under", "under", c.ASCENT_PERIODS, lambda t: float(np.clip(t, 0.0, 1.0)), 0.0),
                                               ("afloat", "afloat", 10, lambda t: float(np.clip(t - 2.0, 0.0, 1.0)), 4.0)):
+        if what not in only:
+            continue
         nx, ny = (c.AIR_NX, c.AIR_NY) if start == "aloft" else (c.NX, c.NY)
         x0, x1, y0 = (max(0, nx // 2 - 130 * c.RES), min(nx, nx // 2 + 130 * c.RES), max(0, int(surface) + c.DROP - 90 * c.RES)) if start == "aloft" else (0, nx, 0)
         frames, every = [], max(1, c.PERIOD // a_period)
@@ -99,8 +119,8 @@ def keep_films(out, name, z, cross2d, a_period=20):
     return wrote
 
 
-def run(outdir, norms, start, seed=0, minutes=None, blocks=BLOCKS, cross2d=None, evaluate=None, sigma=0.1, films=False):
-    """The blocks one after another from the design vector ``start``.  ``evaluate(Z, draws=, episodes=, still=)`` -> rows is
+def run(outdir, norms, starts, seed=0, minutes=None, blocks=BLOCKS, cross2d=None, evaluate=None, sigma=0.1, films=False):
+    """The blocks one after another from the best (`best_start`) of ``starts``, pairs of a name and a design vector.  ``evaluate(Z, draws=, episodes=, still=)`` -> rows is
     `cross2d.evaluate` unless a test gives another.  ``films``: keep what films of the first and the last design need."""
     out, t0 = Path(outdir), time.time()
     out.mkdir(parents=True, exist_ok=True)
@@ -109,12 +129,13 @@ def run(outdir, norms, start, seed=0, minutes=None, blocks=BLOCKS, cross2d=None,
         twins = {}                                              # the body is kept from the second block on: one still twin for all of them
         evaluate = lambda Z, **kw: cross2d.evaluate(Z, ladder=ladder, twins=twins, **kw)
     go_on = lambda: not ((out / "STOP").exists() or (minutes is not None and time.time() - t0 > 60.0 * minutes))
-    z, made, report = np.round(np.asarray(start, float), 5), [("start", None)], []
-    made[0] = ("start", z)
+    once = lambda stage: (0.0,) if set(rc.episodes_of(stage)) <= set(cross2d.ONCE) else draws    # episodes that do not move with the start are read from one
+    from_, z = best_start(out, [(name, np.round(np.asarray(v, float), 5)) for name, v in starts], blocks[0]["stage"].split(",")[0], evaluate, once(blocks[0]["stage"]))
+    made, report = [("start", z)], []
     try:
         for k, b in enumerate(blocks, 1):
             eps = rc.episodes_of(b["stage"])
-            at = (0.0,) if set(eps) <= set(cross2d.ONCE) else draws
+            at = once(b["stage"])
             c = rc.Ceiling(out / f"block{k}", b["stage"], z, seed, b["pop"], sigma, lambda Z, eps=eps, at=at: evaluate(Z, draws=at, episodes=eps),
                            rc.numbers_to_keep(b["stage"], cross2d, list(b["move"])))
             row, s = search_block(c, b, go_on)
@@ -137,18 +158,26 @@ def run(outdir, norms, start, seed=0, minutes=None, blocks=BLOCKS, cross2d=None,
                 print(name, {q: (None if cs.value(r, q) is None else round(float(cs.value(r, q)), 4)) for q in ("swim", "ascend", "exit_mean", "exit_share", "hold", "hold_late", "soar")}, flush=True)
         if films:                                               # after the rows are on disk: a film that cannot be kept loses nothing else
             for name, v in (("start", made[0][1]), ("last", made[-1][1])):
-                print("kept", keep_films(out, name, v, cross2d), flush=True)
+                print("kept", keep_films(out, name, cross2d.decode(v[None]), cross2d), flush=True)
         done = True
     except OutOfTime:
         done = False
-    (out / "blocks.json").write_text(json.dumps(dict(done=done, blocks=report, code=cs.code_sha(), wall_s=round(time.time() - t0, 1)), indent=1))
+    (out / "blocks.json").write_text(json.dumps(dict(done=done, start=from_, blocks=report, code=cs.code_sha(), wall_s=round(time.time() - t0, 1)), indent=1))
     print("done" if done else "stopped at a generation's end; start again in the same folder to go on", f"{time.time() - t0:.0f} s", flush=True)
     return done, report
 
 
 if __name__ == "__main__":
-    a, kw, start = sys.argv, {}, SEED
+    a, kw, start = sys.argv, {}, SEEDS
     print("code", cs.code_sha(), flush=True)
+    if a[1] == "film":                                           # film OUT GDIV BODY [air,under,afloat]
+        import cross2d as c
+        from run_open_air import body
+        c.representation(2)
+        c.regime(float(a[3]))
+        Path(a[2]).mkdir(parents=True, exist_ok=True)
+        print(keep_films(a[2], a[4].split(":")[-1], body(a[4], c), c, only=tuple(a[5].split(",")) if len(a) > 5 else ("air", "under", "afloat")))
+        sys.exit()
     if "--code" in a:
         k = a.index("--code")
         if cs.code_sha() != a[k + 1]:
@@ -165,5 +194,11 @@ if __name__ == "__main__":
         del a[k:k + 2]
     n = json.loads(Path(a[2]).read_text())
     cross2d = cs.conditions(n)
+    starts = start.split(",")
+    reps = {rc.start_rep(q) for q in starts} - {None}
+    if len(reps) > 1:
+        sys.exit(f"the starts are vectors of more than one representation: {sorted(reps)}")
+    for k in reps:                                              # the vectors' own representation; the norms give the gravity, the draws and the time step
+        cross2d.representation(k)
     print(dict(start=start, g_div=float(cross2d.G_DIV), rep=int(cross2d.REP), blocks=[(b["stage"], b["move"], b["pop"], b["generations"]) for b in BLOCKS], **kw), flush=True)
-    run(a[1], n, rc.start_vector(start, cross2d), cross2d=cross2d, films=True, **kw)
+    run(a[1], n, [(q.split("/")[-1], rc.start_vector(q, cross2d)) for q in starts], cross2d=cross2d, films=True, **kw)

@@ -42,12 +42,13 @@ def body(spec, c):
         return c.decode2(c.seed_sheet()[None])
     if spec.startswith("fit:"):
         _, path, name = spec.split(":")
-        return c.decode2(np.array(json.loads(Path(path).read_text())[name]["z"], float)[None])
+        got = json.loads(Path(path).read_text())[name]
+        return c.decode2(np.array(got["z"], float)[None], to_the_edge=got.get("rep", 2) == 3)
     if spec.startswith("row:"):
         _, path, i = spec.split(":")
         rows = [json.loads(l) for l in open(path)]
-        z = next(r["z"] for k, r in enumerate(rows) if r.get("i", k) == int(i))
-        return c.decode2(np.array(z, float)[None])
+        r = next(r for k, r in enumerate(rows) if r.get("i", k) == int(i))
+        return c.decode2(np.array(r["z"], float)[None], to_the_edge=r.get("rep", 2) == 3)
     return c.hand_body(spec)
 
 
