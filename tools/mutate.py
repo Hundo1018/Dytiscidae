@@ -479,6 +479,14 @@ MUTATIONS: tuple = (
                "check that was written to find it",
         suites=("test_field::test_a_body_counts_as_flying_only_when_it_passes_every_bar",), item="field search"),
     Mutation(
+        id="field-grids-in-any-order-pass",
+        path="experiments/field/run_open_air.py",
+        find="order=rho is not None and rho >= 0.8,",
+        replace="order=rho is not None,",
+        defect="a grid that puts bodies in another order than a finer one is searched on all the same: what the search finds "
+               "best is best on that grid only",
+        suites=("test_field::test_a_grid_that_puts_bodies_in_another_order_than_a_finer_one_is_not_searched_on",), item="field search"),
+    Mutation(
         id="field-support-counted-as-lift",
         path="experiments/field/cross2d.py",
         find="        given = given - prop\n",

@@ -6,6 +6,7 @@ the tank's?
     python experiments/field/run_open_air.py table OUT.json TRACES.npz [MORE.npz ...]
     python experiments/field/run_open_air.py check OUT.json GDIV BODY
     python experiments/field/run_open_air.py accept OUT.json GDIV BODY
+    python experiments/field/run_open_air.py grid OUT.json GDIV BODY,BODY,... [--fine 6]
 
 ``run`` lets each body go aloft, moving and still (``--which moving`` or ``still``: one of the two, for a machine where one takes
 long), all in one batch, and keeps the traces.  ``table`` pairs each body's two traces, from whichever files they are in, and
@@ -34,6 +35,10 @@ and whether it is a body that could exist (`cross2d_verify.read`, over the held 
 held up, actuated and still, let go for sixteen periods, and held up on a grid twice as fine.  It ends with status 1 when a
 still body carries more than the air it displaces, when the lift says one thing and the free flight another, or when the
 finer grid gives another lift (by more than 0.2): a search that ranks by it does not follow then.
+
+``grid`` asks whether a search on this grid ranks bodies as a grid twice as fine does (修訂十八): the lift of every body named, and
+again on the finer grid of ``--fine`` of them, the three best, the worst and some between.  It ends with status 1 when the
+two do not put them in one order.
 
 The table's readings: ``hold`` after each whole period (the share of the still twin's fall until then that the body has not
 fallen), ``hold_late`` (`cross2d.read_late`: over the second half only) and ``carried`` (`carried`: the lift over the weight
@@ -185,6 +190,41 @@ def accept(out, gdiv, spec, periods=8, free_periods=16):
     return res
 
 
+def spread_picks(values, n):
+    """Which ``n`` of ``values`` to weigh again: the three highest, the lowest, and the rest evenly from between (all of them when
+    there are no more than ``n``).  Highest first; one that is None is never picked."""
+    order = [i for i in np.argsort([-np.inf if v is None else v for v in values])[::-1] if values[i] is not None]
+    if len(order) <= n:
+        return [int(i) for i in order]
+    at = [0, 1, 2] + [int(round(v)) for v in np.linspace(2, len(order) - 1, n - 2)[1:]]
+    return [int(order[k]) for k in at]
+
+
+def grid(out, gdiv, specs, fine=6, periods=8, bodies=None):
+    """Whether the order this grid puts bodies in is the order a grid twice as fine puts them in.  Written before it was run
+    (PREREG_CROSS2D.md 修訂十八): over the bodies weighed on both, the rank correlation is at least 0.8, the best here is one of the
+    best two there, and the lifts differ by 0.2 or less at the median."""
+    import cross2d as c
+    from scipy.stats import spearmanr
+    Ds, t0 = [body(s, c) if bodies is None else bodies[k] for k, s in enumerate(specs)], time.time()
+    c.regime(gdiv)
+    coarse, _ = lift_of(c, c.join(*Ds), periods)
+    t1 = time.time()
+    pick = spread_picks(coarse, fine)
+    again, _ = lift_of(c, c.join(*[Ds[i] for i in pick]), periods, res=2)
+    both = [(coarse[i], v) for i, v in zip(pick, again) if v is not None]
+    a, b = np.array(both).T if len(both) > 2 else (np.zeros(0), np.zeros(0))
+    rho = float(spearmanr(a, b)[0]) if len(a) else None
+    ok = dict(computed=len(both) == len(pick) > 2, order=rho is not None and rho >= 0.8, best=bool(len(a)) and int(np.argmax(a)) in np.argsort(b)[::-1][:2].tolist(), size=bool(len(a)) and float(np.median(np.abs(a - b))) <= 0.2)
+    near = lambda v: None if v is None else round(float(v), 4)
+    res = dict(g_div=float(gdiv), lift={s: near(v) for s, v in zip(specs, coarse)}, finer={specs[i]: [near(coarse[i]), near(v)] for i, v in zip(pick, again)}, rank_correlation=near(rho),
+               median_difference=near(np.median(np.abs(a - b))) if len(a) else None, ok=ok, passed=all(ok.values()), code=hashlib.sha256(Path(c.__file__).read_bytes()).hexdigest()[:12], wall_s=[round(t1 - t0, 1), round(time.time() - t1, 1)])
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    Path(out).write_text(json.dumps(res, indent=1))
+    print(res, flush=True)
+    return res
+
+
 def table(out, files):
     import cross2d as c
     moving, still, about = {}, {}, []
@@ -258,5 +298,18 @@ if __name__ == "__main__":
         check(a[2], float(a[3]), a[4])
     elif a[1] == "accept":
         sys.exit(0 if accept(a[2], float(a[3]), a[4])["accepted"] else 1)
+    elif a[1] == "grid":                                         # the bodies by run_stage_ceiling.py's names for a start (``fit:FILE:NAME@STRAIN``), or "starts": run_blocks.py's own
+        import cross2d as c
+        import run_blocks as rb
+        import run_stage_ceiling as rc
+        fine = 6
+        if "--fine" in a:
+            k = a.index("--fine")
+            fine = int(a[k + 1])
+            del a[k:k + 2]
+        c.representation(3)
+        names = (rb.SEEDS if a[4] == "starts" else a[4]).split(",")
+        D = [c.decode(rc.start_vector(q, c)[None]) for q in names]
+        sys.exit(0 if grid(a[2], float(a[3]), [q.split(":")[-1] for q in names], fine, bodies=D)["passed"] else 1)
     else:
         sys.exit(f"unknown command {a[1]}")

@@ -891,6 +891,43 @@ def test_a_lift_that_the_free_flight_contradicts_is_not_accepted() -> None:
         c.regime(g)
 
 
+def test_a_grid_that_puts_bodies_in_another_order_than_a_finer_one_is_not_searched_on() -> None:
+    print("\nwhether the search's grid ranks as a finer one does (run_open_air.py grid, 修訂十八)")
+    c = solver()
+    if c is None:
+        SKIPS.append("grid")
+        return
+    import run_open_air as ra
+    check("the three best, the worst and some between are weighed again, and never one that could not be computed", ra.spread_picks([0.1, None, 0.9, 0.5, 0.3, 0.8, 0.7, 0.2, 0.6], 6) == [2, 5, 6, 3, 4, 0] and
+          ra.spread_picks([0.1, None, 0.2], 6) == [2, 0], str(ra.spread_picks([0.1, None, 0.9, 0.5, 0.3, 0.8, 0.7, 0.2, 0.6], 6)))
+    saved, g, root, log = c._run, c.G_DIV, temp(), []
+    coarse = {0.1: 0.1, 0.2: 0.3, 0.3: 0.5, 0.4: 0.6, 0.5: 0.7, 0.6: 0.8, 0.7: 0.9}       # each body is told by its density, and its lift here by that
+
+    def world(finer):
+        def run(D, start, periods, schedule, tether=False, **_):
+            rho = [round(float(v), 3) for v in D["density"]]
+            log.append((len(rho), c.RES, tether))
+            up = np.array([(coarse if c.RES == 1 else finer)[v] if (coarse if c.RES == 1 else finer).get(v) is not None else 0.0 for v in rho])
+            t = np.arange(1, int(periods * 120) + 1) / 120.0
+            return dict(t=t, gained=(up[None] - 1.0) * t[:, None] * c.gravity() * c.PERIOD, failed=np.array([(coarse if c.RES == 1 else finer).get(v) is None for v in rho]))
+        return run
+    bodies = [dict(c.hand_body("V10"), density=np.array([v])) for v in coarse]
+    names = [f"b{v}" for v in coarse]
+    same = {v: 0.9 * q for v, q in coarse.items()}
+    try:
+        for what, finer, bad in (("the same order, a tenth less", same, []), ("two neighbours changed over", {**same, 0.5: 0.74, 0.6: 0.61}, []), ("the best here in the middle there", {**same, 0.7: 0.5}, ["best", "order"]),
+                                 ("the order the other way round", {v: 1.0 - q for v, q in coarse.items()}, ["order", "best", "size"]), ("the same order, each 0.3 less", {v: q - 0.3 for v, q in coarse.items()}, ["size"]),
+                                 ("one of them not computed there", {**same, 0.7: None}, ["computed"])):
+            log.clear()
+            c._run = world(finer)
+            res = ra.grid(root / "g.json", 64, names, 6, bodies=bodies)
+            check(f"{what}: {'passed' if not bad else 'not passed'}", res["passed"] is (not bad) and set(bad) <= {q for q, v in res["ok"].items() if not v}, str((res["ok"], res["rank_correlation"], res["median_difference"])))
+        check("all are weighed here in one batch and six of them there in another, held up", log == [(7, 1, True), (6, 2, True)], str(log))
+    finally:
+        c._run = saved
+        c.regime(g)
+
+
 def test_the_hand_made_sheet_is_a_v_by_default_and_an_arch_when_asked() -> None:
     print("\nhand-made bodies: the V, and an arch with the same ends")
     c = solver()
