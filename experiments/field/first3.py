@@ -1,6 +1,7 @@
 """Step 5 of the search in 3D: the eleven starts through the whole trial.
 
     python experiments/field/first3.py scan OUT.json          # each at 2 speeds and 4 stiffnesses, as it is and pressed flat
+    python experiments/field/first3.py press OUT.json         # each as it is and pressed flat, at the speeds and stiffness that did best
     python experiments/field/first3.py ranks OUT.json         # 40 designs near the starts on three grids: is the coarse one enough to rank them
     python experiments/field/first3.py tune OUT.json          # each at 3 speeds in air, 4 in water and 4 stiffnesses: where the search takes it up
     python experiments/field/first3.py keep OUT.json          # write that to starts3d_fit.json
@@ -147,8 +148,31 @@ def tell(r):
             print(t3.line(f"{n}{' flat' if p else ''}", best), f" at speed x{best['speed_times']}, stiffness x{best['stiff_times']:.0f}; cell {best['cell']}; most lift/weight {max((q['lift_weight'] or 0) for q in mine):.2f}, fine {len(good)} of {len(mine)}")
 
 
+def press(b, names=None):
+    """Each start as it is and pressed flat, both at the speeds and the stiffness that did best together (`tune`), through the whole trial.
+    (The first such table, of `scan`, was read before the starts were tuned, and its swimming with a free body that answered late.)"""
+    best, jobs, D = json.loads(d3.FITTED.read_text()), [], []
+    for n in names or d3.HOW:
+        for p in (False, True):
+            d = g3.flat(n) if p else t3.begin(n, best=True)
+            if p:
+                d.speed, d.hard = {m: v * best[n]["best"][m] for m, v in d.speed.items()}, d.hard * best[n]["best"]["stiff"]
+            jobs.append((n, p))
+            D.append(d)
+    return dict(press=[dict(name=n, flat=p, cell=cell(q, d), **q) for (n, p), d, q in zip(jobs, D, t3.trial(D, b, say=True))])
+
+
+def tell_press(r):
+    for q in r["press"]:
+        print(t3.line(f"{q['name']}{' flat' if q['flat'] else ''}", q), flush=True)
+
+
 if __name__ == "__main__":
     what, out, *arg = sys.argv[1:]
+    if what == "press":
+        r = press(t3.ready(), arg or None)
+        Path(out).write_text(json.dumps(r, default=plain))
+        sys.exit(tell_press(r))
     if what == "tell":
         sys.exit(tell(json.loads(Path(out).read_text())))
     if what == "keep":

@@ -1,6 +1,6 @@
 """Step 7 of the search in 3D: the best machines without their mirror, let go in air and in water, beside the same machines with their drives still.
 
-    python experiments/field/free3.py fly DIR AGAIN.json OUT [cells=48] [beats=20] [still=1] [flow=2] [picks=name:index,...]    # on the card
+    python experiments/field/free3.py fly DIR AGAIN.json OUT [cells=48] [beats=20] [still=1] [flow=2] [media=air,water] [picks=name:index,...]    # on the card
     python experiments/field/free3.py tell OUT
     python experiments/field/free3.py tails DIR OUT picks=name:index,... [cells=48] [beats=20]    # a fin across the mirror, flat and upright
     python experiments/field/free3.py calm DIR OUT.json picks=name:index,... [cells=24] [beats=16] [holds=1,0.5,...]    # how to let a light body go
@@ -194,7 +194,7 @@ if __name__ == "__main__":
     print("machines:", picks, flush=True)
     Path(out).mkdir(parents=True, exist_ok=True)
     rows, arrays = [], {}
-    for medium in d3.MEDIA:
+    for medium in k.get("media", ",".join(d3.MEDIA)).split(","):
         t = time.time()
         r, a = fly(D, b, medium, cells=float(k.get("cells", 48)), beats=float(k.get("beats", 20)), still=k.get("still", "1") == "1", flow=float(k.get("flow", 2)))
         rows += r
