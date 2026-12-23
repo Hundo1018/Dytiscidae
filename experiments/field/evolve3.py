@@ -43,6 +43,7 @@ OPENED = 0.33                                                       # share of d
 DOUBT = 0.8                                                         # how much of its own uncertainty the model takes off what it expects
 HOPE = 0.75                                                         # of the start's fourth best: below that a design's air part ends its trial
 FEW = 160                                                           # designs of a start that the blocks' weights are learned from, at most
+GUIDED = 0.15                                                       # of a guided draw's squared length, the share along the way it was given (RESULT_OBSERVE3.md: of 0.5, 0.3, 0.15 the one that cost nothing with a useless way)
 
 
 def logs(q):
@@ -89,8 +90,16 @@ class Normal:
             z[ix] = 1.0
         return z
 
-    def draw(self, rng, k):
-        return np.array([self.m + self.s * np.sqrt(self.C) * rng.normal(size=self.n) * self.some(rng) for _ in range(k)])
+    def draw(self, rng, k, way=None, share=GUIDED):
+        """``k`` draws.  ``way`` [n]: a way along which the worth is thought to grow (`observe3.guide`), or None.  With it, ``share`` of a draw's
+        squared length lies along it, to either side as chance has it (Guided ES, Maheswaranathan et al. 2019): the estimate widens the search
+        along itself and decides nothing, so one that is wrong costs that share of the draws' spread and no more."""
+        X = np.array([self.s * np.sqrt(self.C) * rng.normal(size=self.n) * self.some(rng) for _ in range(k)])
+        if way is not None and np.any(way):
+            u = np.sqrt(self.C) * way
+            long = self.s * np.sqrt(SOME * self.C.sum())             # the length of a plain draw
+            X = np.sqrt(1 - share) * X + np.sqrt(share) * long * rng.normal(size=(k, 1)) * u / np.linalg.norm(u)
+        return self.m + X
 
     def learn(self, X, f):
         """``X`` [k, n], best first by ``f`` (higher is better; -inf for what failed)."""
@@ -275,6 +284,7 @@ class Kind:
     def __init__(self, name, seed):
         self.name, self.G, self.rng = name, g3.Genome(name), np.random.default_rng(seed)
         self.cma, self.X, self.Q, self.how, self.round = Normal(self.G.n, blocks(self.G)), [], [], [], []
+        self.way, self.share = None, GUIDED                         # a way uphill for the draws, if someone has one (`observe3.guide`): none unless it is set
 
     def cut(self, x):
         """Make an opening, or cut in from the tip or the trailing edge."""
@@ -336,7 +346,7 @@ class Kind:
         out = [("control", x) for x in first.draw(r, control)]
         ready = len(self.good(12)) >= 12 and models.p[-1] is not None
         cma = int(np.ceil(0.4 * rest)) if ready else rest
-        out += [("cma", x) for x in self.cma.draw(r, cma)]
+        out += [("cma" if self.way is None else "cma-way", x) for x in self.cma.draw(r, cma, self.way, self.share)]
         if ready:
             others = [o for o in all_kinds if o is not self and o.good(1)]
             top = self.good(5)
