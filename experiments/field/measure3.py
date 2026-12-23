@@ -4,6 +4,7 @@
     python experiments/field/measure3.py settle DIR BESTS.json OUT.json [cells=96] [names=alcid,hawkmoth]  # the gate of two grids on some of them (`evolve3.settle`)
     python experiments/field/measure3.py cap OUT.json [names=jellyfish,delfly] [cells=48,96] [which=capped,free]   # stiff starts with the cap of 500 on a point's bending stiffness, and held only where single precision asks
     python experiments/field/measure3.py room DIR AGAIN.json OUT.json [cells=72] [below=0.4]                 # of each start the best, held in air, with more of the finest box below it
+    python experiments/field/measure3.py clock DIR AGAIN.json OUT.json [cells=72] [names=alcid,jellyfish] [beats=2]   # where a step's time goes on the card, with the sheets' solver as it is and as it was
     python experiments/field/measure3.py tell [bests=BESTS.json] [settle=SETTLE.json] [cap=CAP.json+MORE.json]   # the bars, from what was written
 
 Three things were repaired on 2026-12-23: the sheets' elastic force is the slope of an energy (`flow3.h`, `carry`), every machine is read on
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -64,6 +66,53 @@ def room(S, b, old, cells=72.0, below=0.4):
     a = t3.trial(D, b, cells=cells, most=24, say=True, beats=t3.SURE, parts=("air",))
     c = t3.trial(D, b, cells=cells, most=24, say=True, beats=t3.SURE, parts=("air",), room=((0.08, 0.08, 0.08 + below), (0.08, 0.08, 0.08)))
     return [dict(name=q["name"], index=q["index"], cells=cells, below=below, **short(t3.five(dict(x))), more=short(t3.five(dict(y)))) for q, x, y in zip(R, a, c)]
+
+
+CLOCKED = (("as it is", {}), ("each point's own part, to 1e-2", dict(pre=False, tol=1e-2)), ("each point's own part, to 1e-4", dict(pre=False, tol=1e-4)))
+
+
+def clock(S, b, old, cells=72.0, names=("alcid", "hawkmoth", "butterfly", "manta", "bat", "jellyfish", "delfly", "dragonfly"), beats=2.0):
+    """Where a step's time goes on the card, with the sheets' solver as it is (the inverse of its matrix at rest, to 1e-4), as it was until
+    2026-12-23 (each point's own 3 x 3 part, to 1e-2) and with that part to 1e-4: the best of these starts, held in air, held in water, and let
+    swim, ``beats`` beats each, one batch after the other so that a kernel's time is its own.
+    [dict(part, solver, wall, kernels={name: dict(launches, ms)}, designs=[dict(name, index, air | held | swim: force, watt, net, flow, solver, fine)])].
+    On the processor there is no clock: the kernels stay empty."""
+    R = [q for q in v3.bests(old) if q["name"] in names]
+    D = [S.kinds[q["name"]].G.make(S.kinds[q["name"]].X[q["index"]]) for q in R]
+    lanes, t3.LANES = t3.LANES, 1
+    out = []
+    try:
+        for part, parts, bt, which in (("air", ("air",), dict(air=(beats, 1.0)), CLOCKED), ("held", ("water",), dict(held=(beats, 1.0), swim=(0.0, 0.0)), CLOCKED),
+                                       ("held a beat, then swimming", ("water",), dict(held=(1.0, 1.0), swim=(beats, 1.0)), CLOCKED[:2])):
+            for label, sheet in which:
+                if hasattr(b, "timed"):
+                    b.clock, b.clock_every = [], 7                  # (a prime: the kernels of a step come in a fixed order)
+                t = time.time()
+                T = t3.trial(D, b, cells=cells, most=24, parts=parts, beats=bt, sheet=sheet or None, slow=False)
+                wall = time.time() - t
+                by = b.timed() if hasattr(b, "timed") else {}
+                if hasattr(b, "timed"):
+                    b.clock, b.clock_every = None, 1
+                keep = lambda f: {p: {k: f[p].get(k) for k in ("force", "watt", "net", "flow", "solver", "fine")} for p in ("air", "held", "swim") if f.get(p)}
+                out.append(dict(part=part, solver=label, cells=cells, beats=beats, wall=wall, kernels={k: dict(launches=n, ms=ms) for k, (n, ms) in by.items()},
+                                designs=[dict(name=q["name"], index=q["index"], **keep(f)) for q, f in zip(R, T)]))
+                tell_clock(out[-1:])
+    finally:
+        t3.LANES = lanes
+    return out
+
+
+def tell_clock(r):
+    """What `clock` found, a line each: the wall, the card's time by kernel (ms a launch of the sheets' kernel, which is a step of the finest
+    level), and the solver's steps a step, the least and the most of the designs."""
+    for q in r:
+        k = q["kernels"]
+        steps = k.get("g_shells", {}).get("launches", 0)
+        all_ms = sum(v["ms"] for v in k.values())
+        s = [f[p]["solver"] for f in q["designs"] for p in ("air", "held", "swim") if f.get(p) and f[p].get("solver") is not None]
+        print(f"{q['part']:27s} | {q['solver']:30s} | wall {q['wall']:6.1f} s | card {all_ms / 1e3:6.1f} s" + (f", {steps} steps, ms a step: " + ", ".join(f"{n[2:]} {v['ms'] / steps:.3f}" for n, v in sorted(k.items(), key=lambda x: -x[1]["ms"])) if steps else "")
+              + (f" | solver {min(s):.1f} .. {max(s):.1f}" if s else ""), flush=True)
+    return 0
 
 
 ROOMY = 0.03                                                        # by how much the lift of a design whose flow repeats may change with the room its finest box has
@@ -147,6 +196,8 @@ def tell(R=None, G=None, C=None):
                   + " | booked " + " ".join(nu(s["booked"][p], "5.2f") for p in s["booked"]) + " | solver " + " ".join(nu(s["solver"][p], "4.0f") for p in s["solver"]), flush=True)
         for n in dict.fromkeys(q["name"] for q in C):
             free = sorted((q for q in C if q["name"] == n and q["cap"] == "free"), key=lambda q: q["cells"])
+            if not free:                                            # (capped alone, as when the two are run one after the other: nothing to say yet)
+                continue
             a = all(balance(q)[p] is not None and BALANCE[0] <= balance(q)[p] <= BALANCE[1] for q in free for p in ("air", "held"))
             g = t3.settled({k: free[0].get(k) for k in ("lift_weight", "pull_weight")}, {k: free[-1].get(k) for k in ("lift_weight", "pull_weight")})
             c = all(q[p].get("solver") is not None and q[p]["solver"] <= SOLVED for q in free for p in ("air", "held") if q.get(p))
@@ -180,6 +231,10 @@ if __name__ == "__main__":
         r = room(S, b, load(arg[1]), float(k.get("cells", 72)), float(k.get("below", 0.4)))
         Path(arg[2]).write_text(json.dumps(r, default=s3.plain))
         sys.exit(tell_room(r))
+    if what == "clock":
+        r = clock(S, b, load(arg[1]), float(k.get("cells", 72)), tuple(k["names"].split(",")) if "names" in k else clock.__defaults__[1], float(k.get("beats", 2)))
+        Path(arg[2]).write_text(json.dumps(r, default=s3.plain))
+        sys.exit(0)
     if what == "settle":
         R = [q for q in load(arg[1]) if not q.get("alone") and q["name"] in k.get("names", "alcid,hawkmoth,dragonfly,butterfly,delfly").split(",")]
         r = v3.settle(S, b, R, float(k.get("cells", 96)))
