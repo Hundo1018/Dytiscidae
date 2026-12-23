@@ -17,7 +17,7 @@ R11, R22, R12, K11, K22, K12, L1, KL1, L2, KL2, LD, LE, KD, MS, MA, ME, FIX, ACT
 SKIN = 1.4                                                        # times the friction of a laminar layer: the markers meet a fluid that the sheet has slowed already.  With it a
                                                                   # plate along the stream has the drag of Blasius (1.01 at Re 6,000, 0.93 at 1,600; with 1.0 it had 0.75 and 0.70)
 EDGE = 1.3                                                        # cells by which the fluid sees a sheet reach past its last markers' area (see `drawn_in`)
-OUT = 16                                                          # numbers a shell adds up (see shell_step of flow3.h)
+OUT, BN = 16, 16                                                  # numbers a shell adds up (see shell_step of flow3.h), and numbers of a body
 
 
 def _unit(a):
@@ -265,7 +265,7 @@ class Batch:
         self.stride = stride or max(len(s.mk) for m in machines for s in m["sheets"])
         self.H = (f3.Shell * (self.K * self.D))()
         P, S, mk = np.zeros((self.K * self.D, SF, SN), np.float32), np.zeros((self.K * self.D, SS, SN), np.float32), np.zeros((self.K * self.D, self.stride), np.float32)
-        bodies, far = np.zeros((self.D, 8), np.float32), np.zeros((self.D, f3.FAR), np.float32)
+        bodies, far = np.zeros((self.D, BN), np.float32), np.zeros((self.D, f3.FAR), np.float32)
         far[:, 6] = nu
         nb = max([m["body"].shape[1] for m in machines if m.get("body") is not None] + [1])
         bm, bn = np.zeros((self.D, 8, nb), np.float32), np.zeros(self.D, np.int32)
@@ -292,25 +292,29 @@ class Batch:
             self.b.put(a, v)
         self.fl.still(far[:, :3])
         self.driven, self.watch = {}, None
-        self.loose, self.last, self.way, self.seen = np.zeros((self.D, 16), np.float32), z((self.D, 4), np.int64), z((self.D, 4), np.float32), 0
-        self.q = z(self.loose.shape, np.float32)
+        self.loose, self.last, self.way, self.seen = np.zeros((self.D, 16), np.float32), z((self.D, 6), np.int64), z((self.D, 4), np.float32), 0
+        self.q, self.sn = z(self.loose.shape, np.float32), z((self.K * self.D, 9), np.float32)
         self.loose[:, 1], self.loose[:, 10] = 1.0, 2 ** (len(levels) - 1)
 
     def free(self, design, mass, held=0.0, axes=(1, 0, 1), pull=(0.0, 0.0, 0.0)):
-        """Let a machine go along ``axes`` from now on, its attitude held: ``mass`` of the whole machine with its images, ``held``: a mass of the
-        same kind that only keeps a light body from answering at once what the water answers late, ``pull``: a steady force on it."""
+        """Let a machine go along ``axes`` from now on, its attitude held: ``mass`` of the whole machine with its images, ``held``: by how much
+        `body_step` of flow3.h takes what the sheets ask of the body to grow with its velocity, over what `shell_step` finds (1: as found),
+        ``pull``: a steady force on it."""
         n = {"mirror-y": (1, 0, 1), "mirror-z": (1, 1, 0), "mirror-x": (0, 1, 1), "half-turn": (0, 0, 1), "quarter-turn": (0, 0, 1)}
         kind = self.machines[design].get("kind", "open")
         can = np.prod([n.get(w, (1, 1, 1)) for w in kind.split("+")], axis=0)
-        if not self.loose[design, 0]:                                # what it has given the fluid up to now is not to pull at it
-            o, b = self.b.get(self.out[self.K * design:self.K * (design + 1)]), self.b.get(self.bout[design])
-            self.b.put(self.last[design], np.append(o[:, 3:6].sum(0) + o[:, 11:14].sum(0) + b[3:6], 0))
-        self.loose[design, :10] = [1, mass, held, f3.copies(kind), *(can * np.asarray(axes)), *pull]
+        n, sheets = f3.copies(kind), 0.0
+        P = self.b.get(self.P[self.K * design:self.K * (design + 1)])
+        for s, sh in enumerate(self.machines[design]["sheets"]):
+            sheets += n * self.H[self.K * design + s].share * float(P[s, MS].sum() + P[s, ME].sum())
+        own = max(mass - sheets, 0.0)
+        self.loose[design, :12] = [1, own + sheets, held, n, *(can * np.asarray(axes)), *pull, self.loose[design, 10], own]
         self.b.put(self.q, self.loose)
 
     def going(self):
         """[design, 6]: velocity of the machines and how far they have gone, in the frame of the fluid far away."""
-        return np.concatenate([-self.b.get(self.fl.far)[:, :3], self.b.get(self.way)[:, :3]], 1)
+        B = self.b.get(self.bodies)
+        return np.concatenate([B[:, 3:6] - self.b.get(self.fl.far)[:, :3], self.b.get(self.way)[:, :3] + B[:, 8:11] + B[:, 3:6]], 1) if self.loose[:, 0].any() else np.concatenate([-self.b.get(self.fl.far)[:, :3], self.b.get(self.way)[:, :3]], 1)
 
     def drive(self, shell, table):
         """Move the points marked 2 of sheet ``shell`` (K x design + its number), its first rows or all of them, along ``table`` [steps, n1, n2, 3]:
@@ -329,8 +333,10 @@ class Batch:
     def _bodies(self, state):
         for q, (a, k) in self.driven.items():
             self.S[self.cur][q, :, :k] = a[(self.fl.steps - 1) % len(a), :, :k]
+        if state is not None and self.loose[:, 0].any():
+            self.b.call("ride", state, self.fl.L[0], self.fl.Y[0], self.D, self.q, self.bodies, self.bm, self.bn, self.nb, self.sn, self.out, self.bout, self.last, self.fl.far)
         self.b.call("shells", state, self.fl.L[0], self.fl.Y[0], self.D, self.H, self.P, self.S[self.cur], self.S[1 - self.cur], self.mk, self.stride, self.js, self.xs, self.ns, self.E, self.fl.far,
-                    self.bodies, self.bm, self.bn, self.nb, self.bj, self.t, self.out, self.bout)
+                    self.bodies, self.bm, self.bn, self.nb, self.bj, self.t, self.out, self.bout, self.sn)
         self.cur = 1 - self.cur
         self.t += 1.0
         if self.watch:
@@ -341,7 +347,7 @@ class Batch:
         for _ in range(n):
             self.fl.advance(bodies=self._bodies)
             if self.loose[:, 0].any():
-                self.b.call("free", self.D, self.q, self.out, self.bout, self.last, self.fl.far, self.way)
+                self.b.call("free", self.D, self.q, self.bodies, self.fl.far, self.way)
 
     def dry(self, n=1):
         """``n`` steps with no fluid at all."""

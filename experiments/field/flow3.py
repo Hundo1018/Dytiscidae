@@ -139,7 +139,9 @@ class Cpu:
                 (Path(d) / "a.cpp").write_text('#include "flow3.h"\n')
                 out = Path(d) / "a.so"
                 subprocess.run(["g++", *flags, f"-I{HERE}", str(Path(d) / "a.cpp"), "-o", str(out)], check=True)
-                so.write_bytes(out.read_bytes())
+                own = so.with_suffix(f".{os.getpid()}")
+                own.write_bytes(out.read_bytes())
+                os.replace(own, so)                                # whole or not at all: two programs may build it at once
         self.lib, self.pack = ct.CDLL(str(so)), pack
         self.over = next((float(d.split("=")[1].rstrip("f")) for d in defines if d.startswith("-DOVER=")), OVER)
         n = (ct.c_int * 4)()

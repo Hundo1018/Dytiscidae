@@ -7,7 +7,8 @@ What is held: a vortex decays at the viscosity asked for; a box with images step
 boxes carry a vortex as one fine box does; a clamped plate has its textbook frequencies; what a sheet loses in momentum the
 fluid gains, and a light stiff sheet, or one with a hole, does not run away; what the muscles spend is what the fluid gets, and what
 the drives at the root spend too; a machine that holds still gives nothing at all; a sheet that lies along the stream is only rubbed;
-a ball that is pulled gains speed as it and half the water it moves; a machine whose images are made sheets of their own pushes as
+a ball that is pulled gains speed as it and half the water it moves; a machine let go with its drives still stays where it is, what a sheet asks of its body when that moves is found as it is, a
+still twin is still in every drive, and a fin turned upright beats from side to side; a machine whose images are made sheets of their own pushes as
 before; the eleven starts have the outline and the natural frequency they should, and a hawkmoth's wing rings at 86 a second.
 """
 from __future__ import annotations
@@ -23,6 +24,7 @@ sys.path.insert(0, str(ROOT / "experiments" / "field"))
 import design3 as d3                                               # noqa: E402
 import flow3 as f3                                                  # noqa: E402
 import flow3_bench as fb                                            # noqa: E402
+import free3 as fr3                                                 # noqa: E402
 import evaluate3 as e3                                              # noqa: E402
 import known3 as k3                                                 # noqa: E402
 import machine3 as m3                                               # noqa: E402
@@ -237,12 +239,67 @@ def test_a_pulled_ball_gains_speed_as_it_and_half_the_water_it_moves():
     V = 4 / 3 * np.pi * r ** 3
     speck = m3.Sheet.plain(np.stack([*np.meshgrid(np.linspace(28, 36, 4), np.linspace(28, 36, 4), indexing="ij"), np.full((4, 4), 32.3)], -1), 1.0, 1.0, (10.0, 10.0, 5.0), fixed=np.ones((4, 4), int), inside=True)      # in the ball, where nothing flows
     B = m3.Batch([dict(tiles=(8, 8, 16))], [dict(sheets=[speck], body=m3.ellipsoid_marks((r, r, r)), at=(32.0, 32.0, 32.3), kind="open")], nu=0.002)
-    B.free(0, M, 8 * V, (1, 0, 0), (F, 0, 0))
+    B.free(0, M, 3.0, (1, 0, 0), (F, 0, 0))
     B.advance(100)
     a = B.going()[0, 0]
     B.advance(100)
     got = F / ((B.going()[0, 0] - a) / 100)                         # what it seems to weigh; the water inside its skin goes along
     check("within 6 %", abs(got / (M + 1.5 * V) - 1) < 0.06, f"{got:.0f} for {M:.0f} + 1.5 x {V:.0f}")
+
+
+def test_a_machine_let_go_with_its_drives_still_stays_where_it_is():
+    # in water its body weighs nothing of its own, so all that holds it back is what `body_step` of flow3.h reckons the fluid and its sheets to take
+    b = f3.Cpu(1, sheets=4)
+    # (a start that is still does not stir at all, and what does not stir cannot run away: so its wings are first set 17 degrees off, which shakes it)
+    D = fr3.stilled(d3.unfold(t3.begin("hawkmoth", best=True)))
+    for k in range(len(D.skins)):
+        D.root["water"][k, 0, 0] = 0.3
+    box = t3.reach([D], "water", b, 12.0)
+    L, o, ax = e3.nest(box[:, 0].min(0) - 1.5, box[:, 1].max(0) + 1.5, "open", grow=((4, 4), (18, 18)))
+    R = e3.Run([(D, "water")], 12.0, L, o, ax, backend=b)
+    R.go(0.25)
+    free = len(R.gone)
+    R.free([t3.wings(D)], axes=(1, 1, 1))
+    R.go(1.25)
+    g = np.array([q[0] for q in R.gone[free:]])
+    far, X = float(np.linalg.norm(g[:, 3:6], axis=1).max()), np.array([s[0] for s in R.shape[-6:]])
+    swing = float(np.abs(X - X.mean(0)).max())
+    check("it has gone less than 2 cells (a sixth of its wing), and its wings come to rest", bool(np.isfinite(g).all() and far < 2.0 and swing < 0.05), f"{far:.2f} cells; its first wing still swings {swing:.4f} cells")
+
+
+def test_what_a_sheet_asks_of_its_body_is_found_as_it_is():
+    # two machines alike, at rest in still water; the body of one is moved a little for one step: what its sheet takes in that step is the column
+    # that `shell_step` found the step before
+    wing = lambda: fb.sheet(amp=0.0, twist=0.0, fixed=2, mass=0.2, D=(56.0, 11.0, 9.0))
+    B = m3.Batch([dict(tiles=(6, 6, 12))], [dict(sheets=[wing()], kind="open") for _ in range(2)], nu=0.005)
+    B.advance(2)
+    B.bodies[:, 14] = 2.0                                           # as if let go: the columns are found, one a step
+    B.advance(3)
+    found, dv = np.asarray(B.sn)[B.K].reshape(3, 3).copy(), 1e-3
+    took = lambda: (B.out[:, 3:6] + B.out[:, 11:14]).reshape(2, B.K, 3).sum(1) / 2.0 ** 40
+    for axis, name in ((2, "across the sheet"), (0, "along it")):
+        a = took()
+        B.bodies[1, 3 + axis] = dv
+        B.advance(1)
+        B.bodies[1, 3 + axis] = 0.0
+        r = (took() - a)[1] / dv
+        check(f"moved {name}: within 5 %", abs(r[axis] / found[axis, axis] - 1) < 0.05 and np.abs(r - found[axis]).max() < 0.05 * abs(found[axis, axis]), f"took {np.round(r, 3).tolist()}, found {np.round(found[axis], 3).tolist()}")
+        B.advance(40)                                              # (the sheet comes to rest again)
+    check("  and across it more than along it, where only its own mass goes with the body", found[2, 2] > found[0, 0] > 0, f"{found[2, 2]:.2f} and {found[0, 0]:.2f}")
+
+
+def test_a_still_twin_is_still_in_every_drive_and_an_upright_fin_beats_sideways():
+    lib = f3.Cpu(1, sheets=4)
+    D = fr3.stilled(t3.begin("rotor", best=True))
+    check("the rotor's still twin does not go round, and none of its drives moves", D.turn == 0.0 and all(float(np.abs(q[..., 1:]).max()) == 0.0 for q in (*D.root.values(), *D.act.values())))
+    fish = t3.begin("flyingfish", best=True)
+    tip = {}
+    for name, E in (("flat", d3.unfold(fish)), ("upright", fr3.upright(fish))):
+        k = [i for i, q in enumerate(E.skins) if q.whole][0]
+        P = np.asarray(d3.dry([E], "water", lib, 16.0, frames=16)[0][1][k])
+        tip[name] = np.ptp(P[:, -1, P.shape[2] // 2], axis=0)
+    check("the flying fish's fin as the mirror has it beats up and down, turned upright from side to side", tip["flat"][2] > 5 * tip["flat"][1] and tip["upright"][1] > 2 * tip["upright"][2],
+          f"its tip goes {tip['flat'][1]:.1f} sideways and {tip['flat'][2]:.1f} up and down, upright {tip['upright'][1]:.1f} and {tip['upright'][2]:.1f} cells")
 
 
 def test_a_machine_whose_images_are_sheets_of_their_own_pushes_as_before():

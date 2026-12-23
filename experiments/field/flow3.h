@@ -551,13 +551,16 @@ HD float beat(const float* q, int by, const Shell& H, float t) {
 // the muscles: change of the rest curvature (times a^2, the spacing) in component c = 0 (along i), 1 (along j), 2 (twist)
 HD float muscle(const float* P, int n, int c, const Shell& H, float t) { return beat(P + (ACT + 5 * c) * SN + n, SN, H, t); }
 HD V3 about(V3 q, V3 a, float w) { float c = cosf(w), s = sinf(w); return c * q + s * cross(a, q) + ((1 - c) * dot(a, q)) * a; }
-// where a held point stands at time t, by its place at rest.  B: the body (it may turn about z, from time 0 on)
+// numbers of a body: its place (3) and its velocity (3) in its box, its rate of turn about z and its angle; how far it stands from where it was at rest in its box (3),
+// the momentum that is owed it (3), steps since it was let go, 1 if it went too fast to be followed (`body_step`)
+enum { BN = 16 };
+// where a held point stands at the end of the step to time t, by its place at rest.  B: the body (it may turn about z, from time 0 on)
 HD V3 held(const Shell& H, const float* P, int n, const float* B, float t) {
     V3 o = v3(H.root[0], H.root[1], H.root[2]), q = at(P + X00 * SN, n), x = q - o;
     float f = beat(H.flap, 1, H, t), l = beat(H.lead, 1, H, t);
     if (f != 0.0f || l != 0.0f) q = o + about(about(x, v3(H.e1[0], H.e1[1], H.e1[2]), l), v3(H.e2[0], H.e2[1], H.e2[2]), f);
-    if (B[6] != 0.0f) { V3 b = v3(B[0], B[1], B[2]); q = b + about(q - b, v3(0, 0, 1), B[6] * t); }
-    return q;
+    if (B[6] != 0.0f) { V3 b = v3(B[0] - B[8], B[1] - B[9], B[2] - B[10]); q = b + about(q - b, v3(0, 0, 1), B[6] * t); }
+    return q + v3(B[8] + B[3], B[9] + B[4], B[10] + B[5]);
 }
 
 // second differences of A at point n: along i, along j, over the cell n is the first corner of (zero where the sheet ends).  Differences
@@ -886,7 +889,7 @@ HD void tally(i64* out, const float* B, V3 x, V3 J, V3 v) {
 enum { NO = 16 };
 struct Room { float X[3 * SN], V[3 * SN], F[3 * SN], M[9 * SN], A[6 * SN], C[3 * SN], Q[3 * SN], R[3 * SN], D[3 * SN], T[272]; int G[3 * SN]; };
 HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, const Shell* Hs, const float* Ps, const float* Ss, int me, float* S1,
-                   const float* mk, int stride, float* js, float* xs, float* ns, float* E, const float* far, const float* B, float t, i64* out, Room& W) {
+                   const float* mk, int stride, float* js, float* xs, float* ns, float* E, const float* far, const float* B, float t, i64* out, float* sn, Room& W) {
     const Shell H = Hs[me];
     const float *P = Ps + (i64)me * SF * SN, *S0 = Ss + (i64)me * SS * SN;
     const int N = H.n1 * H.n2, marks = (H.n1 - 1) * H.q1 * (H.n2 - 1) * H.q2;
@@ -1035,15 +1038,60 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
                 if (buf) f = f + layer(H, E, Q, n);
                 m = v3(at(X, n).x - B[0], at(X, n).y - B[1], at(X, n).z - B[2]);
             }
-            Z[n] = dot(f, at(Q, n)); Z[SN + n] = m.x * f.y - m.y * f.x;           // its work, and its turn about the body's axis
+            Z[n] = dot(f, at(Q, n)); Z[SN + n] = m.x * f.y - m.y * f.x; Z[2 * SN + n] = dot(f, v3(B[3], B[4], B[5]));           // its work, its turn about the body's axis, and what of the work only carries it along
             V3 o = v3(H.root[0], H.root[1], H.root[2]), a = v3(H.e2[0], H.e2[1], H.e2[2]);
-            if (B[6] != 0.0f) { V3 b = v3(B[0], B[1], B[2]); o = b + about(o - b, v3(0, 0, 1), B[6] * (t + 0.5f)); a = about(a, v3(0, 0, 1), B[6] * (t + 0.5f)); }
+            if (B[6] != 0.0f) { V3 b = v3(B[0] - B[8], B[1] - B[9], B[2] - B[10]); o = b + about(o - b, v3(0, 0, 1), B[6] * (t + 0.5f)); a = about(a, v3(0, 0, 1), B[6] * (t + 0.5f)); }
+            o = o + v3(B[8] + 0.5f * B[3], B[9] + 0.5f * B[4], B[10] + 0.5f * B[5]);
             W.T[n] = dot(a, cross(at(X, n < N ? n : 0) - o, f));
         }
         SYNC
         float flap = gather(W.T, W.T) * (beat(H.flap, 1, H, t + 1.0f) - beat(H.flap, 1, H, t));
-        float all = gather(Z, W.T), spin = gather(Z + SN, W.T) * B[6], lead = all - flap - spin, net = all, pos = (flap > 0 ? flap : 0) + (lead > 0 ? lead : 0) + (spin > 0 ? spin : 0);
+        float carry = gather(Z + 2 * SN, W.T), all = gather(Z, W.T) - carry, spin = gather(Z + SN, W.T) * B[6], lead = all - flap - spin, net = all, pos = (flap > 0 ? flap : 0) + (lead > 0 ? lead : 0) + (spin > 0 ? spin : 0);
         PAR(n, 1) { addl(out, (i64)(pos * QF)); addl(out + 1, (i64)(net * QF)); }
+        SYNC
+    }
+    // How what this sheet takes from its body goes with the body's velocity (`body_step`), sn [3][3]: the step once more for a body that moves one
+    // cell a step along x, y or z and nothing else that pulls; what the fluid and the sheet's own mass then take.  One of the three a step, all
+    // in the first step after the body is let go.
+    if (sn && B[14] > 0.5f) for (int col = B[14] < 1.5f ? 0 : ((int)t) % 3, end = B[14] < 1.5f ? 3 : col + 1; col < end; col++) {
+        const V3 e = v3(col == 0 ? 1.0f : 0.0f, col == 1 ? 1.0f : 0.0f, col == 2 ? 1.0f : 0.0f);
+        float *Y = F, *Rs = C;
+        PAR(n, N) set(Y, n, P[FIX * SN + n] > 0.5f && P[FIX * SN + n] < 1.5f ? e : v3(0, 0, 0));
+        SYNC
+        stiff(H, P, X, Y, M, D);
+        PAR(n, N) {
+            V3 r = v3(0, 0, 0);
+            if (P[FIX * SN + n] < 0.5f) { r = (H.damp * (P[MS * SN + n] + P[ME * SN + n])) * e - at(D, n); if (buf) r = r - layer(H, E, Y, n); }
+            set(Rs, n, r);
+            set(D, n, sym(A, n, r));
+        }
+        SYNC
+        float sz = inner(Rs, D, N, W.T), s0 = sz;
+        for (int it = 0; it < H.iters && sz > H.tol * H.tol * s0 && sz > 1e-24f; it++) {
+            stiff(H, P, X, D, M, Z);
+            PAR(n, N) { V3 z = at(Z, n) + heavy(H, P, n) * at(D, n); if (buf) z = z + layer(H, E, D, n); set(Z, n, P[FIX * SN + n] > 0.5f ? v3(0, 0, 0) : z); }
+            SYNC
+            float al = sz / inner(D, Z, N, W.T);
+            PAR(n, N) {
+                V3 r = at(Rs, n) - al * at(Z, n);
+                set(Y, n, at(Y, n) + al * at(D, n));
+                set(Rs, n, r);
+                set(Z, n, sym(A, n, r));
+            }
+            SYNC
+            float rn = inner(Rs, Z, N, W.T), be = rn / sz;
+            sz = rn;
+            PAR(n, N) set(D, n, at(Z, n) + be * at(D, n));
+            SYNC
+        }
+        PAR(n, SN) {
+            V3 y = v3(0, 0, 0);
+            if (n < N) { y = (P[MS * SN + n] + P[ME * SN + n]) * at(Y, n); if (buf) y = y + layer(H, E, Y, n); }
+            Z[n] = y.x; Z[SN + n] = y.y; Z[2 * SN + n] = y.z;
+        }
+        SYNC
+        float gx = gather(Z, W.T), gy = gather(Z + SN, W.T), gz = gather(Z + 2 * SN, W.T);
+        PAR(n, 1) { sn[3 * col] = H.share * gx; sn[3 * col + 1] = H.share * gy; sn[3 * col + 2] = H.share * gz; }
         SYNC
     }
     // what the solution still lacks in momentum (the sum of the residual) goes to all points alike, unless the body holds the sheet
@@ -1092,34 +1140,94 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
     }
 }
 
-// The machine as a body that is free to go along some of its axes, its attitude held.  Its box goes with it, so the far field streams by
-// at minus its velocity, and everything in the box is pulled by minus its acceleration.  Once a step of the coarsest level:
-//     (M + Mv) a = copies x (what the fluid gave it - what its sheets kept) / steps + pull + Mv a(before)
-// Mv, a mass of no weight in the end, holds back a body much lighter than the water that moves with it, whose answer comes some steps late.
-//   q [16]: 1 if free now, M, Mv, copies, which axes (3, 0 or 1), a steady pull (3), steps of the finest level since the last time
-//   last [3]: what the sums were then;  way [4]: how far it has gone (3)
+// The machine as a body that is free to go along some of its axes, its attitude held.  It moves in its box as its sheets do: what its skin gives the fluid is
+// in its own step, with the fluid's velocity of this very moment, so a body as light as the water it pushes aside is as stable as a heavy one.  Each step of
+// the finest level, before the sheets move:
+//     (Mb + A + C) v = p + b - r + C v(before),        A v - b: what its skin will give the fluid,  r: what its sheets took from it in the step before
+//     p = p(before) - what the fluid and the sheets did take in that step + pull + (M far's acceleration)
+// p, the momentum that is owed it, is kept whatever v comes out as, so what r foretells wrongly is put right a step later.  C v is how much more the sheets
+// take the faster the body goes, as `shell_step` has found it (sn; across a sheet much, along it its mass and little more), times a little over one.
+// Written out, it is  A v + C (v - 2 v(1) + v(2)) + R (2 v(1) - v(2)) = b - (2 s(1) - s(2)) + ..., with (1), (2) one and two steps ago, R what C stands
+// for and s what the sheets take whatever the body does: with C = R the body answers at once, with less than three quarters of R it would run away,
+// with twice or four times R it swings for some steps and settles.
+// (Until 2026-12-23 the box itself was the body and moved once a step of the coarsest level by the force of the steps before, held back by eight times the fluid
+// that moves with the machine: the body answered up to a hundred of those steps late, and what a spring pulls back late gains by it.  Machines with their
+// drives still shook their own wings and swam off at 0.07 m/s, and beating ones swam a tenth to a half too fast.)
+//   q [16]: 1 if free, M the whole mass, C over what was found, copies, which axes (3, 0 or 1), a steady pull (3), steps of the finest level in one of the coarsest, Mb the mass without its sheets
+//   sn [SHEETS][9]: what `shell_step` found of each sheet
+//   last [6]: what the sums were: the sheets' (3), the body's (3)
+HD void body_step(const Level& L, const Sym& Y, i64 base, const char* buf, const float* q, float* B0, const float* bm, int stride, int marks, const float* sn, const i64* o, const i64* bo, i64* last, const float* far, i64* acc) {
+    float B[BN];
+    for (int c = 0; c < BN; c++) B[c] = B0[c];
+    for (int c = 0; c < 3; c++) { B[c] += B[3 + c]; B[8 + c] += B[3 + c]; }
+    PAR(n, 9) acc[n] = 0;
+    SYNC
+    if (buf) PAR(p, marks) {
+        V3 u = sample(L, Y, base, buf, body_place(B, bm, stride, p)), v = ride(B, body_place(B, bm, stride, p));
+        float c = cosf(B[7]), s = sinf(B[7]), a = OVER * bm[3 * stride + p];
+        V3 n = v3(c * bm[4 * stride + p] - s * bm[5 * stride + p], s * bm[4 * stride + p] + c * bm[5 * stride + p], bm[6 * stride + p]);
+        float b = rub(bm[7 * stride + p], v - u, n, a);
+        V3 w = exchange(u, n, a, b);
+        a -= b;
+        float T[9] = {a * n.x * n.x + b, a * n.y * n.y + b, a * n.z * n.z + b, a * n.x * n.y, a * n.x * n.z, a * n.y * n.z, w.x, w.y, w.z};
+        for (int k = 0; k < 9; k++) addl(acc + k, (i64)(T[k] * QF));
+    }
+    SYNC
+    PAR(n, 1) {
+        float per = 1.0f / q[3], since = B[14], r[3], S[6], C[6], I[6], g[3];
+        for (int c = 0; c < 3; c++) {
+            i64 sum = 0;
+            for (int s = 0; s < SHEETS; s++) sum += o[s * NO + 3 + c] + o[s * NO + 11 + c];
+            r[c] = (float)((double)(sum - last[c]) / QF);
+            float took = r[c] + (float)((double)(bo[3 + c] - last[3 + c]) / QF);
+            last[c] = sum; last[3 + c] = bo[3 + c];
+            if (since < 0.5f) continue;                        // the last step of the hand that holds it: from it, what the sheets take
+            B[11 + c] = q[4 + c] * ((since > 1.5f ? B[11 + c] - took : 0.0f) + per * (q[7 + c] + q[1] * far[3 + c]));
+        }
+        if (since > 0.5f) {
+            float Rm[9];
+            for (int k = 0; k < 9; k++) { Rm[k] = 0.0f; for (int s = 0; s < SHEETS; s++) Rm[k] += sn[9 * s + k]; }
+            C[0] = Rm[0]; C[1] = Rm[4]; C[2] = Rm[8]; C[3] = 0.5f * (Rm[1] + Rm[3]); C[4] = 0.5f * (Rm[2] + Rm[6]); C[5] = 0.5f * (Rm[5] + Rm[7]);
+            for (int k = 0; k < 6; k++) { C[k] *= q[2]; S[k] = (float)((double)acc[k] / QF) + C[k]; }
+            float cv[3] = {C[0] * B[3] + C[3] * B[4] + C[4] * B[5], C[3] * B[3] + C[1] * B[4] + C[5] * B[5], C[4] * B[3] + C[5] * B[4] + C[2] * B[5]};
+            for (int c = 0; c < 3; c++) { S[c] = q[4 + c] > 0.5f ? S[c] + per * q[11] : 1.0f; g[c] = q[4 + c] * (B[11 + c] + (float)((double)acc[6 + c] / QF) - r[c] + cv[c]); }
+            S[3] *= q[4] * q[5]; S[4] *= q[4] * q[6]; S[5] *= q[5] * q[6];
+            invert(S, I);
+            V3 v = v3(I[0] * g[0] + I[3] * g[1] + I[4] * g[2], I[3] * g[0] + I[1] * g[1] + I[5] * g[2], I[4] * g[0] + I[5] * g[1] + I[2] * g[2]);
+            if (B[15] > 0.5f) { v = v3(0, 0, 0); B[11] = B[12] = B[13] = 0.0f; }
+            B[3] = v.x; B[4] = v.y; B[5] = v.z;
+        }
+        B[14] = since < 2.0f ? since + 1.0f : since;
+        for (int c = 0; c < BN; c++) B0[c] = B[c];
+    }
+}
+// The box goes after the body, so that it stays in the middle: the far field streams by at minus the box's velocity, and everything in it, body, sheets and fluid,
+// is pulled by minus the box's acceleration.  Whatever the box does the machine's own motion is the same.  Once a step of the coarsest level.
+//   way [4]: how far the box has gone (3)
 // Faster than TOP, half the speed of sound, the lattice says nothing true any more (what drags starts to push), so there it goes on as it is
 #define TOP 0.29f
-HD void let_go(const float* q, const i64* o, const i64* b, i64* last, float* far, float* way) {
-    float k = q[2] / (q[1] + q[2]), n = q[10], was[3] = {far[0], far[1], far[2]};
+#define CHASE 8.0f                                             // steps of the coarsest level in which the box catches up
+HD void let_go(const float* q, float* B, float* far, float* way) {
+    if (q[0] < 0.5f) return;
+    float n = q[10], h = 1.0f / (CHASE * n), was[3] = {far[0], far[1], far[2]};
     for (int c = 0; c < 3; c++) {
-        i64 sum = b[3 + c];
-        for (int s = 0; s < SHEETS; s++) sum += o[s * NO + 3 + c] + o[s * NO + 11 + c];
-        float f = -(float)(sum - last[c]) / QF / n;
-        last[c] = sum;
-        if (q[0] < 0.5f) continue;
         way[c] -= n * far[c];
-        float a = q[4 + c] * ((q[3] * f + q[7 + c]) / (q[1] + q[2]) - k * far[3 + c]);
+        float a = q[4 + c] * h * (2.0f * B[3 + c] + h * (B[8 + c] + B[3 + c]));
         far[3 + c] = -a; far[c] -= n * a;
     }
-    if (far[0] * far[0] + far[1] * far[1] + far[2] * far[2] > TOP * TOP) for (int c = 0; c < 3; c++) { far[c] = was[c]; far[3 + c] = 0.0f; }
+    if (far[0] * far[0] + far[1] * far[1] + far[2] * far[2] > TOP * TOP) { for (int c = 0; c < 3; c++) { far[c] = was[c]; far[3 + c] = 0.0f; } B[15] = 1.0f; }
 }
 
 // ---------------------------------------------------------------- on the GPU
 #ifdef __CUDACC__
-extern "C" __global__ void g_free(int designs, const float* q, const i64* out, const i64* bout, i64* last, float* fars, float* way) {
+extern "C" __global__ void g_free(int designs, const float* q, float* bodies, float* fars, float* way) {
     int d = blockIdx.x * blockDim.x + threadIdx.x;
-    if (d < designs) let_go(q + 16 * d, out + SHEETS * NO * d, bout + NO * d, last + 4 * d, fars + FAR * d, way + 4 * d);
+    if (d < designs) let_go(q + 16 * d, bodies + BN * d, fars + FAR * d, way + 4 * d);
+}
+extern "C" __global__ void g_ride(const Level L, const Sym* Y, const char* buf, const float* q, float* bodies, const float* bm, const int* bn, int bstride, const float* sn, const i64* out, const i64* bout, i64* last, const float* fars) {
+    __shared__ i64 acc[9];
+    int d = blockIdx.x;
+    if (q[16 * d] > 0.5f) body_step(L, Y[d], (i64)d * L.nt, buf, q + 16 * d, bodies + BN * d, bm + (i64)d * 8 * bstride, bstride, bn[d], sn + 9 * SHEETS * d, out + SHEETS * NO * d, bout + NO * d, last + 6 * d, fars + FAR * d, acc);
 }
 extern "C" __global__ void __launch_bounds__(256) g_step(const char* src, char* dst, const Level L0, const Sym* Ys, const float* fars, const float* r0, const float* r1, float w, int patches) {
     __shared__ float fs[27 * NC];
@@ -1130,12 +1238,12 @@ extern "C" __global__ void __launch_bounds__(256) g_step(const char* src, char* 
 }
 
 extern "C" __global__ void __launch_bounds__(256) g_shells(const Level L, const Sym* Y, const char* buf, const Shell* H, const float* P, const float* S0, float* S1, const float* mk, int stride,
-                                                            float* js, float* xs, float* ns, float* E, const float* fars, const float* bodies, const float* t, i64* out) {
+                                                            float* js, float* xs, float* ns, float* E, const float* fars, const float* bodies, const float* t, i64* out, float* sn) {
     __shared__ Room W;
     int q = blockIdx.x, d = q / SHEETS, f = d * SHEETS;            // f: the machine's first sheet
     if (!H[q].on) return;
     shell_step(L, Y[d], (i64)d * L.nt, buf, H + f, P + (i64)f * SF * SN, S0 + (i64)f * SS * SN, q - f, S1 + (i64)q * SS * SN,
-               mk + (i64)q * stride, stride, js + (i64)q * 3 * stride, xs + (i64)q * 3 * stride, ns + (i64)q * 4 * stride, E + (i64)q * SE * SN, fars + FAR * d, bodies + 8 * d, t[d], out ? out + NO * q : 0, W);
+               mk + (i64)q * stride, stride, js + (i64)q * 3 * stride, xs + (i64)q * 3 * stride, ns + (i64)q * 4 * stride, E + (i64)q * SE * SN, fars + FAR * d, bodies + BN * d, t[d], out ? out + NO * q : 0, sn ? sn + 9 * q : 0, W);
 }
 // what the shells' markers give the fluid, a sheet's markers shared out over ``parts`` blocks; then the rigid bodies, in two passes (all their markers read before any gives)
 extern "C" __global__ void g_give(const Level L, const Sym* Y, char* buf, const Shell* H, const float* mk, int stride, const float* js, const float* xs, i64* out, int parts) {
@@ -1148,7 +1256,7 @@ extern "C" __global__ void g_give(const Level L, const Sym* Y, char* buf, const 
 }
 extern "C" __global__ void g_body(const Level L, const Sym* Y, char* buf, const float* bodies, const float* bm, const int* bn, int bstride, float* bj, i64* out, int give) {
     int d = blockIdx.x;
-    const float *B = bodies + 8 * d, *b = bm + (i64)d * 8 * bstride;
+    const float *B = bodies + BN * d, *b = bm + (i64)d * 8 * bstride;
     float* j = bj + (i64)d * 3 * bstride;
     for (int p = threadIdx.x; p < bn[d]; p += blockDim.x) {
         V3 x = body_place(B, b, bstride, p);
@@ -1223,19 +1331,19 @@ void c_step_card(const char* src, char* dst, const Level* L, const Sym* Y, const
     }
 }
 
-// every shell and rigid body of every design against the fluid in `buf` (null: no fluid).  shells: [design][SHEETS]; bodies: [design][8]; bm: [design][8][bstride] place, area, normal, friction
+// every shell and rigid body of every design against the fluid in `buf` (null: no fluid).  shells: [design][SHEETS]; bodies: [design][BN]; bm: [design][8][bstride] place, area, normal, friction
 void c_shells(char* buf, const Level* L, const Sym* Y, int designs, const Shell* H, const float* P, const float* S0, float* S1, const float* mk, int stride, float* js, float* xs,
-              float* ns, float* E, const float* far, const float* bodies, const float* bm, const int* bn, int bstride, float* bj, const float* t, i64* out, i64* bout) {
+              float* ns, float* E, const float* far, const float* bodies, const float* bm, const int* bn, int bstride, float* bj, const float* t, i64* out, i64* bout, float* sn) {
 #pragma omp parallel for schedule(dynamic, 1)
     for (int d = 0; d < designs; d++) {
         static thread_local Room W;
         i64 base = (i64)d * L->nt;
-        const float *B = bodies + 8 * d, *b = bm + (i64)d * 8 * bstride;
+        const float *B = bodies + BN * d, *b = bm + (i64)d * 8 * bstride;
         float* bJ = bj + (i64)d * 3 * bstride;
         for (int s = 0; s < SHEETS; s++) {
             i64 f = (i64)SHEETS * d, q = f + s;
             if (H[q].on) shell_step(*L, Y[d], base, buf, H + f, P + f * SF * SN, S0 + f * SS * SN, s, S1 + q * SS * SN,
-                                    mk + q * stride, stride, js + q * 3 * stride, xs + q * 3 * stride, ns + q * 4 * stride, E + q * SE * SN, far + FAR * d, B, t[d], out ? out + NO * q : 0, W);
+                                    mk + q * stride, stride, js + q * 3 * stride, xs + q * 3 * stride, ns + q * 4 * stride, E + q * SE * SN, far + FAR * d, B, t[d], out ? out + NO * q : 0, sn ? sn + 9 * q : 0, W);
         }
         if (!buf) continue;
         for (int s = 0; s < SHEETS; s++) {
@@ -1254,8 +1362,15 @@ void c_shells(char* buf, const Level* L, const Sym* Y, int designs, const Shell*
     }
 }
 
-void c_free(int designs, const float* q, const i64* out, const i64* bout, i64* last, float* far, float* way) {
-    for (int d = 0; d < designs; d++) let_go(q + 16 * d, out + SHEETS * NO * d, bout + NO * d, last + 4 * d, far + FAR * d, way + 4 * d);
+void c_free(int designs, const float* q, float* bodies, float* far, float* way) {
+    for (int d = 0; d < designs; d++) let_go(q + 16 * d, bodies + BN * d, far + FAR * d, way + 4 * d);
+}
+void c_ride(const char* buf, const Level* L, const Sym* Y, int designs, const float* q, float* bodies, const float* bm, const int* bn, int bstride, const float* sn, const i64* out, const i64* bout, i64* last, const float* far) {
+#pragma omp parallel for schedule(dynamic, 1)
+    for (int d = 0; d < designs; d++) {
+        i64 acc[9];
+        if (q[16 * d] > 0.5f) body_step(*L, Y[d], (i64)d * L->nt, buf, q + 16 * d, bodies + BN * d, bm + (i64)d * 8 * bstride, bstride, bn[d], sn + 9 * SHEETS * d, out + SHEETS * NO * d, bout + NO * d, last + 6 * d, far + FAR * d, acc);
+    }
 }
 
 // the elastic force alone (for the modes of a sheet)

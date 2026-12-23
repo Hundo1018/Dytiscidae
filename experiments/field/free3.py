@@ -2,6 +2,8 @@
 
     python experiments/field/free3.py fly DIR AGAIN.json OUT [cells=48] [beats=20] [still=1] [flow=2] [picks=name:index,...]    # on the card
     python experiments/field/free3.py tell OUT
+    python experiments/field/free3.py tails DIR OUT picks=name:index,... [cells=48] [beats=20]    # a fin across the mirror, flat and upright
+    python experiments/field/free3.py calm DIR OUT.json picks=name:index,... [cells=24] [beats=16] [holds=1,0.5,...]    # how to let a light body go
 
 DIR is the search's folder and AGAIN.json what `evolve3.py again` made of its archive.  Each machine stands in a box without images, every sheet of its
 own (`design3.unfold`), so its left side need not do what its right side does.  It beats held for three beats, is let go with its attitude held, and
@@ -36,11 +38,27 @@ def choose(R, count=5):
 
 
 def stilled(D):
-    """The same machine with every drive where its mean is."""
+    """The same machine with every drive where its mean is, and a root that went round standing (until 2026-12-23 it went on turning: the rotor's
+    still twin swam at 0.47 m/s)."""
     E = D.copy()
     for q in (*E.root.values(), *E.act.values()):
         q[..., 1:] = 0.0
+    E.turn = 0.0
     E.name = D.name + " still"
+    return E
+
+
+def upright(D):
+    """The machine without its mirror, and its fin that lay flat across the mirror (`design3._tail`) turned a quarter round its own middle line: it
+    then stands upright and beats from side to side, as a fish's does, where in the mirror's box it could only beat up and down."""
+    E = d3.unfold(D)
+    for q in E.skins:
+        if q.whole:
+            mid = q.X[:, q.X.shape[1] // 2]
+            o, a = mid[0], (mid[-1] - mid[0]) / np.linalg.norm(mid[-1] - mid[0])
+            r = q.X - o
+            q.X = o + np.cross(a, r) + (r @ a)[..., None] * a          # a quarter turn about a
+    E.name = D.name + " upright"
     return E
 
 
@@ -99,6 +117,36 @@ def fly(designs, b, medium, cells=48.0, tip=0.1, beats=20.0, still=True, flow=2.
     return out, arrays
 
 
+def calm(designs, b, holds=(e3.HOLD,), cells=24.0, tip=0.1, beats=16.0, last=4.0, medium="water", room=0.10):
+    """How a light body is let go: each machine, beating and with its drives still, set free in still water with its body held back by each of ``holds``
+    (`evaluate3.HOLD`).  [dict(name, hold, still, pace, swing, fine)]: how fast it goes at the end, m/s, and how far its first sheet still
+    swings, cells.  What a still machine does here is made by the solver alone."""
+    E = [d3.unfold(D) for D in designs]
+    pair = [q for D in E for q in (D, stilled(D))]
+    jobs, hold = [(q, medium) for _ in holds for q in pair], np.repeat(np.array(holds, float), len(pair))
+    box = t3.reach(pair, medium, b, cells)
+    L, o, ax = e3.nest(box[:, 0].min(0) - room * cells, box[:, 1].max(0) + room * cells, "open", grow=[tuple(np.asarray(v) * cells / 48.0 for v in g) for g in ((16, 16), (72, 72))])
+    R = e3.Run(jobs, cells, L, o, ax, backend=b, tip=tip)
+    R.go(1.5)
+    R.free([t3.wings(q) if medium == "water" else t3.weight(q) / t3.G for q, _ in jobs], held=hold, axes=(1, 1, 1))
+    R.go(beats)
+    out = []
+    for d, (q, _) in enumerate(jobs):
+        X = np.array([R.shape[k][R.B.K * d, :, :R.M[d]["sheets"][0].n1 * R.M[d]["sheets"][0].n2] for k in range(len(R.at)) if R.at[k] > R.at[-1] - last * R.T[d]])
+        v, r = R.pace(d, last), R.reading(d, last)
+        out.append(dict(name=q.name, hold=hold[d], still=bool(d % 2), pace=float(np.linalg.norm(v)), way=v.tolist(), swing=float(np.abs(X - X.mean(0)).max()), watt=float(r["muscle"]), fine=bool(np.isfinite(v).all() and np.isfinite(X).all())))
+    return out
+
+
+def tell_calm(Q):
+    names, holds = list(dict.fromkeys(q["name"] for q in Q)), list(dict.fromkeys(q["hold"] for q in Q))
+    at = {(q["name"], q["hold"]): q for q in Q}
+    for what, word, some in (("pace", "speed at the end, m/s", names), ("swing", "swing of the first sheet, cells", [n for n in names if n.endswith("still")]), ("watt", "watts", [n for n in names if not n.endswith("still")])):
+        print(f"{word:32s}" + "".join(f"{h:10g}" for h in holds) + "      (held back)")
+        for n in some:
+            print(f"{n:32s}" + "".join(f"{at[(n, h)][what] if at[(n, h)]['fine'] else float('nan'):10.4f}" for h in holds))
+
+
 def tell(out):
     R = json.loads((Path(out) / "free.json").read_text())
     for q in R:
@@ -115,6 +163,28 @@ if __name__ == "__main__":
     if what == "tell":
         sys.exit(tell(arg[0]))
     import evolve3 as v3
+    if what == "tails":                                             # the fin as the mirror made it beside the fin as the animal has it, in water
+        b, S = t3.ready(sheets=4), v3.Search(arg[0])
+        D = []
+        for n, i in (p.split(":") for p in k["picks"].split(",")):
+            for q, w in ((S.kinds[n].G.make(S.kinds[n].X[int(i)]), "found"), (t3.begin(n, best=True), "start")):
+                flat = d3.unfold(q)
+                flat.name, up = f"{n} {w} flat", upright(q)
+                up.name = f"{n} {w} upright"
+                D += [flat, up]
+        Path(arg[1]).mkdir(parents=True, exist_ok=True)
+        rows, arrays = fly(D, b, "water", cells=float(k.get("cells", 48)), beats=float(k.get("beats", 20)), flow=0.0)
+        (Path(arg[1]) / "free.json").write_text(json.dumps(rows))
+        np.savez_compressed(Path(arg[1]) / "free.npz", names=np.array([q.name for q in D]), **arrays)
+        sys.exit(tell(arg[1]))
+    if what == "calm":
+        import flow3 as f3
+        b, S = f3.backend(1, sheets=4), v3.Search(arg[0])           # (it is itself a check of the solver, so it does not ask whether that has passed its own)
+        D = [S.kinds[n].G.make(S.kinds[n].X[int(i)]) for n, i in (p.split(":") for p in k["picks"].split(","))]
+        Q = calm(D, b, [float(h) for h in k.get("holds", f"{e3.HOLD}").split(",")], cells=float(k.get("cells", 24)), beats=float(k.get("beats", 16)))
+        Path(arg[1]).write_text(json.dumps(Q))
+        tell_calm(Q)
+        sys.exit()
     folder, again, out = arg
     b = t3.ready(sheets=4)
     S = v3.Search(folder)

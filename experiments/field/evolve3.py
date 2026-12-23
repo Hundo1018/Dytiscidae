@@ -4,7 +4,8 @@
     python experiments/field/evolve3.py tell DIR
     python experiments/field/evolve3.py forget DIR name                                                 # drop all that is known of one start: it begins anew
     python experiments/field/evolve3.py join DIR OTHER                                                  # the starts that OTHER searched take the place of DIR's own
-    python experiments/field/evolve3.py again DIR OUT.json [cells=72] [known=OLD.json]                                   # the archive once more, all beats, on a finer grid, and how it glides
+    python experiments/field/evolve3.py afresh DIR OUT.json [per=12]                                                    # the search and its control in the water once more
+    python experiments/field/evolve3.py again DIR OUT.json [cells=72] [known=OLD.json] [water=OLD.json]                                   # the archive once more, all beats, on a finer grid, and how it glides
     python experiments/field/evolve3.py try [rounds=12] [each=16]                                       # on made-up landscapes, no flow
 
 Every start has the same share of each round.  Of its designs a quarter are the control: a change of some blocks of the start's numbers,
@@ -502,17 +503,40 @@ def tell(S, full=True):
         print(t3.line(f"{c[0]} {c[1]}", q), f" {S.kinds[c[0]].how[i]} of round {S.kinds[c[0]].round[i]}, openings {q['holes']}, lobes {q['lobes']};  start {base[c[0]]['worth'] or 0:.3f}", flush=True)
 
 
-def again(S, b, cells=72.0, most=24, known=()):
+def again(S, b, cells=72.0, most=24, known=(), water=()):
     """The best of each start in each cell, and the starts themselves, through the whole trial on a finer grid; and how each glides.
-    ``known``: what an earlier call returned; a design that is in it is not computed twice."""
+    ``known``: what an earlier call returned; a design that is in it is not computed twice.  ``water``: the same, but only its air and its glide
+    are kept and it is taken to the water once more (what a free body does was computed otherwise until 2026-12-23, `body_step` of flow3.h)."""
     base = {n: next(i for i, h in enumerate(k.how) if h == "start") for n, k in S.kinds.items()}
     jobs = [(n, None, i) for n, i in base.items()] + [(n, c, i) for (n, c), (i, _) in S.archive().items() if i != base[n]]
-    had = {(q["name"], q["index"]): q for q in known if q.get("g") == S.kinds[q["name"]].X[q["index"]].round(4).tolist() if q["index"] < len(S.kinds[q["name"]].X)}
+    same = lambda Q: {(q["name"], q["index"]): q for q in Q if q["index"] < len(S.kinds[q["name"]].X) and q.get("g") == S.kinds[q["name"]].X[q["index"]].round(4).tolist()}
+    had, dry = same(known), same(water)
     out = [had[n, i] for n, _, i in jobs if (n, i) in had]
-    jobs = [j for j in jobs if (j[0], j[2]) not in had]
+    wet = [(n, i) for n, _, i in jobs if (n, i) in dry and (n, i) not in had and dry[n, i].get("air", {}).get("fine")]
+    if wet:
+        for (n, i), q in zip(wet, t3.trial([S.kinds[n].G.make(S.kinds[n].X[i]) for n, i in wet], b, cells=cells, most=most, parts=("water",), say=True)):
+            r = {k: v for k, v in dry[n, i].items() if k not in ("held", "swim", "cells_a_step", "again", "too_fast")}
+            r.update({k: q[k] for k in ("held", "swim", "cells_a_step", "again", "too_fast") if k in q})
+            t3.five(r)
+            if r.get("too_fast"):
+                r.update(speed=None, metre=None, worth=None)
+            r["swam"] = {k: dry[n, i].get(k) for k in ("speed", "metre", "worth")}          # as it was read before
+            had[n, i] = r
+            out.append(r)
+    todo, D = [], []
+    for n, c, i in jobs:
+        if (n, i) not in had:
+            d = S.kinds[n].G.make(S.kinds[n].X[i])
+            try:                                                    # of some nothing is left on the finer grid but a rag under the body
+                [d3.sheets(d, m, cells) for m in d3.MEDIA]
+            except (IndexError, ValueError):
+                print(f"{n} {c}: no machine at {cells:.0f} cells a wing (it was worth {S.kinds[n].Q[i]['worth']:.3f})", flush=True)
+                continue
+            todo.append((n, c, i))
+            D.append(d)
+    jobs = todo
     if not jobs:
         return out
-    D = [S.kinds[n].G.make(S.kinds[n].X[i]) for n, _, i in jobs]
     T = t3.trial(D, b, cells=cells, most=most, say=True)
     G = t3.glide(D, b)
     for (n, c, i), d, q, g in zip(jobs, D, T, G):
@@ -534,6 +558,53 @@ def tell_again(R):
     for q in sorted(R, key=lambda q: -(q["worth"] or 0)):
         g = q["glide"]
         print(t3.line(f"{q['name']} {'start' if q['start'] else q['cell']}", q), f" (found {q['found']['worth'] or 0:.3f}); openings {q['holes']}, lobes {q['lobes']}; " + (f"glides {g['ratio']:.1f} to 1 at {g['speed']:.1f} m/s, {g['angle']:.0f} deg" if g else "no glide"), flush=True)
+
+
+def afresh(S, b, per=12, seed=1):
+    """Some of the search's designs and of its control's in the water once more, as a free body is computed since 2026-12-23 (`body_step` of
+    flow3.h; before, machines swam a tenth to a half too fast and some swam with their drives still).  Of each start and each side (the control's
+    all; the search's first as many, as in `fair`) the ``per`` that were worth most and ``per`` drawn among the others that had all five numbers.
+    [dict(name, index, side, top, was, now)], was and now: the five numbers and the worth; what the air gave is kept."""
+    r, picks = np.random.default_rng(seed), []
+    for n, k in S.kinds.items():
+        I = dict(control=[i for i, h in enumerate(k.how) if h.startswith("control")], search=[i for i, h in enumerate(k.how) if h.startswith(("cma", "model"))])
+        I["search"] = I["search"][:len(I["control"])]
+        for side, at in I.items():
+            full = sorted([i for i in at if k.Q[i].get("worth") is not None], key=lambda i: -k.Q[i]["worth"])
+            rest = full[per:]
+            some = r.choice(rest, min(per, len(rest)), replace=False).tolist() if rest else []
+            picks += [(n, int(i), side, True) for i in full[:per]] + [(n, int(i), side, False) for i in some]
+    T = t3.trial([S.kinds[n].G.make(S.kinds[n].X[i]) for n, i, _, _ in picks], b, parts=("water",), say=True)
+    out = []
+    for (n, i, side, top), q in zip(picks, T):
+        old = S.kinds[n].Q[i]
+        new = dict({k: old.get(k) for k in ("lift_weight", "lift_watt")}, **{k: None if q.get("too_fast") and k != "pull_weight" else q.get(k) for k in ("pull_weight", "speed", "metre")})
+        out.append(dict(name=n, index=i, side=side, top=top, was={k: old.get(k) for k in (*t3.FIVE, "worth")}, now=dict(new, worth=t3.worth(new))))
+    return out
+
+
+def tell_afresh(R):
+    from scipy.stats import spearmanr
+    w = lambda q, t: q[t]["worth"] or 0.0
+    print(f"{len(R)} designs in the water once more; {sum(q['now']['worth'] is None for q in R)} have no worth now")
+    print(f"{'':12s}  drawn: median was -> now                    the best of the top: was -> now")
+    wins = [0, 0]
+    for n in [*dict.fromkeys(q["name"] for q in R), "all"]:
+        Q = [q for q in R if n == "all" or q["name"] == n]
+        m = {s: [np.median([w(q, t) for q in Q if q["side"] == s and not q["top"]] or [0.0]) for t in ("was", "now")] for s in ("control", "search")}
+        t = {s: [max([w(q, t) for q in Q if q["side"] == s and q["top"]] or [0.0]) for t in ("was", "now")] for s in ("control", "search")}
+        if n != "all":
+            wins[0] += m["search"][1] > m["control"][1]
+            wins[1] += t["search"][1] > t["control"][1]
+        print(f"{n:12s}  control {m['control'][0]:.3f} -> {m['control'][1]:.3f}, search {m['search'][0]:.3f} -> {m['search'][1]:.3f}      control {t['control'][0]:.3f} -> {t['control'][1]:.3f}, search {t['search'][0]:.3f} -> {t['search'][1]:.3f}")
+    print(f"with the water as it is computed now the search has the better median in {wins[0]} and the better best in {wins[1]} of {len({q['name'] for q in R})} starts")
+    for s in ("control", "search"):
+        for top in (True, False):
+            Q = [q for q in R if q["side"] == s and q["top"] == top and q["now"]["speed"] and q["was"]["speed"]]
+            v, e = np.array([q["now"]["speed"] / q["was"]["speed"] for q in Q]), np.array([q["now"]["metre"] / q["was"]["metre"] for q in Q])
+            print(f"  {s:8s} {'top  ' if top else 'drawn'}: {len(Q):3d} designs; speed now over before: median {np.median(v):.2f}, middle half {np.quantile(v, 0.25):.2f} .. {np.quantile(v, 0.75):.2f}; joules a metre: median {np.median(e):.2f}")
+    a = np.array([[w(q, "was"), w(q, "now")] for q in R])
+    print(f"rank correlation of the worth before and now: {spearmanr(*a.T).statistic:.3f}")
 
 
 class Made:
@@ -587,7 +658,7 @@ if __name__ == "__main__":
                 S.step(None, int(k.get("each", 16)), made)
             tell(S, full=False)
         sys.exit()
-    b = t3.ready() if what in ("run", "again") else None
+    b = t3.ready() if what in ("run", "again", "afresh") else None
     S = Search(arg[0], names)
     if what == "join":
         S.join(Search(arg[1], names or sorted({json.loads(v)["name"] for v in (Path(arg[1]) / "designs.jsonl").read_text().splitlines() if v})))
@@ -595,8 +666,12 @@ if __name__ == "__main__":
     if what == "forget":
         S.forget(arg[1])
         sys.exit(print(f"{arg[1]} begins anew at round {S.round}"))
+    if what == "afresh":
+        r = afresh(S, b, int(k.get("per", 12)))
+        Path(arg[1]).write_text(json.dumps(r))
+        sys.exit(tell_afresh(r))
     if what == "again":
-        r = again(S, b, float(k.get("cells", 72)), known=json.loads(Path(k["known"]).read_text()) if "known" in k else ())
+        r = again(S, b, float(k.get("cells", 72)), **{w: json.loads(Path(k[w]).read_text()) for w in ("known", "water") if w in k})
         Path(arg[1]).write_text(json.dumps(r, default=s3.plain))
         sys.exit(tell_again(r))
     if what == "run":

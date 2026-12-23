@@ -17,6 +17,13 @@ import flow3 as f3                                                  # noqa: E402
 import machine3 as m3                                               # noqa: E402
 
 
+# By how much a free body takes its sheets' pull to grow with its speed, over what `shell_step` finds (`machine3.Batch.free`).  Measured 2026-12-23 on the
+# best machine of each of the eleven starts, beating and still, at 32 cells over 8 beats (`free3.py calm`, out/calm32e and calm32f): with 1.5, 2, 3, 4, 6
+# every still one stays where it is (at most 0.002 m/s) and every beating one swims at the same speed to four figures but the beetle, whose sheets
+# touch (0.3 %); with 1 the manta runs away, with 0.8 four of ten, with 12 two differ by 1 to 2 %, with 24 six run away.
+HOLD = 3.0
+
+
 def nest(lo, hi, kind, grow=((16, 16), (72, 72)), pad=6):
     """Boxes round the region ``lo`` .. ``hi`` (finest cells, about the design's origin).  ``grow``: how far each coarser box
     reaches beyond the one inside it, below and above, in finest cells: a number or three, for each side.  Returns (levels, where the
@@ -115,20 +122,15 @@ class Run:
                 self.shape.append(self.b.get(self.B.S[self.B.cur][:, :3]).copy())
         return self
 
-    def free(self, mass, held=8.0, axes=(1, 0, 1), pull=None):
+    def free(self, mass, held=None, axes=(1, 0, 1), pull=None):
         """Let every machine go where its strokes take it, its attitude held.  ``mass``: of each whole machine, kg, over that of the fluid its
-        body pushes aside; the fluid inside the body's skin goes along by itself.  ``held``: what `let_go` of flow3.h calls Mv, in times the
-        fluid that moves with the machine (its body, and a cylinder round each wing's chord): the machine then answers within some 30 steps.
-        ``pull``: a steady force on each, N."""
-        for d, ((D, medium), M) in enumerate(zip(self.jobs, self.M)):
+        body pushes aside; the fluid inside the body's skin goes along by itself.  ``held``: see `machine3.Batch.free`, one for all or one each;
+        `HOLD` if not given.  ``pull``: a steady force on each, N."""
+        held = np.broadcast_to(HOLD if held is None else held, len(self.jobs))
+        for d, (D, medium) in enumerate(self.jobs):
             dx, dt, rho = d3.units(D, medium, self.cells, self.T[d])
-            n = f3.copies(D.kind)
-            with_it = 4 / 3 * np.pi * np.prod(np.array(D.body) * self.cells)
-            for q in M["sheets"]:
-                span = np.linalg.norm(np.diff(q.X0.mean(1), axis=0), axis=-1).sum()
-                with_it += n * q.H.share * np.pi / 4 * q.area ** 2 / span
             f = (0, 0, 0) if pull is None else np.asarray(pull[d], float) * dt ** 2 / (rho * dx ** 4)
-            self.B.free(d, max(mass[d], 0.0) / (rho * dx ** 3), held * with_it, axes, f)
+            self.B.free(d, max(mass[d], 0.0) / (rho * dx ** 3), held[d], axes, f)
         return self
 
     def pace(self, d, beats=1.0, end=None):

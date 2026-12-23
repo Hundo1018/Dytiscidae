@@ -131,15 +131,18 @@ class Cuda:
             src, dst, L, Y, far, designs, r0, r1, w, n = a
             self.launch("g_step", designs * L.nt, 256, src, dst, L, self.up(Y), far, r0, r1, w, n)
         elif name == "shells":
-            buf, L, Y, designs, H, P, S0, S1, mk, stride, js, xs, ns, E, far, bodies, bm, bn, bstride, bj, t, out, bout = a
+            buf, L, Y, designs, H, P, S0, S1, mk, stride, js, xs, ns, E, far, bodies, bm, bn, bstride, bj, t, out, bout, sn = a
             Y, H = self.up(Y), self.up(H)
-            self.launch("g_shells", self.sheets * designs, 256, L, Y, buf, H, P, S0, S1, mk, stride, js, xs, ns, E, far, bodies, t, out)
+            self.launch("g_shells", self.sheets * designs, 256, L, Y, buf, H, P, S0, S1, mk, stride, js, xs, ns, E, far, bodies, t, out, sn)
             if buf is not None:
                 self.launch("g_give", self.sheets * designs * 12, 128, L, Y, buf, H, mk, stride, js, xs, out, 12)
                 self.launch("g_body", designs, 128, L, Y, buf, bodies, bm, bn, bstride, bj, bout, 0)
                 self.launch("g_body", designs, 128, L, Y, buf, bodies, bm, bn, bstride, bj, bout, 1)
         elif name == "free":
             self.launch("g_free", -(-a[0] // 128), 128, *a)
+        elif name == "ride":
+            buf, L, Y, designs, q, bodies, bm, bn, bstride, sn, out, bout, last, far = a
+            self.launch("g_ride", designs, 128, L, self.up(Y), buf, q, bodies, bm, bn, bstride, sn, out, bout, last, far)
         elif name == "rim":
             out, cb, F, C, Yf, Yc, far, v, n, off, designs = a
             self.launch("g_rim", n * designs, 64, out, cb, F, C, self.up(Yf), self.up(Yc), far, v, n, off[0], off[1], off[2])

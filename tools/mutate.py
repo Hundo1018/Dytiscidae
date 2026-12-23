@@ -127,6 +127,27 @@ MUTATIONS: tuple = (
         defect="what the drives at the root spend is left out of a machine's power, so it flies for nothing",
         suites=("test_flow3::test_what_the_drives_at_the_root_spend_the_fluid_gets",), item="3D search"),
     Mutation(
+        id="flow3-a-free-body-forgets-its-sheets",
+        path="experiments/field/flow3.h",
+        find='for (int k = 0; k < 6; k++) { C[k] *= q[2]; S[k] =',
+        replace='for (int k = 0; k < 6; k++) { C[k] *= 0.0f; S[k] =',
+        defect="a body let go in water takes what its sheets asked of it a step ago for what they will ask now, whatever it does: it answers them late and runs away",
+        suites=("test_flow3::test_a_machine_let_go_with_its_drives_still_stays_where_it_is",), item="3D search"),
+    Mutation(
+        id="flow3-what-a-sheet-asks-leaves-out-its-own-mass",
+        path="experiments/field/flow3.h",
+        find='if (n < N) { y = (P[MS * SN + n] + P[ME * SN + n]) * at(Y, n); if (buf) y = y + layer(H, E, Y, n); }',
+        replace='if (n < N) { if (buf) y = y + layer(H, E, Y, n); }',
+        defect="what a sheet is reckoned to ask of its body leaves out the sheet's own mass: along itself, where the fluid holds it little, it is taken to ask next to nothing",
+        suites=("test_flow3::test_what_a_sheet_asks_of_its_body_is_found_as_it_is",), item="3D search"),
+    Mutation(
+        id="free3-a-still-rotor-goes-on-turning",
+        path="experiments/field/free3.py",
+        find='    E.turn = 0.0\n',
+        replace='',
+        defect="the still twin of a machine whose root goes round keeps turning, so what it does is not what the solver alone makes",
+        suites=("test_flow3::test_a_still_twin_is_still_in_every_drive_and_an_upright_fin_beats_sideways",), item="3D search"),
+    Mutation(
         id="evolve3-the-weight-counts-gently",
         path="experiments/field/trial3.py",
         find='STEEP = dict(lift_weight=4.0,',
