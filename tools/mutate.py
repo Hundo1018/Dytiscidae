@@ -92,6 +92,62 @@ class Result:
 
 MUTATIONS: tuple = (
     Mutation(
+        id="surf3-a-face-node-weighs-as-a-whole-one",
+        path="experiments/field/surf3.h",
+        find='float e = fill_of(k, S.m[at], 1.0f + s.r), f[27];',
+        replace='float e = 1.0f, f[27];',
+        defect="a node at the surface is pulled down as if it were full of water, so a tank at rest does not rest: its top layer keeps falling into the one below",
+        suites=("test_surf3::test_a_tank_at_rest_keeps_still_and_keeps_its_water",), item="3D water surface"),
+    Mutation(
+        id="surf3-the-populations-do-not-add-up-to-the-node",
+        path="experiments/field/surf3.h",
+        find='    f[13] += (float)(1.0 + (double)s.r - sum);\n',
+        replace='',
+        defect="in single numbers what leaves a node after collision is not its mass to the last bit, and not evenly: a tank at rest loses 2.2e-5 of its water in 8,000 steps",
+        suites=("test_surf3::test_a_tank_at_rest_keeps_still_and_keeps_its_water",), item="3D water surface"),
+    Mutation(
+        id="surf3-the-space-over-the-water-is-a-wall",
+        path="experiments/field/surf3.h",
+        find='f[q] = E[q] + E[26 - q] - back_;',
+        replace='f[q] = back_;',
+        defect="what would arrive from the gas is what left the other way: the surface is a lid that holds the water, not a constant pressure, and a wave does not swing at its period",
+        suites=("test_surf3::test_a_tanks_first_wave_swings_at_the_period_of_its_length",), item="3D water surface"),
+    Mutation(
+        id="surf3-a-new-face-node-begins-full",
+        path="experiments/field/surf3.h",
+        find='to = S_FACE; S.n[at] = 0.0f;',
+        replace='to = S_FACE; S.n[at] = 1.0f;',
+        defect="a gas node that becomes surface starts with a node's worth of water nobody gave it: a falling column grows",
+        suites=("test_surf3::test_a_column_of_water_falls_on_a_dry_bed",), item="3D water surface"),
+    Mutation(
+        id="surf3-the-sliver-under-a-held-box-not-counted",
+        path="experiments/field/surf3.py",
+        find='now = self.sums[d, 2:5] / QF - self.grav[d, :3].astype(np.float64) * b["sliver"]',
+        replace='now = self.sums[d, 2:5] / QF',
+        defect="a body's lift is that of its whole cells only: a box set 2.7 deep is lifted as one 3 deep",
+        suites=("test_surf3::test_a_box_held_in_the_water_feels_the_weight_of_what_it_displaces",), item="3D water surface"),
+    Mutation(
+        id="surf3-what-the-moving-wall-carries-counted-as-a-push",
+        path="experiments/field/surf3.h",
+        find='push = push + v3(more * part * B[3] - cx * over, more * part * B[4] - cy * over, more * part * B[5] - cz * over);',
+        replace='push = push + v3(-cx * over, -cy * over, -cz * over);',
+        defect="the force on a body is counted in the tank's frame: a box that moves with the water under it is pushed out of it with rho u^2 a unit of area",
+        suites=("test_surf3::test_a_box_that_moves_with_the_water_is_not_pushed_by_it",), item="3D water surface"),
+    Mutation(
+        id="surf3-a-free-body-is-pushed-by-the-water-it-carries",
+        path="experiments/field/surf3.py",
+        find='A, rhs = (M - float(c @ u)) * np.eye(3) + b["K"],',
+        replace='A, rhs = M * np.eye(3) + b["K"],',
+        defect="the same in a free body's own equation (as surf3 had it until 2026-12-23): let go with the water it loses a fifth of its speed in 50 steps",
+        suites=("test_surf3::test_a_box_that_moves_with_the_water_is_not_pushed_by_it",), item="3D water surface"),
+    Mutation(
+        id="surf3-a-free-body-answers-the-moving-wall-a-step-late",
+        path="experiments/field/surf3.py",
+        find='A, rhs = (M - float(c @ u)) * np.eye(3) + b["K"], M * u + f + M * gv - gv * b["sliver"]',
+        replace='A, rhs = (M - float(c @ u)) * np.eye(3), M * u + f - b["K"] @ u + M * gv - gv * b["sliver"]',
+        defect="what the wall that moves takes off for the body's velocity is taken at the velocity of the step before: a thin light body doubles its speed every step",
+        suites=("test_surf3::test_a_thin_light_plate_under_water_does_not_run_away",), item="3D water surface"),
+    Mutation(
         id="flow3-image-across-a-half-turn-not-felt",
         path="experiments/field/flow3.h",
         find='for (int g = 0; g <= turn; g++) {',

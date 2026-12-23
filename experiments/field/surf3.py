@@ -268,9 +268,24 @@ def picture(T, d=0, y=None, top=0.05, zoom=None):
     return (im[: im.shape[0] // 2 * 2, : im.shape[1] // 2 * 2] * 255).astype(np.uint8)
 
 
+def stamp(im, text):
+    """A line of text in a picture's top left corner (nothing, without PIL)."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except ImportError:
+        return im
+    p = Image.fromarray(im)
+    try:
+        font = ImageFont.load_default(size=max(14, im.shape[1] // 48))
+    except TypeError:
+        font = ImageFont.load_default()
+    ImageDraw.Draw(p).text((10, 8), text, fill=(30, 30, 30), font=font)
+    return np.asarray(p)
+
+
 class Film:
-    def __init__(self, path, fps=30):
-        self.w = None
+    def __init__(self, path, fps=30, note=""):
+        self.w, self.note = None, note
         if path:
             import imageio
             Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -278,7 +293,7 @@ class Film:
 
     def add(self, T, **k):
         if self.w is not None:
-            self.w.append_data(picture(T, **k))
+            self.w.append_data(stamp(picture(T, **k), f"{self.note}   step {T.t}"))
 
     def close(self):
         if self.w is not None:
@@ -345,7 +360,7 @@ def _wave(L, square=False, swing=0.04, periods=3.0, film=None, nu=0.005):
     shape = np.cos(kx * (xx + 0.5)) * (np.cos(kx * (yy + 0.5)) if square else 1.0)
     eta = h + swing * h * shape
     T = Tank(eta - zz, g, nu, kind="open" if square else "periodic-y", depth=eta - (zz + 0.5))
-    m0, q, F = T.mass(), [], Film(film)
+    m0, q, F = T.mass(), [], Film(film, note=f"standing wave, tank {L} long, {h} deep; colour: speed up to 0.02")
     c = shape[0] * ((4.0 if square else 2.0) / (NX * NY))
     for t in range(int(periods * period)):
         T.step()
@@ -380,7 +395,7 @@ def dam_tank(a, defines=(), nu=0.005):
 
 def _dam(a, t_end=3.4, film=None, defines=(), nu=0.005):
     T = dam_tank(a, defines, nu)
-    g, m0, tt, Z, H, F = T.g, T.mass(), [], [], [], Film(film)
+    g, m0, tt, Z, H, F = T.g, T.mass(), [], [], [], Film(film, fps=20, note=f"dam break, column {a} wide, {2 * a} tall; colour: speed up to 0.15")
     unit = math.sqrt(2.0 * g / a)
     every = max(1, int(0.02 / unit))
     while T.t * unit < t_end:
@@ -391,7 +406,7 @@ def _dam(a, t_end=3.4, film=None, defines=(), nu=0.005):
             tt.append(T.t * unit)
             Z.append((cols.max() + 1 if len(cols) else 0) / a)
             H.append(float(e[:, :, a // 8].mean(1).sum()) / (2 * a))
-        if T.t % (4 * every) == 0:
+        if T.t % every == 0:
             F.add(T, top=0.15)
     F.close()
     return dict(a=a, g=g, nu=nu, steps=T.t, T=tt, Z=Z, H=H, mass_change=T.mass() / m0 - 1.0, moved_far=float(T.moved[0] / m0), max_speed=T.speed())
@@ -426,7 +441,7 @@ def _box(draught, ratio=None, steps=3000, wide=16, tall=8, depth=20, film=None):
     NX, NY, NZ = T.N
     bottom = depth - 0.5 - draught                                 # in nodes: the floor is at -0.5
     T.add_body(BOX, ((NX - 1) / 2, 0.0, bottom + tall / 2), (wide / 2, FAR_OFF, tall / 2), mass=None if ratio is None else ratio * wide * tall * NY)
-    m0, fz, trace, F = T.mass(), [], [], Film(film)
+    m0, fz, trace, F = T.mass(), [], [], Film(film, note=f"box {wide} by {tall}, {ratio} of the water's density, let go {draught} deep; colour: speed up to 0.01")
     for t in range(steps):
         T.step()
         fz.append(T.body[0]["force"][2])
@@ -448,7 +463,7 @@ def _ellipsoid(ratio, steps=6000, half=(8.0, 8.0, 5.0), depth=16, N=32, film=Non
     k = np.arange(N)[:, None, None] + np.zeros((1, N, N))
     T = Tank(depth - k, g, 0.01, depth=depth - (k + 0.5))
     T.add_body(ELLIPSOID, ((N - 1) / 2, (N - 1) / 2, depth - 0.5), half, mass=ratio * 4.0 / 3.0 * math.pi * half[0] * half[1] * half[2])
-    m0, trace, F = T.mass(), [], Film(film)
+    m0, trace, F = T.mass(), [], Film(film, note=f"ellipsoid {half[0]:g} x {half[1]:g} x {half[2]:g}, {ratio} of the water's density, let go with its centre at the surface (slice through the middle)")
     for t in range(steps):
         T.step()
         if t % 100 == 99:
@@ -504,7 +519,8 @@ def _entry(shape, N, depth, R=6.0, ratio=0.6, drop=0.03, above=12.0, steps=6000,
     T = Tank(depth - k, g, 0.01, kind="periodic-y" if shape == CYLINDER else "open", depth=depth - (k + 0.5))
     vol = math.pi * R * R * NY if shape == CYLINDER else 4.0 / 3.0 * math.pi * R ** 3
     T.add_body(shape, ((NX - 1) / 2, 0.0 if shape == CYLINDER else (NY - 1) / 2, depth - 0.5 + above), (R, FAR_OFF if shape == CYLINDER else R, R), vel=(0.0, 0.0, -drop), mass=ratio * vol)
-    m0, z, w, dr, F = T.mass(), [], [], [], Film(film)
+    m0, z, w, dr = T.mass(), [], [], []
+    F = Film(film, note=f"{'cylinder' if shape == CYLINDER else 'sphere'} of radius {R:g}, {ratio} of the water's density, enters at {drop}; colour: speed up to 0.03")
     for t in range(steps):
         T.step()
         x, u = T.place()
