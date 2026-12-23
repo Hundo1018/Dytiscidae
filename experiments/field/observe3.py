@@ -1,0 +1,985 @@
+"""OBSERVE3: what one run shows of every piece of a machine's sheets at every moment of a beat, and what that says a change would do.
+
+    python experiments/field/observe3.py maps NAME OUT_DIR [cells=12] [watched=FILE]          # watch a start in air and held in water: the maps, and their picture
+    python experiments/field/observe3.py try NAME OUT.json [cells=12] [random=8] [length=3] [own=local] [opened=2] [watched=FILE]
+                                                                                              # the estimate against the flow (PREREG_OBSERVE3.md, 2)
+    python experiments/field/observe3.py parts TRY.json OUT.json [lengths=1.0]                 # after `try`: its estimated slope taken apart by group of numbers, in the flow
+    python experiments/field/observe3.py open NAME OUT.json [cells=12]                        # the opening the maps like best against the same elsewhere
+    python experiments/field/observe3.py made OUT.json [seeds=8] [rounds=12]                  # the guided draw on made-up landscapes (PREREG_OBSERVE3.md, 3)
+    python experiments/field/observe3.py tell OUT.json [OUT.json ...]                         # read what `try` or `pilot` wrote
+    python experiments/field/observe3.py pilot DIR OUT.json [elites=20] [random=10] [cells=48] [seconds=S]    # `try` for the best of a search's archive, on the card
+
+The search so far asks a run for five numbers and throws the run away.  Here a run is watched (`Watch`, hung on `machine3.Batch.watch`; nothing
+in the solver is changed): by marker of every sheet and by phase of the beat, the impulse it gives the fluid, where it stands, its normal, how
+fast the sheet moves there, how fast the fluid, and what the fluid's layer weighs there.  From that:
+
+  `maps`        over each sheet and over the beat: the force along the way that is scored, the power handed to the fluid, and the power spent
+                where the force points the other way;
+  `take_away`   what the scored numbers would gain or lose if the material at a place were not there, and at an edge if there were more;
+  `slopes`      for each of the genome's numbers what the numbers of a held machine would be were it moved a little.  How the sheets then
+                move and stand comes from beats with no fluid (`dry_many`, the way of `design3.dry`, all changed designs in one batch); what
+                the fluid then answers is foretold in three ways, `MODELS`, each of which takes something the run showed as unchanged;
+  `guide`       hands the search the way uphill that `slopes` gives (`evolve3.Normal.draw(way=...)`: Guided ES; off unless asked for);
+  `candidates`  openings where the maps say material costs power and gives nothing, and `edges`: places where the outline is to go out or
+                in; each to be tried in the flow.
+
+None of the three ways of foretelling is the flow.  `try` lays them beside it: some random steps and the step each estimate likes best, each
+tried in the flow.
+
+Only what a held machine gives is in the estimate (lift over weight, lift a watt, pull over weight; `three`): speed and joules a metre
+belong to a machine let go, whose way through the water the estimate does not follow.
+"""
+from __future__ import annotations
+
+import json
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import design3 as d3                                                # noqa: E402
+import evaluate3 as e3                                              # noqa: E402
+import evolve3 as ev                                                # noqa: E402
+import first3 as s3                                                 # noqa: E402
+import flow3 as f3                                                  # noqa: E402
+import genome3 as g3                                                # noqa: E402
+import machine3 as m3                                               # noqa: E402
+import trial3 as t3                                                 # noqa: E402
+
+PHASES = 24                                                         # parts of a beat that are told apart
+MODELS = ("flow", "load", "local")                                  # what is taken as unchanged: the fluid's velocity at a marker; the load on it; how its load goes with its own motion
+FIRST = "local"                                                     # the one the bars are read on (PREREG_OBSERVE3.md)
+HELD = ("lift_weight", "lift_watt", "pull_weight")                  # the numbers a held machine has
+PARTS = dict(air="air", water="held")                               # a medium, and the part of the trial that is watched in it
+RAW = ("lift", "watt", "pull", "watt_held", "weight")               # what the three numbers are made of: N, W, N, W, N
+STEP = 0.5                                                          # by how much a number of the genome is moved to see what it does
+GROUPS = dict(shape=("edge", "holes", "plan", "bulge", "form", "mount"), material=("mass", "stiff"), drives=("air_root", "water_root", "air_act", "water_act"))
+
+
+def no_swim(beats=None):
+    """The beats of a trial that stops before the machine is let go."""
+    return dict(s3.SHORT, **(beats or {}), swim=(0.0, 0.0))
+
+
+# ---------------------------------------------------------------- a sheet's markers
+def corners(sh):
+    """Of a sheet's markers, as `mark` of flow3.h has them: the four points round each [M, 4], their weights [M, 4], and where in its cell it lies (f, g)."""
+    (q1, q2), n2 = sh.q, sh.n2
+    m2 = (n2 - 1) * q2
+    a, b = np.divmod(np.arange((sh.n1 - 1) * q1 * m2), m2)
+    i, j = a // q1, b // q2
+    f, g = ((a % q1) + 0.5) / q1, ((b % q2) + 0.5) / q2
+    n = i * n2 + j
+    return np.stack([n, n + 1, n + n2, n + n2 + 1], 1), np.stack([(1 - f) * (1 - g), (1 - f) * g, f * (1 - g), f * g], 1), f, g
+
+
+def at_marks(A, c):
+    """Points' values A [..., N, 3] at the markers [..., M, 3] (as `bilinear` of flow3.h)."""
+    idx, w, _, _ = c
+    return (A[..., idx, :] * w[..., None]).sum(-2)
+
+
+def normals(X, c):
+    """The sheet's normal at its markers, from its points X [..., N, 3] (as `normal` of flow3.h)."""
+    idx, _, f, g = c
+    a, b, cc, d = (X[..., idx[:, k], :] for k in range(4))
+    f, g = f[:, None], g[:, None]
+    n = np.cross((1 - f) * (b - a) + f * (d - cc), (1 - g) * (cc - a) + g * (d - b))
+    return n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-20)
+
+
+def skin_of(sh, nu):
+    """What `machine3.Batch` gives a sheet for its friction."""
+    chord = sh.area / max(float(np.linalg.norm(np.diff(sh.X0.mean(1), axis=0), axis=-1).sum()), 1e-6)
+    return m3.SKIN * 1.328 * (float(nu) / chord) ** 0.5
+
+
+def nearest(on):
+    """For every place of a field [m1, m2] the flat index of the nearest place where ``on`` holds."""
+    from scipy.ndimage import distance_transform_edt
+    i = distance_transform_edt(~on, return_distances=False, return_indices=True)
+    return (i[0] * on.shape[1] + i[1]).reshape(-1)
+
+
+# ---------------------------------------------------------------- watching
+class Watch:
+    """Hung on `machine3.Batch.watch`.  Of the designs ``some`` of a run, every few steps: what each marker of each sheet does at that moment, added
+    up by phase of the design's own beat.  `arm` says over which beats; `seen` gives a design's sheets back."""
+
+    def __init__(self, R, some, phases=PHASES, every=None):
+        self.R, self.B, self.P, self.on = R, R.B, phases, False
+        self.key = [(int(d), k) for d in some for k in range(len(R.M[int(d)]["sheets"]))]
+        self.row = [R.B.K * d + k for d, k in self.key]
+        self.sh = [R.M[d]["sheets"][k] for d, k in self.key]
+        self.c = [corners(s) for s in self.sh]
+        self.every = every or max(1, int(min(R.T[d] for d, _ in self.key) // (2 * phases)))
+        self.lo, self.hi = min(self.row), max(self.row) + 1
+        mk, H = np.asarray(R.b.get(R.B.mk[self.lo:self.hi])), R.B.H
+        self.fixed = []
+        for r, s in zip(self.row, self.sh):
+            m = np.array(mk[r - self.lo, :len(s.mk)], float)
+            self.fixed.append(dict(mk=m, a=R.b.over * m * H[r].cover, skin=H[r].skin * H[r].cover, share=H[r].share, over=R.b.over * H[r].cover))
+
+    def arm(self, total, read):
+        """Before `Run.go(total)`: the last ``read`` beats of it are to be recorded."""
+        R = self.R
+        n = max(1, int(round(R.T.min() / R.looks / R.every)))
+        self.end = R.B.fl.steps + int(np.ceil(total * R.T.max() / (n * R.every))) * n * R.every
+        self.start = [self.end - read * R.T[d] for d, _ in self.key]
+        z = lambda s, *shape: np.zeros((self.P, len(s.mk), *shape))
+        self.acc = [dict(J=z(s, 3), n=z(s, 3), v=z(s, 3), u=z(s, 3), x=z(s, 3), b=z(s), W=z(s), count=np.zeros(self.P), work=np.zeros((self.P, 2)), steps=np.zeros(self.P)) for s in self.sh]
+        self.last = None
+        self.on = True
+
+    def __call__(self, B):
+        s = B.fl.steps
+        if not self.on or s % self.every or s > self.end or s <= min(self.start):
+            return
+        get = B.b.get
+        js, xs, ns, S, out = (np.asarray(get(a[self.lo:self.hi])) for a in (B.js, B.xs, B.ns, B.S[B.cur], B.out))
+        out = out[:, :2].astype(np.float64) / 1099511627776.0
+        for q, ((d, _), r, sh, c, fx, A) in enumerate(zip(self.key, self.row, self.sh, self.c, self.fixed, self.acc)):
+            if s <= self.start[q]:
+                continue
+            T, M, o = float(self.R.T[d]), len(sh.mk), r - self.lo
+            p = int(((s - 0.5) % T) / T * self.P) % self.P
+            J, n, b, x = js[o, :, :M].T.astype(float), ns[o, :3, :M].T.astype(float), ns[o, 3, :M].astype(float), xs[o, :, :M].T.astype(float)
+            v = at_marks(S[o, 3:6, :sh.n1 * sh.n2].T.astype(float), c)
+            a, there = fx["a"], fx["a"] > 0
+            Jn = (J * n).sum(1)
+            slip = np.where(there, Jn / np.maximum(fx["share"] * a, 1e-30), 0.0)[:, None] * n                   # v - u, across the sheet
+            slip += np.where((b > 1e-12)[:, None], (J - Jn[:, None] * n) / np.maximum(fx["share"] * b, 1e-30)[:, None], 0.0)   # and along it
+            A["J"][p] += J; A["n"][p] += n; A["v"][p] += v; A["u"][p] += np.where(there[:, None], v - slip, 0.0); A["x"][p] += x; A["b"][p] += b
+            A["W"][p] += (J * v).sum(1)
+            A["count"][p] += 1
+            if self.last is not None and self.last[0] > self.start[q]:
+                A["work"][p] += (out[o] - self.last[1][o]) * fx["share"]
+                A["steps"][p] += s - self.last[0]
+        self.last = (s, out)
+
+    def seen(self, d):
+        """What was seen of design ``d``: a list by sheet of dicts, the markers' numbers by phase [P, M, ...] as means, ``weight`` [P] the share of the
+        record that each phase has, ``work`` [P, 2] what the sheet's drives spent a step (positive parts, net: all its drives together, the
+        solver does not tell them apart), and what does not change."""
+        out = []
+        for (e, k), sh, c, fx, A in zip(self.key, self.sh, self.c, self.fixed, self.acc):
+            if e != d:
+                continue
+            n = np.maximum(A["count"], 1)
+            q = {w: A[w] / n.reshape(-1, *([1] * (A[w].ndim - 1))) for w in ("J", "n", "v", "u", "x", "b", "W")}
+            q["n"] = q["n"] / np.maximum(np.linalg.norm(q["n"], axis=-1, keepdims=True), 1e-20)
+            q.update(fx, weight=A["count"] / max(A["count"].sum(), 1), count=A["count"].copy(), work=A["work"] / np.maximum(A["steps"], 1)[:, None], sheet=sh, corners=c, at=sh.at, shape=((sh.n1 - 1) * sh.q[0], (sh.n2 - 1) * sh.q[1]))
+            out.append(q)
+        return out
+
+
+def three(q):
+    """The three numbers a held machine has, as `trial3.five` reads them from a trial's parts, and ``three``: the geometric mean of what they
+    count (`trial3.counts`).  None where a part was not fine."""
+    r = t3.five(dict(q))
+    out = {k: r[k] for k in HELD}
+    out["three"] = None if any(v is None for v in out.values()) else float(np.exp(np.mean([np.log(max(t3.counts(k, out[k]), 1e-12)) for k in HELD])))
+    return out
+
+
+def raw(q):
+    """`RAW` of a trial, or None where a part was not fine."""
+    if not (q.get("air", {}).get("fine") and q.get("held", {}).get("fine")):
+        return None
+    return [float(np.linalg.norm(q["air"]["force"])), q["air"]["watt"], float(np.linalg.norm(q["held"]["force"])), q["held"]["watt"], q["weight"]]
+
+
+def numbers(r):
+    """The three numbers and what they count together, of rows of `RAW` [..., 5]: [..., 4]."""
+    r = np.asarray(r, float)
+    v = np.stack([r[..., 0] / r[..., 4], r[..., 0] / np.maximum(r[..., 1], 1e-9), r[..., 2] / r[..., 4]], -1)
+    c = [1 / (1 + (np.maximum(v[..., i], 1e-9) / t3.HALF[k]) ** -t3.STEEP[k]) for i, k in enumerate(HELD)]
+    return np.concatenate([v, np.exp(np.mean(np.log(np.maximum(c, 1e-12)), 0))[..., None]], -1)
+
+
+def mask_of(kind):
+    """Which parts of the force on what stands in the box are the whole machine's, as `evaluate3.Run.reading` has it: its images take the rest away."""
+    mask = np.ones(3)
+    if "mirror-y" in kind or "half" in kind:
+        mask[1] = 0.0
+    if "mirror-z" in kind:
+        mask[2] = 0.0
+    if "half" in kind:
+        mask[:2] = 0.0
+    return mask
+
+
+def observe(designs, b, cells=12.0, some=(), beats=None, tip=t3.TIP, room=0.08, phases=PHASES, grow=((16, 16), (72, 72)), every=None, say=False):
+    """The held parts of `trial3.trial` (air, and held in water; nothing is let go) for designs of one symmetry in one box; those in ``some`` are
+    watched.  Returns ([dict] a design: weight, air, held, as `trial3.trial` has them; {design: {medium: what was seen}})."""
+    beats = no_swim(beats)
+    T = [dict(weight=t3.weight(D), wings=t3.wings(D)) for D in designs]
+    seen = {int(d): {} for d in some}
+    for medium, part in PARTS.items():
+        t0 = time.time()
+        box = t3.reach(designs, medium, b, cells)
+        L, o, ax = e3.nest(box[:, 0].min(0) - room * cells, box[:, 1].max(0) + room * cells, designs[0].kind, grow=[tuple(np.asarray(v) * cells / 48.0 for v in g) for g in grow])
+        R = e3.Run([(D, medium) for D in designs], cells, L, o, ax, backend=b, tip=tip)
+        W = Watch(R, some, phases, every) if len(some) else None
+        if W:
+            R.B.watch = W
+            W.arm(*beats[part])
+        R.go(beats[part][0])
+        R.B.watch = None
+        for d in range(len(designs)):
+            T[d][part] = t3.read(R, d, beats[part][1])
+        for d in seen:
+            D = designs[d]
+            J, Wf, _, _ = R.mean(d, beats[part][1])
+            seen[d][medium] = dict(sheets=W.seen(d), J=J, flow=Wf, T=float(R.T[d]), copies=f3.copies(D.kind), mask=mask_of(D.kind), units=d3.units(D, medium, cells, R.T[d]), nu=float(R.nu[d]),
+                                   reading=T[d][part], cells=cells, medium=medium, every=W.every)
+        if say:
+            print(f"{medium}: {len(designs)} designs, {len(some)} watched, {time.time() - t0:.0f} s", flush=True)
+    return T, seen
+
+
+def faithful(S):
+    """How far what was recorded of a design in a medium is from what the solver added up itself: (impulse, power to the fluid), each as the
+    difference over the solver's own figure."""
+    J = sum((q["J"] * q["weight"][:, None, None]).sum((0, 1)) for q in S["sheets"])
+    W = sum((q["W"] * q["weight"][:, None]).sum() for q in S["sheets"])
+    K = len(S["sheets"])
+    return float(np.linalg.norm(J - S["J"][:K].sum(0)) / max(np.linalg.norm(S["J"][:K].sum(0)), 1e-30)), float(abs(W - S["flow"][:K].sum()) / max(abs(S["flow"][:K].sum()), 1e-30))
+
+
+# ---------------------------------------------------------------- the maps
+def along(S):
+    """The unit vector along which a medium's reading is scored: that of the mean force on the machine."""
+    f = np.asarray(S["reading"]["force"], float)
+    return f / max(np.linalg.norm(f), 1e-30)
+
+
+def maps(S):
+    """Of what was seen in one medium, by sheet: dict of arrays over the sheet's markers [m1, m2] (along the span, along the chord): ``force``
+    the mean force on the machine along the scored way that this place gives, N; ``power`` what it hands the fluid, W; ``against`` the power
+    it hands the fluid while its force points the other way, W; ``area`` of each marker, m2 (0: the fluid is shown nothing there); and by phase
+    and place along the span [P, m1], summed along the chord: ``force_phase``, ``power_phase``.  All of them for the whole machine: the sheet
+    with its images."""
+    dx, dt, rho = S["units"]
+    F, Pw, h, n = rho * dx ** 4 / dt ** 2, rho * dx ** 5 / dt ** 3, along(S) * S["mask"], S["copies"]
+    out = []
+    for q in S["sheets"]:
+        f = -(q["J"] @ h) * F * n                                   # [P, M]
+        p = q["W"] * Pw * n
+        w = q["weight"][:, None]
+        m1, m2 = q["shape"]
+        r = lambda a: a.reshape(m1, m2)
+        out.append(dict(force=r((f * w).sum(0)), power=r((p * w).sum(0)), against=r((np.where(f < 0, np.maximum(p, 0), 0) * w).sum(0)), area=r(q["mk"]) * dx * dx,
+                        force_phase=f.reshape(-1, m1, m2).sum(2), power_phase=p.reshape(-1, m1, m2).sum(2), work=q["work"] * Pw * n, at=q["at"]))
+    return out
+
+
+def take_away(seen, q):
+    """For every marker of every sheet: by how much the logarithm of what the three numbers count together would change if the material there
+    were not there, the rest of the flow as it is, a square metre of it; and for a marker that shows the fluid nothing: if it showed the fluid
+    as much as its nearest neighbour that does (the other sign: what adding there would give).  ``q``: the design's trial.  A list by sheet
+    of dicts of [m1, m2]: ``gain`` (1/m2), ``there``, ``area`` (m2)."""
+    base = three(q)
+    steep = {k: t3.STEEP[k] * (1 - t3.counts(k, base[k])) for k in HELD}
+    out = None
+    for medium, part in PARTS.items():
+        S = seen[medium]
+        M = maps(S)
+        lift = float(np.linalg.norm(S["reading"]["force"]))
+        out = out or [dict(gain=np.zeros(m["force"].shape), there=m["area"] > 0, area=m["area"], at=m["at"]) for m in M]
+        for o, m in zip(out, M):
+            dl, dw = -m["force"] / max(lift, 1e-30), -m["power"] / max(S["reading"]["flow"], 1e-30)     # relative change of the force and of the watts (taken to go as the power to the fluid)
+            o["gain"] += (steep["lift_weight"] * dl + steep["lift_watt"] * (dl - dw)) / 3 if medium == "air" else steep["pull_weight"] * dl / 3
+    for o in out:
+        there = o["there"]
+        per = np.where(there, o["gain"] / np.maximum(o["area"], 1e-30), 0.0)
+        if there.any() and not there.all():
+            per = np.where(there, per, -per.reshape(-1)[nearest(there)].reshape(per.shape))
+        o["gain"] = per
+    return out
+
+
+# ---------------------------------------------------------------- beats with no fluid, many designs at once
+def dry_many(designs, medium, lib, cells, beats=2.0, phases=PHASES, damp=1.5, tip=t3.TIP):
+    """`design3.dry` for many designs of one beat in one batch, each in the medium's own units.  For each design a list by sheet of
+    (sheet, points' places [P, N, 3], their velocities [P, N, 3]), means by phase over the last beat."""
+    M = d3.machines([((D, medium, cells, (0, 0, 0)), dict(damp=damp, tip=tip)) for D in designs])
+    T = int(M[0]["period"])
+    assert all(int(m["period"]) == T for m in M), "designs of one beat only"
+    B = m3.Batch([dict(tiles=(1, 1, 1))], [dict(sheets=m["sheets"], kind="half-turn" if "half-turn" in m["kind"] else "open") for m in M], nu=0.01, backend=lib, sponge=0, axis=0)
+    for i, D in enumerate(designs):
+        if D.turn:
+            B.bodies[i, 6] = 2 * np.pi * D.turn / T
+    B.dry(int(T * beats) - T)
+    every = max(1, T // (2 * phases))
+    acc, count = None, np.zeros(phases)
+    for s in range(1, T + 1):
+        B.dry(1)
+        if s % every == 0:
+            S = np.asarray(lib.get(B.S[B.cur][:, :6])).astype(float)
+            acc = np.zeros((phases, *S.shape)) if acc is None else acc
+            p = int((s - 0.5) / T * phases) % phases
+            acc[p] += S
+            count[p] += 1
+    acc /= np.maximum(count, 1)[:, None, None, None]
+    out = []
+    for i, m in enumerate(M):
+        out.append([(sh, acc[:, B.K * i + k, :3, :sh.n1 * sh.n2].transpose(0, 2, 1), acc[:, B.K * i + k, 3:6, :sh.n1 * sh.n2].transpose(0, 2, 1)) for k, sh in enumerate(m["sheets"])])
+    return out
+
+
+# ---------------------------------------------------------------- what a change would do, the flow's answer taken as unchanged
+def _fit(q, T):
+    """Of every marker, from its own beat: (k1, k2) with  load across the sheet = k1 |v| v_n + k2 dv_n/dt  as well as two numbers can say it; and
+    the two things they stand before, [P, M] each."""
+    vn = (q["v"] * q["n"]).sum(-1)
+    f1 = np.linalg.norm(q["v"], axis=-1) * vn
+    f2 = (np.roll(vn, -1, 0) - np.roll(vn, 1, 0)) / (2 * T / len(vn))
+    y, w = (q["J"] * q["n"]).sum(-1), q["weight"][:, None]
+    a, b, c = (w * f1 * f1).sum(0), (w * f1 * f2).sum(0), (w * f2 * f2).sum(0)
+    r1, r2 = (w * f1 * y).sum(0), (w * f2 * y).sum(0)
+    a, c = a * 1.001 + 1e-30, c * 1.001 + 1e-30                     # (a ridge: a marker that hardly moves says little)
+    det = a * c - b * b
+    return (c * r1 - b * r2) / det, (a * r2 - b * r1) / det, f1, f2
+
+
+def foretell(q, dry0, dry1, sheet1, skin1, T, model):
+    """The mean impulse a step [3] and the mean power to the fluid of one sheet after a change.  ``q``: what was seen of it; ``dry0``, ``dry1``: its
+    points' places and velocities by phase with no fluid, before and after; ``sheet1``, ``skin1``: the changed sheet and its friction.  What is taken
+    as unchanged, ``model``: "flow" the fluid's velocity at each marker; "load" the load across the sheet at each marker and phase; "local" how each
+    marker's load goes with its own motion (`_fit`).  None if the changed sheet has other points or markers than the one that was seen."""
+    sh = q["sheet"]
+    if (sheet1.n1, sheet1.n2, tuple(sheet1.q)) != (sh.n1, sh.n2, tuple(sh.q)):
+        return None
+    c, w = q["corners"], q["weight"][:, None]
+    mk0, mk1 = q["mk"], np.asarray(sheet1.mk, float)
+    v = q["v"] + at_marks(dry1[1] - dry0[1], c)
+    n = q["n"] + normals(dry1[0], c) - normals(dry0[0], c)
+    n = n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-20)
+    on = mk0 > 0
+    r = np.where(on, mk1 / np.maximum(mk0, 1e-30), 0.0)
+    Jn = (q["J"] * q["n"]).sum(-1)
+    Jt = q["J"] - Jn[..., None] * q["n"]
+    if model == "flow":
+        def give(v_, n_, mk, skin):                                 # `exchange` of flow3.h
+            s = v_ - q["u"]
+            sn = (s * n_).sum(-1)
+            a = q["over"] * mk
+            b = np.minimum(skin * mk * np.sqrt(np.linalg.norm(s - sn[..., None] * n_, axis=-1)), a)
+            return q["share"] * (((a - b) * sn)[..., None] * n_ + b[..., None] * s)
+        J = q["J"] + np.where(on[:, None], give(v, n, mk1, skin1) - give(q["v"], q["n"], mk0, q["skin"]), 0.0)
+    elif model == "load":
+        J = r[:, None] * (Jn[..., None] * n + Jt)
+    elif model == "local":
+        k1, k2, f1, f2 = _fit(q, T)
+        vn = (v * n).sum(-1)
+        g1, g2 = np.linalg.norm(v, axis=-1) * vn, (np.roll(vn, -1, 0) - np.roll(vn, 1, 0)) / (2 * T / len(vn))
+        J = r[:, None] * ((Jn + k1 * (g1 - f1) + k2 * (g2 - f2))[..., None] * n + Jt)
+    else:
+        raise ValueError(model)
+    new = (mk1 > 0) & ~on                                           # a marker that shows the fluid something now and did not: as much, a unit of what it shows, as the nearest that did
+    if new.any() and on.any():
+        near = nearest(on.reshape(q["shape"]))
+        J = np.where(new[:, None], (q["J"][:, near] / mk0[near][:, None]) * mk1[:, None], J)
+    return (J * w[..., None]).sum((0, 1)), float(((J * v).sum(-1) * w).sum())
+
+
+def readings(seen, base, D1, sums):
+    """`RAW` a changed design ``D1`` would have: ``sums`` {medium: (change of its sheets' mean impulse a step [3], change of their power to the
+    fluid)} in the solver's units; ``base``: the trial of the design that was seen.  The body's share stays; the watts go as the power to the
+    fluid goes."""
+    out = dict(weight=t3.weight(D1))
+    for medium, part in PARTS.items():
+        S = seen[medium]
+        dx, dt, rho = d3.units(D1, medium, S["cells"], S["T"])
+        J = S["J"].sum(0) + sums[medium][0]
+        force = float(np.linalg.norm(-J * S["mask"])) * S["copies"] * rho * dx ** 4 / dt ** 2
+        flow = (S["flow"].sum() + sums[medium][1]) * S["copies"] * rho * dx ** 5 / dt ** 3
+        watt = base[part]["watt"] / max(base[part]["flow"], 1e-30) * flow
+        out.update(dict(lift=force, watt=watt) if medium == "air" else dict(pull=force, watt_held=watt))
+    return [out[k] for k in RAW]
+
+
+def _print(D):
+    """What of a design decides its sheets, as bytes: (in both media, in air only, in water only)."""
+    both = [np.asarray(v, float).tobytes() for q in D.skins for v in (q.X, q.inside, q.mass, q.stiff, [q.hold, q.axis])] + [np.array([D.hard, D.areal, D.size, D.stiff, *D.body, D.lean, D.turn], float).tobytes()]
+    one = lambda m: b"".join([np.asarray(D.root[m], float).tobytes(), np.asarray(D.act[m], float).tobytes(), np.array([D.speed[m], D.beat[m]], float).tobytes()])
+    return b"".join(both), one("air"), one("water")
+
+
+def slopes(G, g, seen, base, lib, step=STEP, models=MODELS, some=None, say=False):
+    """For each of the genome's numbers (or those in ``some``) and each way of foretelling: `RAW` the design would have with that number moved
+    by ``step`` (by -step where the sheet then has other markers), [numbers, models, 5]; the step that was taken for each, 0 where none could
+    be or the number does nothing here [numbers]; and the base's own `RAW` [5].  ``seen``: {medium: ...} of the design `G.make(g)`, ``base``
+    its trial."""
+    g = np.asarray(g, float)
+    D0 = G.make(g)
+    p0 = _print(D0)
+    cells = seen["air"]["cells"]
+    idx = np.arange(G.n) if some is None else np.asarray(some)
+    zero = (np.zeros(3), 0.0)
+    r0 = np.array(readings(seen, base, D0, {m: zero for m in PARTS}))
+    out, took = np.tile(r0, (len(idx), len(models), 1)), np.zeros(len(idx))
+    here = {m: (sum((q["J"] * q["weight"][:, None, None]).sum((0, 1)) for q in seen[m]["sheets"]), sum(float(((q["J"] * q["v"]).sum(-1) * q["weight"][:, None]).sum()) for q in seen[m]["sheets"])) for m in PARTS}      # (the power as `foretell` adds it up: a phase's mean impulse times its mean velocity)
+    todo = [(j, +step) for j in range(len(idx))]
+    for _ in range(2):
+        cand = []
+        for j, h in todo:
+            x = g.copy()
+            x[idx[j]] += h
+            D = G.make(x)
+            p = _print(D)
+            ms = [m for m, own in (("air", p[1] != p0[1]), ("water", p[2] != p0[2])) if own or p[0] != p0[0]]
+            if ms:                                                  # (else: a number that does nothing here)
+                cand.append((j, h, D, ms))
+        got, bad = {j: {m: [zero] * len(models) for m in PARTS} for j, _, _, _ in cand}, set()
+        for medium in PARTS:
+            use = [(j, h, D) for j, h, D, ms in cand if medium in ms]
+            if not use:
+                continue
+            t0 = time.time()
+            dry = dry_many([D0] + [D for _, _, D in use], medium, lib, cells)
+            S = seen[medium]
+            for (j, h, D), d1 in zip(use, dry[1:]):
+                dx, dt, _ = d3.units(D, medium, cells, S["T"])
+                per = [[foretell(q, d0[1:], e1[1:], e1[0], skin_of(e1[0], d3.NU[medium] * dt / dx ** 2), S["T"], m) for m in models] for q, d0, e1 in zip(S["sheets"], dry[0], d1)]
+                if any(v is None for p in per for v in p):
+                    bad.add(j)
+                    continue
+                got[j][medium] = [(sum(p[i][0] for p in per) - here[medium][0], sum(p[i][1] for p in per) - here[medium][1]) for i in range(len(models))]
+            if say:
+                print(f"  {medium}: {len(use)} changed designs with no fluid, {time.time() - t0:.0f} s", flush=True)
+        for j, h, D, ms in cand:
+            if j in bad:
+                continue
+            for i in range(len(models)):
+                out[j, i] = readings(seen, base, D, {m: got[j][m][i] for m in PARTS})
+            took[j] = h
+        todo = [(j, -h) for j, h, _, _ in cand if j in bad]
+        if not todo:
+            break
+    return out, took, r0
+
+
+def estimate(out, took, r0, steps):
+    """What `slopes` says of the steps ``steps`` [k, numbers] of the genome, each number taken to act by itself and in proportion:
+    (`RAW` [k, models, 5], `numbers` of them [k, models, 4], `numbers` of the base [4])."""
+    slope = np.where(took[:, None, None] != 0, (out - r0) / np.where(took == 0, 1.0, took)[:, None, None], 0.0)      # [numbers, models, 5]
+    est = np.maximum(r0 + np.einsum("kn,nmr->kmr", np.asarray(steps, float), slope), 1e-12)
+    return est, numbers(est), numbers(r0)
+
+
+def uphill(out, took, r0, eps=1e-3):
+    """The slope in the genome of the logarithm of what the three numbers count together, as each way of foretelling has it: [models, numbers]."""
+    _, now, was = estimate(out, took, r0, np.eye(len(took)) * eps)
+    return (np.log(now[..., 3]) - np.log(was[3])).T / eps
+
+
+def unit(v):
+    return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-30)
+
+
+# ---------------------------------------------------------------- the estimate against the flow
+def steps_of(G, rng, k, length):
+    """``k`` steps as the search draws them (`evolve3.Normal.some`: in some of the blocks only), each of this length."""
+    N = ev.Normal(G.n, ev.blocks(G))
+    return np.array([unit(rng.normal(size=G.n) * N.some(rng)) * length for _ in range(k)])
+
+
+SAME = dict(air=(0.6, 0.3), held=(0.6, 0.3))                        # beats of the run that is made twice, watched and not
+
+
+def try_one(G, x0, b, cells=12.0, random=8, length=3.0, seed=0, beats=None, same=SAME, own=MODELS, opened=0, watched=None, keep=None, say=True):
+    """One design of a genome: watched, its slopes estimated, and steps tried in the flow: ``random`` as the search would draw them, and the one
+    that each way of foretelling in ``own`` likes best, all of one length.  A dict for `tell`.  ``same``: the beats of a run made twice, watched
+    and through `trial3.trial`, or None; ``opened``: with it the opening the maps like best and the same opening at so many other places are
+    tried in the same batch; ``watched``: (trials, what was seen) of the design, if it has been watched already; ``keep``: a dict that gets them."""
+    rng, t, sec = np.random.default_rng(seed), time.time(), {}
+    x0 = np.asarray(x0, float)
+    D0 = G.make(x0)
+    T0, seen = watched or observe([D0], b, cells, some=[0], beats=beats, say=say)
+    if keep is not None:
+        keep.update(T=T0, seen=seen)
+    sec["watched"], t = time.time() - t, time.time()
+    row = dict(name=G.name, cells=cells, length=length, x0=np.round(x0, 4).tolist(), faithful={m: faithful(seen[0][m]) for m in PARTS}, alone=raw(T0[0]), every=seen[0]["air"]["every"],
+               models=list(MODELS), first=FIRST)
+    if raw(T0[0]) is None:
+        return dict(row, failed="the design's own trial was not fine")
+    if same:
+        a, c = (raw(q[0]) for q in (observe([D0], b, cells, some=[0], beats=same)[0], t3.trial([D0], b, cells, parts=("air", "water"), beats=no_swim(same))))
+        row["same"], row["same_beats"] = float(np.max(np.abs(np.array(a) / np.array(c) - 1))), same
+        sec["twice"], t = time.time() - t, time.time()
+    out, took, r0 = slopes(G, x0, seen[0], T0[0], b, say=say)
+    grad = uphill(out, took, r0)
+    sec["slopes"], t = time.time() - t, time.time()
+    twin = np.zeros(G.n)
+    twin[int(np.argmax(np.abs(grad[MODELS.index(FIRST)])))] = 0.001
+    X = np.array([np.zeros(G.n), twin, *steps_of(G, rng, random, length), *(unit(grad[MODELS.index(m)]) * length for m in own)])
+    kinds = ["base", "twin"] + ["random"] * random + list(own)
+    C = candidates(G, x0, take_away(seen[0], T0[0])) if opened else []
+    if C:
+        X = np.concatenate([X, [C[0]["x"] - x0], *([elsewhere(G, C[0], rng) - x0] for _ in range(opened))])
+        kinds += ["picked"] + ["elsewhere"] * opened
+        row["opening"] = dict(at=C[0]["at"], radii=C[0]["radii"], foretold=C[0]["gain"], candidates=[dict(sheet=c["sheet"], at=c["at"], radii=c["radii"], gain=c["gain"]) for c in C])
+    D = [G.make(x0 + s) for s in X]
+    row["holes"] = [g3.count(d)[0] for d in D]
+    Q = t3.trial(D, b, cells, parts=("air", "water"), beats=no_swim(beats), say=say)
+    sec["tried"] = time.time() - t
+    est, _, _ = estimate(out, took, r0, X)
+    return dict(row, kinds=kinds, steps=np.round(X, 5).tolist(), real=[raw(q) for q in Q], est=est.tolist(), r0=r0.tolist(), grad=grad.tolist(), took=took.tolist(), out=out.tolist(), seconds=sec,
+                acts=int((took != 0).sum()), numbers=int(G.n), not_had=int(((took == 0) & np.array([_print(G.make(x0 + STEP * e)) != _print(D0) for e in np.eye(G.n)])).sum()))
+
+
+def groups_of(G):
+    """{shape, material, drives, machine: the genome's numbers of that kind}."""
+    out = {name: np.concatenate([np.arange(G.at[i, b].start, G.at[i, b].stop) for i in range(G.own) for b in blocks]) for name, blocks in GROUPS.items()}
+    out["machine"] = np.arange(G.at["machine"].start, G.at["machine"].stop)
+    return out
+
+
+def try_parts(row, b, lengths=(1.0,), model=FIRST, beats=None, say=True):
+    """After `try_one` (``row``: what it wrote): the way its estimate points, taken apart.  In the flow, steps of these lengths along the whole
+    estimated slope and along what each group of numbers has of it (shape, material, drives, the machine's own five), against what the slope
+    foretells of each.  This is not one of the bars: it says which part of the estimate the flow bears out."""
+    G = g3.Genome(row["name"])
+    x0, g = np.array(row["x0"]), np.array(row["grad"])[row["models"].index(model)]
+    kinds, X = ["base"], [np.zeros(G.n)]
+    for name, ix in dict(all=np.arange(G.n), **groups_of(G)).items():
+        part = np.zeros(G.n)
+        part[ix] = g[ix]
+        if np.linalg.norm(part) > 0:
+            for length in lengths:
+                kinds.append((name, length))
+                X.append(unit(part) * length)
+    Q = t3.trial([G.make(x0 + s) for s in X], b, row["cells"], parts=("air", "water"), beats=no_swim(beats), say=say)
+    R = [raw(q) for q in Q]
+    return dict(name=row["name"], cells=row["cells"], model=model, kinds=kinds, real=R, foretold=[float(s @ g) for s in X], slope=float(np.linalg.norm(g)),
+                share={name: float((g[ix] ** 2).sum() / (g ** 2).sum()) for name, ix in groups_of(G).items()})
+
+
+def tell_parts(rows, say=print):
+    """What `try_parts` found, a line a step: the logarithm of what the three numbers count together, foretold and in the flow; and what the
+    flow did to lift, watts in air and pull."""
+    for r in rows:
+        N, R = numbers(np.array([v if v else [np.nan] * 5 for v in r["real"]])), np.array([v if v else [np.nan] * 5 for v in r["real"]])
+        say(f"{r['name']} ({r['model']}; slope {r['slope']:.3f} a unit; its squared length by group: " + ", ".join(f"{k} {v:.2f}" for k, v in r["share"].items()) + ")")
+        for i, k in enumerate(r["kinds"][1:], 1):
+            d = np.log(R[i] / R[0])
+            say(f"   {k[0]:9s} length {k[1]:.1f}: foretold {r['foretold'][i]:+.4f}, in the flow {np.log(N[i, 3] / N[0, 3]):+.4f}   (lift {d[0]:+.3f}, watts in air {d[1]:+.3f}, pull {d[2]:+.3f})")
+
+
+def _rank(a):
+    return np.argsort(np.argsort(a)).astype(float)
+
+
+def spearman(a, b):
+    a, b = _rank(np.asarray(a)), _rank(np.asarray(b))
+    a, b = a - a.mean(), b - b.mean()
+    return float(a @ b / max(np.sqrt((a @ a) * (b @ b)), 1e-30))
+
+
+def read(row):
+    """Of what `try_one` wrote: for each way of foretelling the cosine between its slope and the one the flow's answers give, both in the space
+    of the steps tried (the random ones and its own); how many random steps its own step beat; and how what it foretold of each step goes with
+    what the flow gave."""
+    kinds, X, G = row["kinds"], np.array(row["steps"]), g3.Genome(row["name"])
+    ok = np.array([r is not None for r in row["real"]])
+    if not ok[0]:
+        return None
+    real = numbers(np.array([r if r is not None else [np.nan] * 5 for r in row["real"]]))
+    y = np.log(real) - np.log(real[0])                              # [k, 4]: the three numbers and what they count together
+    est, grad = numbers(np.array(row["est"])), np.array(row["grad"])
+    yh = np.log(est) - np.log(numbers(np.array(row["r0"])))         # [k, models, 4]
+    noise = np.abs(y[kinds.index("twin")]) if ok[kinds.index("twin")] else np.full(4, np.nan)
+    ran = [i for i, k in enumerate(kinds) if k == "random" and ok[i]]
+    group = groups_of(G)
+    out = dict(name=row["name"], noise=noise.tolist(), faithful=row["faithful"], same=row.get("same"), base=real[0].tolist(), random=y[ran, 3].tolist(), models={})
+    for mi, model in enumerate(row["models"]):
+        tried = model in kinds
+        own = kinds.index(model if tried else row["first"])
+        use = ran + ([own] if ok[own] else [])
+        P = np.linalg.pinv(X[use])
+        a, e = P @ y[use, 3], P @ (X[use] @ grad[mi])
+        big = [i for i in use if abs(y[i, 3]) > 3 * noise[3]]
+        q = dict(cosine=float(a @ e / max(np.linalg.norm(a) * np.linalg.norm(e), 1e-30)), own=float(y[own, 3]) if ok[own] and tried else None, foretold=float(yh[own, mi, 3]) if tried else None,
+                 wins=int(sum(y[own, 3] > y[i, 3] for i in ran)) if ok[own] and tried else 0, of=len(ran) if tried else 0, rank=spearman(yh[use, mi, 3], y[use, 3]),
+                 signs=(int(sum(np.sign(yh[i, mi, 3]) == np.sign(y[i, 3]) for i in big)), len(big)), parts={})
+        raw_y, raw_h = np.log(np.array([row["real"][i] for i in use])) - np.log(np.array(row["real"][0])), np.log(np.array(row["est"])[use, mi]) - np.log(np.array(row["r0"]))
+        for c, what in enumerate(RAW[:3]):
+            q["parts"][what] = dict(rank=spearman(raw_h[:, c], raw_y[:, c]), signs=int(sum(np.sign(raw_h[:, c]) == np.sign(raw_y[:, c]))), of=len(use))
+        q["by_group"] = [[float(X[i][ix] @ grad[mi][ix]) for ix in group.values()] + [float(y[i, 3])] for i in use]
+        out["models"][model] = q
+    return out
+
+
+def tell(rows, say=print):
+    """The bars of PREREG_OBSERVE3.md, 1 and 2, read on what `try` or `pilot` wrote.  Returns the figures."""
+    R = [r for r in (read(q) for q in rows if "kinds" in q) if r]
+    failed = [q["name"] for q in rows if "kinds" not in q]
+    worst = dict(impulse=max(max(v[0] for v in r["faithful"].values()) for r in R), power=max(max(v[1] for v in r["faithful"].values()) for r in R), same=max((r["same"] for r in R if r["same"] is not None), default=None))
+    say(f"{len(R)} designs read" + (f", {len(failed)} failed ({', '.join(failed)})" if failed else ""))
+    say(f"1. the record against the solver's own sums, the worst of all: impulse off by {worst['impulse']:.2%} (bar 3%), power to the fluid by {worst['power']:.2%} (bar 5%); "
+        + ("no unwatched twin was run" if worst["same"] is None else f"watched against unwatched, the three numbers differ by at most {worst['same']:.1e} (bar 1e-9)"))
+    for r in R:
+        say(f"   {r['name']}: three numbers {r['base'][0]:.3f} {r['base'][1]:.3f} {r['base'][2]:.3f}, together {r['base'][3]:.4f}; noise of its logarithm {r['noise'][3]:.1e}; random steps moved it by "
+            + " ".join(f"{v:+.3f}" for v in r["random"]))
+    out = dict(worst=worst, models={}, designs=R, failed=failed)
+    for model in R[0]["models"]:
+        q = [r["models"][model] for r in R]
+        cos, wins, of = [v["cosine"] for v in q], sum(v["wins"] for v in q), sum(v["of"] for v in q)
+        B = np.array([v for u in q for v in u["by_group"]])
+        coef, *_ = np.linalg.lstsq(B[:, :-1], B[:, -1], rcond=None)
+        res = B[:, -1] - B[:, :-1] @ coef
+        cov = np.linalg.pinv(B[:, :-1].T @ B[:, :-1]) * (res @ res) / max(len(B) - B.shape[1] + 1, 1)
+        parts = {w: (float(np.median([v["parts"][w]["rank"] for v in q])), sum(v["parts"][w]["signs"] for v in q), sum(v["parts"][w]["of"] for v in q)) for w in RAW[:3]}
+        out["models"][model] = dict(cosine=cos, median=float(np.median(cos)), wins=wins, of=of, rank=[v["rank"] for v in q], signs=(sum(v["signs"][0] for v in q), sum(v["signs"][1] for v in q)),
+                                    own=[v["own"] for v in q], foretold=[v["foretold"] for v in q], parts=parts, by_group={k: (float(c), float(np.sqrt(max(cov[i, i], 0)))) for i, (k, c) in enumerate(zip([*GROUPS, "machine"], coef))})
+        m = out["models"][model]
+        say(f"2. {model}{' (the one the bars are read on)' if model == FIRST else ''}: cosine {' '.join(f'{c:+.2f}' for c in cos)}, median {m['median']:+.2f}; its own step beat {wins} of {of} random steps "
+            f"({wins / max(of, 1):.2f}); it moved the logarithm by {' '.join('  -  ' if v is None else f'{v:+.3f}' for v in m['own'])} (foretold {' '.join('  -  ' if v is None else f'{v:+.3f}' for v in m['foretold'])}); "
+            f"rank correlation {' '.join(f'{v:+.2f}' for v in m['rank'])}; signs agree in {m['signs'][0]} of {m['signs'][1]} steps beyond three times the noise")
+        say("   by part (median rank correlation; signs that agree): " + "; ".join(f"{w} {v[0]:+.2f}, {v[1]}/{v[2]}" for w, v in parts.items()))
+        say("   what the flow gave for each unit foretold from a group of numbers (1: as foretold; 0: nothing of it): " + "; ".join(f"{k} {c:+.2f} +- {s:.2f}" for k, (c, s) in m["by_group"].items()))
+    f = out["models"].get(FIRST)
+    if f:
+        share = f["wins"] / max(f["of"], 1)
+        out["verdict"] = "adopt" if f["median"] > 0.3 and share >= 0.7 else "no use" if f["median"] < 0.1 else "between: not adopted"
+        say(f"bar 2 on {FIRST}: median cosine {f['median']:+.2f} (adopt above 0.3, no use below 0.1), its step beat {share:.2f} of the random ones (adopt from 0.7): {out['verdict']}")
+    return out
+
+
+# ---------------------------------------------------------------- using it: the search's draws, and openings to try
+def smooth(G):
+    """The genome's numbers that act little by little (all but the openings')."""
+    on = np.ones(G.n, bool)
+    for i in range(G.own):
+        on[G.at[i, "holes"]] = False
+    return on
+
+
+def guide(S, b, cells=12.0, beats=None, say=False):
+    """Give every start of a search the way its worth is foretold to grow from where its draws are centred now (`evolve3.Kind.way`, which
+    `evolve3.Kind.ask` hands to `evolve3.Normal.draw`): one watched run and its slopes a start.  A start whose centre fails gets none.
+    Only the three numbers of a held machine are in it."""
+    for n, k in S.kinds.items():
+        T, seen = observe([k.G.make(k.cma.m)], b, cells, some=[0], beats=beats, say=say)
+        if raw(T[0]) is None:
+            k.way = None
+            continue
+        g = uphill(*slopes(k.G, k.cma.m, seen[0], T[0], b, say=say))[MODELS.index(FIRST)]
+        k.way = unit(g * smooth(k.G))
+
+
+def candidates(G, x, away, most=3, least=0.03, widest=0.15):
+    """Openings to try, the most promising first: where `take_away` says that taking material away gains most.  Each is an ellipse of the
+    genome's own (three a sheet), laid over a patch where the gain is positive and as large as the patch allows.  [dict(x: the genome with the
+    opening, sheet, at: (span, chord) in the patch's own coordinates, radii, gain: what the patch is foretold to give)]."""
+    from scipy.ndimage import gaussian_filter, label
+    out = []
+    for i, o in enumerate(away[:G.own]):
+        um, vm = o["at"]
+        gain = np.where(o["there"], o["gain"] * o["area"], 0.0)     # of each marker
+        soft = gaussian_filter(gain, (0.04 * len(um), 0.06 * len(vm)), mode="constant")
+        patches, k = label((soft > 0) & o["there"])
+        for p in range(1, k + 1):
+            on = patches == p
+            w = np.where(on, np.maximum(gain, 0), 0.0)
+            if w.sum() <= 0:
+                continue
+            cu, cv = float((w.sum(1) @ um) / w.sum()), float((w.sum(0) @ vm) / w.sum())
+            ru, rv = float(np.sqrt((w.sum(1) @ (um - cu) ** 2) / w.sum())), float(np.sqrt((w.sum(0) @ (vm - cv) ** 2) / w.sum()))
+            out.append(dict(sheet=i, at=(cu, cv), spread=(ru, rv), gain=float(gain[on].sum())))
+    out.sort(key=lambda c: -c["gain"])
+    used, X = {}, []
+    for c in out:
+        i = c["sheet"]
+        free = [h for h in range(3) if h not in used.get(i, [])]
+        if not free or len(X) == most:
+            continue
+        h = min(free, key=lambda h: abs((0.3, 0.55, 0.8)[h] - c["at"][0]))
+        used.setdefault(i, []).append(h)
+        skin = G.make(x).skins[i]
+        mid = skin.X[:, d3.RV // 2]
+        span = float(np.linalg.norm(np.diff(mid, axis=0), axis=-1).sum())
+        chord = float(np.interp(c["at"][0], d3.U, np.linalg.norm(skin.X[:, -1] - skin.X[:, 0], axis=-1)))
+        r = np.clip([1.5 * c["spread"][0] * span, 1.5 * c["spread"][1] * chord], least, widest)     # the ellipse's half-axes, in wing lengths
+        y = np.array(x, float)
+        a = G.at[i, "holes"].start + 5 * h
+        y[a:a + 5] = [(c["at"][0] - (0.3, 0.55, 0.8)[h]) / 0.12, (c["at"][1] - 0.5) / 0.18, (r[0] + 0.09) / 0.06, (r[1] + 0.09) / 0.06, 0.0]
+        X.append(dict(c, x=y, hole=h, radii=r.tolist()))
+    return X
+
+
+def edges(G, x, away, cells, most=3, step=2.0):
+    """Places where the outline is to be moved, the most promising first: out where `take_away` says more material next to the edge would
+    gain, in where the material at the edge is foretold to cost.  Each is one number of the genome's edge field (7 along the span by 5 along
+    the chord) moved by ``step`` one way or the other; what it gains is read off the sheet it makes at ``cells`` a wing length: the area each
+    marker then shows the fluid, more or less, times what `take_away` has for that place.  A number that moves nothing the solver sees at
+    this many cells is no candidate.
+    [dict(x: the genome, sheet, at: (span, chord) of the middle of the number's bump, grow: whether the fluid is shown more, gain)]."""
+    out, x = [], np.asarray(x, float)
+    D0 = G.make(x)
+    dx = D0.size / cells
+    base = d3.machine(D0, "air", cells, (0, 0, 0))["sheets"]
+    for i, o in enumerate(away[:G.own]):
+        per = np.where(o["there"], -o["gain"], o["gain"]).reshape(-1)       # what a square metre more would give, at every marker
+        for c in range(35):
+            for way in (step, -step):
+                y = x.copy()
+                y[G.at[i, "edge"].start + c] += way
+                sh = d3.machine(G.make(y), "air", cells, (0, 0, 0))["sheets"][i]
+                if (sh.n1, sh.n2, tuple(sh.q)) != (base[i].n1, base[i].n2, tuple(base[i].q)):
+                    continue
+                more = (np.asarray(sh.mk, float) - np.asarray(base[i].mk, float)) * dx * dx
+                gain = float(more @ per)
+                if gain > 0:
+                    out.append(dict(x=y, sheet=i, at=(c // 5 / 6, c % 5 / 4), grow=bool(more.sum() > 0), gain=gain, area=float(more.sum())))
+    return sorted(out, key=lambda c: -c["gain"])[:most]
+
+
+def elsewhere(G, c, rng):
+    """The same opening as a candidate's, somewhere else on its sheet."""
+    y = np.array(c["x"], float)
+    a = G.at[c["sheet"], "holes"].start + 5 * c["hole"]
+    y[a:a + 2] = [rng.uniform(-2.0, 2.0), rng.uniform(-1.5, 1.5)]
+    return y
+
+
+def try_open(G, x0, b, cells=12.0, beats=None, seed=0, others=3, say=True):
+    """In the flow: the opening the maps like best, and the same opening at ``others`` other places."""
+    rng = np.random.default_rng(seed)
+    x0 = np.asarray(x0, float)
+    T0, seen = observe([G.make(x0)], b, cells, some=[0], beats=beats, say=say)
+    C = candidates(G, x0, take_away(seen[0], T0[0]))
+    if not C:
+        return dict(name=G.name, cells=cells, none="the maps find no place where taking material away is foretold to gain")
+    X = [x0, C[0]["x"]] + [elsewhere(G, C[0], rng) for _ in range(others)]
+    Q = t3.trial([G.make(x) for x in X], b, cells, parts=("air", "water"), beats=no_swim(beats), say=say)
+    N = [None if raw(q) is None else numbers(raw(q)).tolist() for q in Q]
+    return dict(name=G.name, cells=cells, at=C[0]["at"], radii=C[0]["radii"], foretold=C[0]["gain"], numbers=N, kinds=["base", "picked"] + ["elsewhere"] * others,
+                holes=[g3.count(G.make(x))[0] for x in X], candidates=[dict(sheet=c["sheet"], at=c["at"], radii=c["radii"], gain=c["gain"]) for c in C])
+
+
+# ---------------------------------------------------------------- the guided draw on made-up landscapes
+def made_slope(made, name, x):
+    """The slope of the logarithm of the worth of a made-up landscape (`evolve3.Made`) at ``x``, its noise left out."""
+    g, h, y, w, o = made.of[name]
+    L = y + g @ x - 0.5 * h @ x ** 2 + made.rough * (2 / 60) ** 0.5 * np.cos(w @ x + o).sum(1)
+    dL = g - h * x - made.rough * (2 / 60) ** 0.5 * np.einsum("ck,ckn->cn", np.sin(w @ x + o), w)
+    return ((ev.STEEP * (1 - ev.counts_of(L)))[:, None] * dL).mean(0)
+
+
+def with_cosine(true, cosine, rng):
+    """A unit vector at this cosine to ``true``."""
+    t = unit(true)
+    r = rng.normal(size=len(t))
+    r = unit(r - (r @ t) * t)
+    return cosine * t + np.sqrt(1 - cosine ** 2) * r
+
+
+def made_run(seed, cosine=None, rounds=12, each=16, names=("hawkmoth",), share=None):
+    """The search on a made-up landscape, ``rounds`` of ``each`` designs a start; with ``cosine`` its draws are guided by a way at that cosine to
+    the landscape's own slope where the draws are centred.  The best worth found."""
+    import tempfile
+    S = ev.Search(tempfile.mkdtemp(), list(names), seed=seed)
+    made = ev.Made(S.kinds, seed)
+    r = np.random.default_rng(seed + 77)
+    for _ in range(rounds):
+        for n, k in S.kinds.items():
+            k.way = None if cosine is None else with_cosine(made_slope(made, n, k.cma.m), cosine, r)
+            if share is not None:
+                k.share = share
+        S.step(None, each, made)
+    return max(q["worth"] for k in S.kinds.values() for q in k.Q if q.get("worth") is not None)
+
+
+def made_trial(seeds=range(8), rounds=12, each=16, names=("hawkmoth",), cosines=(0.5, 0.0), share=None, say=print):
+    """PREREG_OBSERVE3.md, 3: plain against guided on the same landscapes and seeds."""
+    out = dict(plain=[made_run(s, None, rounds, each, names) for s in seeds])
+    say("plain  " + " ".join(f"{v:.4f}" for v in out["plain"]))
+    for c in cosines:
+        out[str(c)] = [made_run(s, c, rounds, each, names, share) for s in seeds]
+        say(f"cos {c}" + " " + " ".join(f"{v:.4f}" for v in out[str(c)]) + f"   higher in {sum(a > b for a, b in zip(out[str(c)], out['plain']))} of {len(out['plain'])}, median over plain's {np.median(out[str(c)]) / np.median(out['plain']):.3f}")
+    return out
+
+
+# ---------------------------------------------------------------- pictures
+def picture(name, T, seen, path, note=""):
+    """The maps of one design, both media, as a picture; and what taking material away is foretold to do."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib import font_manager
+    for f in ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc"):
+        if Path(f).exists():
+            font_manager.fontManager.addfont(f)
+            plt.rcParams["font.family"] = font_manager.FontProperties(fname=f).get_name()
+    plt.rcParams["axes.unicode_minus"] = False
+    M = {m: maps(seen[m]) for m in PARTS}
+    away = take_away(seen, T)
+    K = len(M["air"])
+    copies = seen["air"]["copies"]                                  # (a place's share is the whole machine's: over its images, the load on a square centimetre of one sheet)
+    cols = [("force", "這一塊翼面沿計分方向的力（每平方公分，毫牛頓）", 1e3 / 1e4 / copies, "RdBu_r", True), ("power", "這一塊翼面交給流體的功率（每平方公分，毫瓦）", 1e3 / 1e4 / copies, "PuOr_r", True),
+            ("against", "力方向相反的時刻還在付出的功率（每平方公分，毫瓦）", 1e3 / 1e4 / copies, "Reds", False)]
+    fig, ax = plt.subplots(2 * K + K, 5, figsize=(22, 3.6 * 3 * K), squeeze=False)
+    medium_name = dict(air="空氣中（懸停）", water="水中（身體固定）")
+    for k in range(K):
+        for r, m in enumerate(PARTS):
+            q, row = M[m][k], ax[3 * k + r]
+            um, vm = q["at"]
+            there = q["area"] > 0
+            for a, (key, title, scale, cmap, signed) in zip(row, cols):
+                z = np.where(there, q[key] / np.maximum(q["area"], 1e-30) * scale, np.nan)
+                top = np.nanpercentile(np.abs(z), 98) if np.isfinite(z).any() else 1.0
+                im = a.pcolormesh(um, vm, z.T, cmap=cmap, vmin=-top if signed else 0, vmax=top, shading="nearest")
+                a.set_facecolor("0.85")
+                a.invert_yaxis()
+                a.set_xlabel("翼展位置（0 翼根，1 翼尖）"); a.set_ylabel("翼弦位置（0 前緣，1 後緣）")
+                a.set_title(f"翼面 {k + 1}，{medium_name[m]}\n{title}", fontsize=10)
+                fig.colorbar(im, ax=a, shrink=0.85)
+            ph = (np.arange(q["force_phase"].shape[0]) + 0.5) / q["force_phase"].shape[0]
+            for a, key, title, cmap in ((row[3], "force_phase", "各相位、各翼展位置沿計分方向的力（整台機構，毫牛頓）", "RdBu_r"), (row[4], "power_phase", "各相位、各翼展位置交給流體的功率（整台機構，毫瓦）", "PuOr_r")):
+                z = q[key] * 1e3
+                top = np.percentile(np.abs(z), 99) or 1.0
+                im = a.pcolormesh(ph, um, z.T, cmap=cmap, vmin=-top, vmax=top, shading="nearest")
+                a.set_xlabel("一拍裡的相位（0 到 1）"); a.set_ylabel("翼展位置（0 翼根，1 翼尖）")
+                a.set_title(f"翼面 {k + 1}，{medium_name[m]}\n{title}", fontsize=10)
+                fig.colorbar(im, ax=a, shrink=0.85)
+        row = ax[3 * k + 2]
+        o = away[k]
+        um, vm = o["at"]
+        z = o["gain"] * 1e-4 * 100                                  # per cm2, in percent of the worth
+        top = np.percentile(np.abs(z), 98) or 1.0
+        im = row[0].pcolormesh(um, vm, np.where(o["there"], z, np.nan).T, cmap="RdBu_r", vmin=-top, vmax=top, shading="nearest")
+        row[0].set_facecolor("0.85"); row[0].invert_yaxis()
+        row[0].set_xlabel("翼展位置（0 翼根，1 翼尖）"); row[0].set_ylabel("翼弦位置（0 前緣，1 後緣）")
+        row[0].set_title(f"翼面 {k + 1}：每片翼在這裡拿掉一平方公分，\n三項分數合計的估計變化（%）\n紅：拿掉有利；藍：拿掉吃虧（流場當成不變）", fontsize=9)
+        fig.colorbar(im, ax=row[0], shrink=0.85)
+        from scipy.ndimage import binary_dilation
+        edge = binary_dilation(o["there"], iterations=1) & ~o["there"]
+        im = row[1].pcolormesh(um, vm, np.where(edge, z, np.nan).T, cmap="RdBu_r", vmin=-top, vmax=top, shading="nearest")
+        row[1].set_facecolor("0.85"); row[1].invert_yaxis()
+        row[1].set_xlabel("翼展位置（0 翼根，1 翼尖）"); row[1].set_ylabel("翼弦位置（0 前緣，1 後緣）")
+        row[1].set_title(f"翼面 {k + 1}：緊鄰邊緣、原本沒有材料處，\n每片翼補上一平方公分的估計變化（%）\n（照最近一塊有材料處的受力推算；紅：補上有利）", fontsize=9)
+        fig.colorbar(im, ax=row[1], shrink=0.85)
+        for m, a in zip(PARTS, row[2:4]):
+            q = M[m][k]
+            ph = (np.arange(len(q["work"])) + 0.5) / len(q["work"])
+            a.plot(ph, q["work"][:, 0] * 1e3, label="驅動付出的功率（只算正的）")
+            a.plot(ph, q["work"][:, 1] * 1e3, label="驅動的淨功率")
+            a.plot(ph, q["power_phase"].sum(1) * 1e3, label="交給流體的功率")
+            a.axhline(0, color="0.6", lw=0.6)
+            a.set_xlabel("一拍裡的相位（0 到 1）"); a.set_ylabel("毫瓦")
+            a.set_title(f"翼面 {k + 1}，{medium_name[m]}：各相位的功率", fontsize=10)
+            a.legend(fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=3, frameon=False)
+        row[4].axis("off")
+        n3 = three(T)
+        row[4].text(0.0, 0.95, f"{name}\n升力÷體重 {n3['lift_weight']:.3f}\n每瓦升力 {n3['lift_watt']:.3f} N/W\n水中拉力÷體重 {n3['pull_weight']:.3f}\n三項合計 {n3['three']:.4f}\n{note}", va="top", fontsize=11, transform=row[4].transAxes)
+    fig.tight_layout()
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
+
+
+def save_maps(name, b, out, cells=12.0, beats=None, x=None, watched=None):
+    """Watch a start (or the design ``x`` of its genome) and write its maps: an .npz and a picture.  ``watched``: (trials, what was seen), if
+    it has been watched already."""
+    G = g3.Genome(name)
+    T, seen = watched or observe([G.make(np.zeros(G.n) if x is None else x)], b, cells, some=[0], beats=beats, say=True)
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    keep = {}
+    for m in PARTS:
+        for k, q in enumerate(maps(seen[0][m])):
+            keep.update({f"{m}_{k}_{w}": v for w, v in q.items() if w != "at"}, **{f"{m}_{k}_span": q["at"][0], f"{m}_{k}_chord": q["at"][1]})
+    for k, o in enumerate(take_away(seen[0], T[0])):
+        keep[f"away_{k}"] = o["gain"]
+    np.savez_compressed(out / f"{name}_{int(cells)}.npz", **keep)
+    fid = {m: faithful(seen[0][m]) for m in PARTS}
+    picture(name, T[0], seen[0], out / f"{name}_{int(cells)}.png", note=f"每翼長 {int(cells)} 格；記錄與求解器自己的總和相差：\n空氣 衝量 {fid['air'][0]:.1%}、功率 {fid['air'][1]:.1%}\n水 衝量 {fid['water'][0]:.1%}、功率 {fid['water'][1]:.1%}")
+    return T[0], seen[0], fid
+
+
+# ---------------------------------------------------------------- the pilot, for the card
+def elites(folder, most=20):
+    """The best of a search's archive, a start's share of them as even as the archive allows: [(name, genome's numbers, worth)]."""
+    S = ev.Search(folder)
+    A = sorted(((n, np.asarray(S.kinds[n].X[i], float), q["worth"]) for (n, _), (i, q) in S.archive().items()), key=lambda v: -v[2])
+    by = {}
+    for v in A:
+        by.setdefault(v[0], []).append(v)
+    out = []
+    while len(out) < most and any(by.values()):
+        for n in list(by):
+            if by[n] and len(out) < most:
+                out.append(by[n].pop(0))
+    return out
+
+
+def seconds_on_card(n, random, flow=0.8, alone=3.0, twice=2.0, step=0.0025, build=0.25, processes=8, numbers=310, cells=48.0):
+    """What the pilot is likely to cost on the card, s, and its parts: ``n`` designs, each watched alone, run twice for a short while, its
+    slopes found with no fluid, and 2 + ``random`` + one step for each way of foretelling tried in one batch.
+    ``flow``: seconds a design of a batch for the air and the held part (the search's own log, results/evo/a.log, 2026-12-23: 24 designs in 5.6
+    to 11.5 s in air and in 6 to 20 s in water, of which two fifths are the held part; a batch of 15 fills the card less); ``alone`` and
+    ``twice``: a design alone, not measured; ``step``: seconds a step of all the changed designs' sheets with no fluid, not measured on the
+    card; ``build``: seconds to build a machine, over ``processes``; ``numbers``: changed designs, both media together."""
+    T = d3.period(t3.begin("hawkmoth"), "air", cells, t3.TIP)
+    parts = dict(watched=alone, twice=twice, no_fluid=2 * 2.0 * T * step + numbers * build / processes, tried=(2 + random + len(MODELS)) * flow)
+    return n * sum(parts.values()), {k: n * v for k, v in parts.items()}
+
+
+def pilot(folder, out, b, most=20, random=10, cells=48.0, length=3.0, seconds=1e9):
+    """`try_one` for the best of a search's archive; what is done is written after each.  ``seconds``: no design is begun that would not be
+    done by then, going by the slowest so far (the card is paid by the second)."""
+    rows, began, slowest = [], time.time(), 0.0
+    for i, (name, x, worth) in enumerate(elites(folder, most)):
+        if time.time() - began + slowest > seconds:
+            print(f"stopped before design {i}: {time.time() - began:.0f} s gone of {seconds:.0f}", flush=True)
+            break
+        t = time.time()
+        rows.append(dict(try_one(g3.Genome(name), x, b, cells, random, length, seed=i, say=False), worth=worth))
+        slowest = max(slowest, time.time() - t)
+        print(f"{i}: {name} (worth {worth:.3f}), {time.time() - t:.0f} s: " + ", ".join(f"{w} {v:.0f}" for w, v in rows[-1].get("seconds", {}).items()), flush=True)
+        Path(out).write_text(json.dumps(rows))
+    return rows
+
+
+if __name__ == "__main__":
+    what, *arg = sys.argv[1:]
+    k = dict(a.split("=") for a in arg if "=" in a)
+    arg = [a for a in arg if "=" not in a]
+    cells = float(k.get("cells", 48 if what == "pilot" else 12))
+    if what == "tell":
+        tell([r for p in arg for r in (lambda v: v if isinstance(v, list) else [v])(json.loads(Path(p).read_text()))])
+    elif what == "made":
+        Path(arg[0]).write_text(json.dumps(made_trial(range(int(k.get("seeds", 8))), int(k.get("rounds", 12)), share=float(k["share"]) if "share" in k else None)))
+    elif what == "cost":
+        sec, parts = seconds_on_card(int(k.get("elites", 20)), int(k.get("random", 10)), cells=cells)
+        print(f"about {sec:.0f} s on the card: " + ", ".join(f"{w} {v:.0f}" for w, v in parts.items()) + "; the part with no fluid and the runs of one design alone have not been timed there")
+    else:
+        b = t3.ready() if what == "pilot" else f3.Cpu(1, sheets=2)
+        if what == "maps":
+            import pickle
+            save_maps(arg[0], b, arg[1], cells, watched=pickle.loads(Path(k["watched"]).read_bytes()) if "watched" in k else None)
+        elif what == "try":
+            import pickle
+            G, keep, was = g3.Genome(arg[0]), {}, Path(k["watched"]) if "watched" in k else None
+            r = try_one(G, np.zeros(G.n), b, cells, int(k.get("random", 8)), float(k.get("length", 3.0)), seed=int(k.get("seed", 0)), own=tuple(k["own"].split(",")) if "own" in k else MODELS,
+                        opened=int(k.get("opened", 0)), watched=pickle.loads(was.read_bytes()) if was and was.exists() else None, keep=keep)
+            Path(arg[1]).write_text(json.dumps(r))
+            if was and not was.exists():
+                was.write_bytes(pickle.dumps((keep["T"], keep["seen"])))
+            tell([r])
+        elif what == "parts":
+            r = try_parts(json.loads(Path(arg[0]).read_text()), b, tuple(float(v) for v in k.get("lengths", "1.0").split(",")))
+            Path(arg[1]).write_text(json.dumps(r))
+            tell_parts([r])
+        elif what == "open":
+            r = try_open(g3.Genome(arg[0]), np.zeros(g3.Genome(arg[0]).n), b, cells, seed=int(k.get("seed", 0)))
+            Path(arg[1]).write_text(json.dumps(r))
+            print(json.dumps(r, indent=1))
+        elif what == "pilot":
+            sec, parts = seconds_on_card(int(k.get("elites", 20)), int(k.get("random", 10)), cells=cells)
+            print(f"about {sec:.0f} s on the card: " + ", ".join(f"{w} {v:.0f}" for w, v in parts.items()) + "; the part with no fluid and the runs of one design alone have not been timed there", flush=True)
+            tell(pilot(arg[0], arg[1], b, int(k.get("elites", 20)), int(k.get("random", 10)), cells, float(k.get("length", 3.0)), float(k.get("seconds", 1e9))))
