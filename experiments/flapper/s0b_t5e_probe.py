@@ -185,7 +185,7 @@ def mission4(job) -> dict:
     tr, phases_out, ev = [], [], {}
     clamped_total = 0
     t_end = job.get("T", 200.0)
-    spike_thr, spikes, at_prev = job.get("spike_thr", 40.0), [], np.zeros(len(mc.aid))
+    spike_thr, spikes = job.get("spike_thr", 40.0), []
     abort = None
     q_prev = q_now.copy()
     _ft = np.zeros(6)
@@ -218,7 +218,7 @@ def mission4(job) -> dict:
     for pi, ph in enumerate(job["phases"]):
         kind = ph["kind"]
         t0 = mc.t
-        st = dict(i=pi, kind=kind, t0=t0, clamped=0, tq={r: 0.0 for r in roles}, contact=0.0, contact_wing=0.0,
+        st = dict(i=pi, kind=kind, t0=t0, clamped=0, E_net=0.0, E_draw=0.0, E_copper=0.0, tq={r: 0.0 for r in roles}, contact=0.0, contact_wing=0.0,
                   contact_float=0.0, contact_other=0.0, wet_main_max=0, com0=mc.com().tolist(), att0=list(att()),
                   fill0=mc.fill)
         q_from = q_prev.copy()
@@ -386,6 +386,7 @@ def mission4(job) -> dict:
         gr = dict(n=0, ncon=0, wing=0.0, skid=0.0, air=0, air_max=0, peak=0.0, ww_min=9.0, pk_wing=0.0, pk_skid=0.0, touches=[]) if job.get("ground_read") else None
         done = False
         k = 0
+        aN, aC, aD, aT = np.zeros(n), np.zeros(n), np.zeros(n), np.zeros(n)      # by hinge: net, copper, drawn, peak torque
         while not done:
             t = mc.t
             tp = t - t0
@@ -842,19 +843,23 @@ def mission4(job) -> dict:
                 im_ = Image.fromarray(f_r.render())
                 ImageDraw.Draw(im_).text((14, 12), f"{job['id']}   t {mc.t:6.1f} s   {key_ if kind != 'fly' else 'fly: ' + key_}   speed x{sp_:g}   "
                                                    f"CoM x {c_[0]:.1f} y {c_[1]:.1f} z {c_[2]:.2f} m", fill=(255, 255, 255))
+                if callable(film.get("caption")):               # film_t5e.py: its own text under the same frame
+                    im_ = film["caption"](im_, dict(phase=pi, kind=kind, sub=sub if kind == "fly" else None, t=mc.t, speed=sp_, com=c_))
                 f_w.append_data(np.asarray(im_))
                 f_n += 1
             q_prev = q
             k += 1
-            af = np.abs(d.actuator_force[mc.aid])
-            if af.max() > spike_thr and len(spikes) < 40 and (not spikes or mc.t - spikes[-1]["t"] > 0.02):
+            af = np.abs(mc.tau)
+            if len(spikes) < 40 and af.max() > spike_thr and (not spikes or mc.t - spikes[-1]["t"] > 0.02):
                 n_ = int(af.argmax())
-                spikes.append(dict(t=round(mc.t, 4), phase=pi, joint=int(n_), role=str(mc.role[n_]), tau=float(d.actuator_force[mc.aid][n_]),
+                spikes.append(dict(t=round(mc.t, 4), phase=pi, joint=int(n_), role=str(mc.role[n_]), tau=float(mc.tau[n_]),
                                    q=float(d.qpos[mc.qad][n_]), qd=float(d.qvel[mc.dof][n_]), q_target=float(q[n_]),
-                                   at_limit=bool(mc.at_limit[n_] > at_prev[n_]), sub=sub if kind == "fly" else None))
-            at_prev = mc.at_limit.copy()
-            for r_ in roles:
-                st["tq"][r_] = max(st["tq"][r_], float(af[mc.role == r_].max()))
+                                   at_limit=bool(mc.lim[n_]), sub=sub if kind == "fly" else None))
+            dE_ = mc.dE                                        # electrical, copper loss in it (mission.step)
+            aN += dE_
+            aC += dE_ - mc.dS
+            aD += np.maximum(dE_, 0.0)                         # nothing given back by a motor that is driven
+            np.maximum(aT, af, out=aT)
             if s.diag.clamped:
                 st["clamped"] += 1
                 clamped_total += 1
@@ -941,6 +946,8 @@ def mission4(job) -> dict:
                 abort = dict(t=mc.t, why="qacc", phase=pi)
             if abort or mc.t >= t_end:
                 done = True
+        st.update(E_net=float(aN.sum()), E_copper=float(aC.sum()), E_draw=float(aD.sum()), tq={r_: float(aT[mc.role == r_].max()) for r_ in roles},
+                  E_draw_role={r_: float(aD[mc.role == r_].sum()) for r_ in roles}, E_copper_role={r_: float(aC[mc.role == r_].sum()) for r_ in roles})
         if kind == "surface" and bal.get("mode") == "heave":
             st["heave_stage_end"] = bal["stage"]
             st["rest"] = ev.get("rest")

@@ -144,6 +144,10 @@ def _hooks(g, xp, m_cap, m_pt, x_pt):
 def _build(domain, g, xp, m_cap, m_pt, x_pt, motor="x4", **kw):
     xh, ph = _hooks(g, xp, m_cap, m_pt, x_pt)
     fr = tuple(g["feather_range"]) if g.get("feather_range") else FEATHER
+    over = {k: g[k] for k in ("wing_length", "wing_chord", "hind_u", "shoulder_u") if k in g}      # absent: T4's own wing pair
+    if over:
+        import s0b_machine as S0
+        kw.setdefault("body", dict(S0.body_t4(), **over))
     mc = T.make(domain, b=None, motor=motor, root_cut=ROOT_CUT, sweep_range_deg=SWEEP, feather_range_deg=fr,
                 xml_hook=xh, panel_hook=ph, **kw)
     mj, m = mc.mj, mc.m
@@ -217,6 +221,9 @@ def free_surface_bound(mc):
 def calibrate(g=None, force=False) -> dict:
     g = dict(GEOM_A, **(g or {}))
     key = json.dumps(g, sort_keys=True)
+    from dytiscidae.core.mjcf import surface_mid_chord
+    if surface_mid_chord() != 0.25:                          # the wings' mass moved on 2026-12-20: not the stored trims' machine
+        key += f"|wing_box={surface_mid_chord()}"
     store = json.loads(CALIB.read_text()) if CALIB.exists() else {}
     if key in store and not force:
         return store[key]

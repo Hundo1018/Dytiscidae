@@ -2,7 +2,7 @@
 
 # Modules
 
-116 modules, 46,895 lines, 1,280 indexed symbols.
+117 modules, 47,043 lines, 1,284 indexed symbols.
 
 `depends on` lists modules of this project only; `third party` is
 the outside world.  The three packages named **inner** are the
@@ -45,7 +45,8 @@ is what makes a violation visible while reading.
 | `adapters.launchers` | ``JobLauncher`` adapters: in-process, and an isolated worker process. | 246 | — | — | `domain.ids`, `ports.launcher` |
 | `adapters.sqlite` | The SQLite DB adapter from the architecture diagram. | 20 | — | — | `adapters.sqlite.store` |
 | `adapters.sqlite.store` | SQLite adapters for ``ExperimentStore`` and ``JobStore``. | 338 | — | — | `domain.errors`, `domain.experiment`, `domain.ids`, `domain.job`, `domain.state` |
-| `adapters.trainers` | The trainer registry: names in, ``Trainer`` implementations out. | 142 | — | — | `adapters.trainers.search`, `adapters.trainers.synthetic`, `ports.trainer` |
+| `adapters.trainers` | The trainer registry: names in, ``Trainer`` implementations out. | 150 | — | — | `adapters.trainers.field`, `adapters.trainers.search`, `adapters.trainers.synthetic`, `ports.trainer` |
+| `adapters.trainers.field` | The material-field search (``experiments/field/cross2d_search.py``) as a ``ports.Trainer``. | 97 | — | — | `domain.checkpoint`, `domain.job`, `ports.trainer` |
 | `adapters.trainers.search` | The real trainer: this project's MAP-Elites design search, behind the port. | 441 | — | `torch` | `domain.checkpoint`, `domain.job`, `envs.triphibian`, `evolution.loop`, `ops`, `ops.checkpoint`, `ops.run`, `ports.trainer` |
 | `adapters.trainers.synthetic` | A trainer that implements the whole contract and computes nothing real. | 209 | — | — | `domain.checkpoint`, `domain.job`, `ports.trainer` |
 
@@ -123,7 +124,7 @@ is what makes a violation visible while reading.
 |---|---|---:|---|---|---|
 | `evolution.archive` | The MAP-Elites archive: a map of what is achievable, not a single winner. | 562 | — | `numpy` | — |
 | `evolution.auditor` | The third party: a check on both the designs and the judge. | 442 | — | `numpy` | — |
-| `evolution.cmaes` | CMA-ES for controller weights. | 231 | — | `numpy` | — |
+| `evolution.cmaes` | CMA-ES for controller weights. | 234 | — | `numpy` | — |
 | `evolution.critic` | The critic: a learned adversary trained to catch what cheap evaluation misses. | 435 | — | `numpy` | — |
 | `evolution.curator` | The curator: active management of the search, not just survival of the fittest. | 804 | — | `numpy` | `core.genome`, `evolution.archive` |
 | `evolution.curriculum` | Staged evaluation: learn one medium, then a crossing, then the chain. | 797 | — | `numpy` | — |
@@ -155,8 +156,8 @@ is what makes a violation visible while reading.
 | module | responsibility | lines | entry | third party | depends on |
 |---|---|---:|---|---|---|
 | `physics.energy` | Electrical power train: actuators, battery, and the mission energy budget. | 441 | — | `numpy` | `physics.materials`, `physics.medium` |
-| `physics.fluid` | Quasi-steady blade-element fluid loads for flapping surfaces and bluff bodies. | 2162 | — | `mujoco`, `numpy` | `physics`, `physics.fluid_jit`, `physics.medium`, `physics.thin_plate_tables` |
-| `physics.fluid_jit` | Compiled mirrors of `fluid`'s per-strip arithmetic (numba). | 1043 | — | `numpy` | `physics`, `physics.thin_plate_tables` |
+| `physics.fluid` | Quasi-steady blade-element fluid loads for flapping surfaces and bluff bodies. | 2165 | — | `mujoco`, `numpy` | `physics`, `physics.fluid_jit`, `physics.medium`, `physics.thin_plate_tables` |
+| `physics.fluid_jit` | Compiled mirrors of `fluid`'s per-strip arithmetic (numba). | 1080 | — | `numpy` | `physics`, `physics.thin_plate_tables` |
 | `physics.jet` | Pulsed-jet propulsion: medusa bells and squid mantles. | 280 | — | `numpy` | `physics.medium` |
 | `physics.materials` | Material and component property database. | 257 | — | — | — |
 | `physics.medium` | Medium field: air above the free surface, water below, and the blended | 191 | — | `numpy` | — |

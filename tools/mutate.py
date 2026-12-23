@@ -91,6 +91,777 @@ class Result:
 # --------------------------------------------------------------------------
 
 MUTATIONS: tuple = (
+    Mutation(
+        id="surf3-a-face-node-weighs-as-a-whole-one",
+        path="experiments/field/surf3.h",
+        find='float e = fill_of(k, S.m[at], 1.0f + s.r), f[27];',
+        replace='float e = 1.0f, f[27];',
+        defect="a node at the surface is pulled down as if it were full of water, so a tank at rest does not rest: its top layer keeps falling into the one below",
+        suites=("test_surf3::test_a_tank_at_rest_keeps_still_and_keeps_its_water",), item="3D water surface"),
+    Mutation(
+        id="surf3-the-populations-do-not-add-up-to-the-node",
+        path="experiments/field/surf3.h",
+        find='    f[13] += (float)(1.0 + (double)s.r - sum);\n',
+        replace='',
+        defect="in single numbers what leaves a node after collision is not its mass to the last bit, and not evenly: a tank at rest loses 2.2e-5 of its water in 8,000 steps",
+        suites=("test_surf3::test_a_tank_at_rest_keeps_still_and_keeps_its_water",), item="3D water surface"),
+    Mutation(
+        id="surf3-the-space-over-the-water-is-a-wall",
+        path="experiments/field/surf3.h",
+        find='f[q] = E[q] + E[26 - q] - back_;',
+        replace='f[q] = back_;',
+        defect="what would arrive from the gas is what left the other way: the surface is a lid that holds the water, not a constant pressure, and a wave does not swing at its period",
+        suites=("test_surf3::test_a_tanks_first_wave_swings_at_the_period_of_its_length",), item="3D water surface"),
+    Mutation(
+        id="surf3-a-new-face-node-begins-full",
+        path="experiments/field/surf3.h",
+        find='to = S_FACE; S.n[at] = 0.0f;',
+        replace='to = S_FACE; S.n[at] = 1.0f;',
+        defect="a gas node that becomes surface starts with a node's worth of water nobody gave it: a falling column grows",
+        suites=("test_surf3::test_a_column_of_water_falls_on_a_dry_bed",), item="3D water surface"),
+    Mutation(
+        id="surf3-the-sliver-under-a-held-box-not-counted",
+        path="experiments/field/surf3.py",
+        find='now = self.sums[d, 2:5] / QF - self.grav[d, :3].astype(np.float64) * b["sliver"]',
+        replace='now = self.sums[d, 2:5] / QF',
+        defect="a body's lift is that of its whole cells only: a box set 2.7 deep is lifted as one 3 deep",
+        suites=("test_surf3::test_a_box_held_in_the_water_feels_the_weight_of_what_it_displaces",), item="3D water surface"),
+    Mutation(
+        id="surf3-what-the-moving-wall-carries-counted-as-a-push",
+        path="experiments/field/surf3.h",
+        find='push = push + v3(more * part * B[3] - cx * over, more * part * B[4] - cy * over, more * part * B[5] - cz * over);',
+        replace='push = push + v3(-cx * over, -cy * over, -cz * over);',
+        defect="the force on a body is counted in the tank's frame: a box that moves with the water under it is pushed out of it with rho u^2 a unit of area",
+        suites=("test_surf3::test_a_box_that_moves_with_the_water_is_not_pushed_by_it",), item="3D water surface"),
+    Mutation(
+        id="surf3-a-free-body-is-pushed-by-the-water-it-carries",
+        path="experiments/field/surf3.py",
+        find='A, rhs = (M - float(c @ u)) * np.eye(3) + b["K"],',
+        replace='A, rhs = M * np.eye(3) + b["K"],',
+        defect="the same in a free body's own equation (as surf3 had it until 2026-12-23): let go with the water it loses a fifth of its speed in 50 steps",
+        suites=("test_surf3::test_a_box_that_moves_with_the_water_is_not_pushed_by_it",), item="3D water surface"),
+    Mutation(
+        id="surf3-a-free-body-answers-the-moving-wall-a-step-late",
+        path="experiments/field/surf3.py",
+        find='A, rhs = (M - float(c @ u)) * np.eye(3) + b["K"], M * u + f + M * gv - gv * b["sliver"]',
+        replace='A, rhs = (M - float(c @ u)) * np.eye(3), M * u + f - b["K"] @ u + M * gv - gv * b["sliver"]',
+        defect="what the wall that moves takes off for the body's velocity is taken at the velocity of the step before: a thin light body doubles its speed every step",
+        suites=("test_surf3::test_a_thin_light_plate_under_water_does_not_run_away",), item="3D water surface"),
+    Mutation(
+        id="flow3-image-across-a-half-turn-not-felt",
+        path="experiments/field/flow3.h",
+        find='for (int g = 0; g <= turn; g++) {',
+        replace='for (int g = 0; g <= 0 * turn; g++) {',
+        defect="in a box with a half turn a leaf keeps clear of its neighbour on one side only and passes through the image on the other",
+        suites=("test_flow3::test_a_machine_whose_images_are_sheets_of_their_own_pushes_as_before",), item="3D search"),
+    Mutation(
+        id="flow3-a-sheet-across-the-mirror-pushes-twice",
+        path="experiments/field/flow3.h",
+        find='V3 J = H.share * exchange(',
+        replace='V3 J = exchange(',
+        defect="a sheet that stands across the box's mirror gives the fluid its push twice, once for each half",
+        suites=("test_flow3::test_a_machine_whose_images_are_sheets_of_their_own_pushes_as_before",), item="3D search"),
+    Mutation(
+        id="flow3-images-drives-not-turned-round",
+        path="experiments/field/design3.py",
+        find='root[m].append(np.linalg.det(S).round() * D.root[m][k])',
+        replace='root[m].append(D.root[m][k])',
+        defect="a wing that was an image and is made a sheet of its own beats down while the other beats up",
+        suites=("test_flow3::test_a_machine_whose_images_are_sheets_of_their_own_pushes_as_before",), item="3D search"),
+    Mutation(
+        id="flow3-friction-as-hard-as-pressure",
+        path="experiments/field/flow3.h",
+        find='return ((a - b) * dot(r, n)) * n + b * r; }',
+        replace='return a * r; }',
+        defect="a sheet holds the fluid along itself as it does across, so a plate along the stream is dragged many times too hard",
+        suites=("test_flow3::test_a_sheet_along_the_stream_is_only_rubbed",), item="3D search"),
+    Mutation(
+        id="flow3-root-drives-work-not-counted",
+        path="experiments/field/flow3.h",
+        find='lead = all - flap - spin, net = all,',
+        replace='lead = all - flap - spin, net = 0.0f,',
+        defect="what the drives at the root spend is left out of a machine's power, so it flies for nothing",
+        suites=("test_flow3::test_what_the_drives_at_the_root_spend_the_fluid_gets",), item="3D search"),
+    Mutation(
+        id="flow3-a-free-body-forgets-its-sheets",
+        path="experiments/field/flow3.h",
+        find='for (int k = 0; k < 6; k++) { C[k] *= q[2]; S[k] =',
+        replace='for (int k = 0; k < 6; k++) { C[k] *= 0.0f; S[k] =',
+        defect="a body let go in water takes what its sheets asked of it a step ago for what they will ask now, whatever it does: it answers them late and runs away",
+        suites=("test_flow3::test_a_machine_let_go_with_its_drives_still_stays_where_it_is",), item="3D search"),
+    Mutation(
+        id="flow3-what-a-sheet-asks-leaves-out-its-own-mass",
+        path="experiments/field/flow3.h",
+        find='if (n < N) { y = (P[MS * SN + n] + P[ME * SN + n]) * at(Y, n); if (buf) y = y + layer(H, E, Y, n); }',
+        replace='if (n < N) { if (buf) y = y + layer(H, E, Y, n); }',
+        defect="what a sheet is reckoned to ask of its body leaves out the sheet's own mass: along itself, where the fluid holds it little, it is taken to ask next to nothing",
+        suites=("test_flow3::test_what_a_sheet_asks_of_its_body_is_found_as_it_is",), item="3D search"),
+    Mutation(
+        id="free3-a-still-rotor-goes-on-turning",
+        path="experiments/field/free3.py",
+        find='    E.turn = 0.0\n',
+        replace='',
+        defect="the still twin of a machine whose root goes round keeps turning, so what it does is not what the solver alone makes",
+        suites=("test_flow3::test_a_still_twin_is_still_in_every_drive_and_an_upright_fin_beats_sideways",), item="3D search"),
+    Mutation(
+        id="design3-one-stiffness-cap-on-every-grid",
+        path="experiments/field/design3.py",
+        find='same = len(cap) == 4 or abs(cells - CAPPED) < 1e-9',
+        replace='same = True',
+        defect="a point's stiffness cap is one number on every grid: the finer the sheet, the softer the wing it is cut down to, and a check on a finer grid checks another machine",
+        suites=("test_flow3::test_a_points_stiffness_cap_cuts_the_same_wing_on_every_grid",), item="3D search"),
+    Mutation(
+        id="design3-the-caps-are-given-for-another-grid",
+        path="experiments/field/design3.py",
+        find='CAPPED = 48.0 ',
+        replace='CAPPED = 64.0 ',
+        defect="the caps are the numbers given at 64 cells, not at 48 where every design of the search was judged: they cut each of them otherwise than they did",
+        suites=("test_flow3::test_a_points_stiffness_cap_cuts_the_same_wing_on_every_grid",), item="3D search"),
+    Mutation(
+        id="design3-the-twist-keeps-all-its-stiffness-on-a-finer-grid",
+        path="experiments/field/design3.py",
+        find='for key, between in ((m3.K11, False), (m3.K22, False), (m3.K12, True)):',
+        replace='for key, between in ((m3.K11, False), (m3.K22, False)):',
+        defect="on a grid other than that of the cap a sheet bends as it does there but twists with all its own stiffness: a wing that feathers less the finer the grid",
+        suites=("test_flow3::test_a_points_stiffness_cap_cuts_the_same_wing_on_every_grid",), item="3D search"),
+    Mutation(
+        id="design3-a-sheet-three-cells-thick-on-every-grid",
+        path="experiments/field/design3.py",
+        find='thick=3.0 * cells / CAPPED if thick is None else thick,',
+        replace='thick=3.0 if thick is None else thick,',
+        defect="the sheet is as hard to stretch as a solid three cells thick whatever the grid: on a grid twice as fine the same sheet is four times as hard to stretch, and billows less",
+        suites=("test_flow3::test_a_points_stiffness_cap_cuts_the_same_wing_on_every_grid",), item="3D search"),
+    Mutation(
+        id="evolve3-the-weight-counts-gently",
+        path="experiments/field/trial3.py",
+        find='STEEP = dict(lift_weight=4.0,',
+        replace='STEEP = dict(lift_weight=1.0,',
+        defect="a machine that lifts 0.4 of its weight counts nearly as much as one that lifts it all, and the search goes for cheap lift that carries nothing",
+        suites=("test_evolve3::test_one_number_of_five",), item="3D search"),
+    Mutation(
+        id="evolve3-a-loose-tip-stays",
+        path="experiments/field/genome3.py",
+        find='            D.act[medium][k] += 0.08 * at(medium + "_act").reshape(3, 3, 5)\n        trim(q)\n',
+        replace='            D.act[medium][k] += 0.08 * at(medium + "_act").reshape(3, 3, 5)\n',
+        defect="a piece that a cut has parted from the machine stays in it and flies along, held by nothing",
+        suites=("test_evolve3::test_openings_are_counted_and_loose_pieces_taken_away",), item="3D search"),
+    Mutation(
+        id="evolve3-the-model-sees-water-in-air",
+        path="experiments/field/evolve3.py",
+        find='if not b.startswith("water" if c < 2 else "air")] for c in range(5)]',
+        replace='] for c in range(5)]',
+        defect="the model takes what is done in water for a cause of what happens in air",
+        suites=("test_evolve3::test_the_models_slope_and_what_it_may_look_at",), item="3D search"),
+    Mutation(
+        id="evolve3-the-control-learns",
+        path="experiments/field/evolve3.py",
+        find='        first = Normal(self.G.n, self.cma.blocks)\n',
+        replace='        first = self.cma\n',
+        defect="the control is drawn from what the search has learned, so beating it says nothing",
+        suites=("test_evolve3::test_the_control_learns_from_nothing",), item="3D search"),
+    Mutation(
+        id="evolve3-a-failed-one-counts-what-it-might-have-had",
+        path="experiments/field/evolve3.py",
+        find='(q.get("at_most") or 0.0) if "held" not in q else 0.0',
+        replace='(q.get("at_most") or 0.0)',
+        defect="a design that failed in the water is ranked by what it could have had at most",
+        suites=("test_evolve3::test_a_design_without_hope_is_not_taken_to_the_water",), item="3D search"),
+    Mutation(
+        id="evolve3-a-round-cut-off-is-read",
+        path="experiments/field/evolve3.py",
+        find='            if q["round"] < self.round:\n',
+        replace='            if q["round"] <= self.round:\n',
+        defect="after a stop in the middle of a round its first designs are read and then made again",
+        suites=("test_evolve3::test_it_goes_on_where_it_stood",), item="3D search"),
+    Mutation(
+        id="observe3-the-record-loses-a-tenth",
+        path="experiments/field/observe3.py",
+        find='            A["J"][p] += J; A["n"][p] += n;',
+        replace='            A["J"][p] += 0.9 * J; A["n"][p] += n;',
+        defect="what is recorded of each marker no longer adds up to the solver's own sums, and every map and estimate is made of it",
+        suites=("test_observe3::test_the_record_adds_up_to_what_the_solver_added_up_itself",), item="3D search"),
+    Mutation(
+        id="observe3-watching-reads-the-sums-away",
+        path="experiments/field/observe3.py",
+        find='        get = B.b.get\n        js, xs, ns, S, out =',
+        replace='        get = B.b.get\n        B.read()\n        js, xs, ns, S, out =',
+        defect="the watch takes the solver's sums for itself, so a watched run scores otherwise than the same run unwatched",
+        suites=("test_observe3::test_watching_changes_nothing",), item="3D search"),
+    Mutation(
+        id="observe3-the-three-count-alike",
+        path="experiments/field/observe3.py",
+        find='/ t3.HALF[k]) ** -t3.STEEP[k]) for i, k in enumerate(HELD)]',
+        replace='/ t3.HALF[k]) ** -1.0) for i, k in enumerate(HELD)]',
+        defect="the estimate climbs a worth that is not the trial's: carrying half of itself counts half",
+        suites=("test_observe3::test_the_three_numbers_are_the_trials_own",), item="3D search"),
+    Mutation(
+        id="observe3-the-local-law-forgets-the-speed",
+        path="experiments/field/observe3.py",
+        find='        g1, g2 = np.linalg.norm(v, axis=-1) * vn,',
+        replace='        g1, g2 = np.linalg.norm(q["v"], axis=-1) * vn,',
+        defect="a marker's load is foretold to go with its velocity across the sheet alone, not with its speed times that",
+        suites=("test_observe3::test_no_change_is_foretold_as_none_and_a_made_up_law_is_found",), item="3D search"),
+    Mutation(
+        id="observe3-a-force-in-the-old-units",
+        path="experiments/field/observe3.py",
+        find='        force = float(np.linalg.norm(-J * S["mask"])) * S["copies"] * rho * dx ** 4 / dt ** 2\n',
+        replace='        force = float(np.linalg.norm(-J * S["mask"])) * S["copies"] * rho * dx ** 4 / dt\n',
+        defect="a faster beat is foretold to lift in proportion, not as its square",
+        suites=("test_observe3::test_a_faster_beat_is_foretold_to_lift_as_its_square",), item="3D search"),
+    Mutation(
+        id="observe3-the-guided-draw-takes-a-side",
+        path="experiments/field/evolve3.py",
+        find='np.sqrt(share) * long * rng.normal(size=(k, 1)) * u / np.linalg.norm(u)',
+        replace='np.sqrt(share) * long * np.abs(rng.normal(size=(k, 1))) * u / np.linalg.norm(u)',
+        defect="every guided draw goes the way the estimate points, so an estimate that is wrong leads the search instead of costing it some spread",
+        suites=("test_observe3::test_a_guided_draw_widens_along_its_way_and_takes_no_side",), item="3D search"),
+    Mutation(
+        id="observe3-taking-away-what-carries",
+        path="experiments/field/observe3.py",
+        find='            dl, dw = -m["force"] / max(lift, 1e-30), -m["power"] / max(S["reading"]["flow"], 1e-30)',
+        replace='            dl, dw = m["force"] / max(lift, 1e-30), m["power"] / max(S["reading"]["flow"], 1e-30)',
+        defect="openings are asked for where the material carries the machine, and none where it works against it",
+        suites=("test_observe3::test_an_opening_goes_where_the_record_says_material_works_against_the_machine",), item="3D search"),
+    Mutation(
+        id="observe3-the-outline-goes-the-wrong-way",
+        path="experiments/field/observe3.py",
+        find='        per = np.where(o["there"], -o["gain"], o["gain"]).reshape(-1)',
+        replace='        per = np.where(o["there"], o["gain"], -o["gain"]).reshape(-1)',
+        defect="the outline is asked to come in where the material at the edge carries the machine, and to go out where it works against it",
+        suites=("test_observe3::test_an_opening_goes_where_the_record_says_material_works_against_the_machine",), item="3D search"),
+    Mutation(
+        id="flow3-the-cards-backend-lacks-what-the-recorder-reads",
+        path="experiments/field/flow3_cuda.py",
+        find='        self.over = next(',
+        replace='        self.over_ = next(',
+        defect="the card's backend does not tell its over-relaxation, which the recorder of observe3.py reads: a watched run stops on the card at its first design (the first paid run of the pilot did, 2026-12-23) though every check on the processor passes",
+        suites=("test_observe3::test_the_cards_backend_has_what_the_programs_ask_of_the_processors",), item="3D search"),
+    Mutation(
+        id="field-a-design-not-computed-scores-zero",
+        path="experiments/field/cross2d_search.py",
+        find="    if r[\"failed\"]:\n        return None\n    return float(np.mean(",
+        replace="    if r[\"failed\"]:\n        return 0.0\n    return float(np.mean(",
+        defect="a design the solver could not compute gets a combined score of zero, so 'not computed' "
+               "shares a value with 'measured zero' and the search fits and builds on it",
+        suites=("test_field::test_a_design_not_computed_has_no_score_and_is_not_built_on",), item="field search"),
+    Mutation(
+        id="field-threshold-ignores-the-still-body",
+        path="experiments/field/cross2d_search.py",
+        find="scale=scale, threshold=max(null, med),",
+        replace="scale=scale, threshold=med,",
+        defect="a stage counts as reached above the pilot's median even when a still body reads higher",
+        suites=("test_field::test_thresholds_come_from_the_still_body_and_the_pilot",), item="field search"),
+    Mutation(
+        id="field-starts-given-to-the-wrong-designs",
+        path="experiments/field/cross2d.py",
+        find="np.repeat(np.asarray(draws, float), n), episodes, twins)",
+        replace="np.tile(np.asarray(draws, float), n), episodes, twins)",
+        defect="with every start in one batch, the starts are dealt out in the wrong order: a design's row holds "
+               "readings taken from other designs' starts, and its lower quartile is over the wrong four numbers",
+        suites=("test_field::test_every_start_of_a_design_is_in_one_batch_and_read_back_as_its_own",), item="field search"),
+    Mutation(
+        id="field-every-body-reads-the-first-designs-twin",
+        path="experiments/field/cross2d.py",
+        find="np.ascontiguousarray(np.asarray(v)[..., inv])",
+        replace="np.ascontiguousarray(np.asarray(v)[..., inv * 0])",
+        defect="an episode computed once a design is read back from the first design for every body, so a body's "
+               "swim is what its actuation added to another body's drift",
+        suites=("test_field::test_a_designs_unactuated_episodes_are_computed_once_and_read_for_each_of_its_starts",), item="field search"),
+    Mutation(
+        id="field-batch-limit-ignored",
+        path="experiments/field/cross2d.py",
+        find="parts = [todo] if not BATCH_MAX else",
+        replace="parts = [todo] if True else",
+        defect="a batch larger than the device's memory allows is sent whole",
+        suites=("test_field::test_every_start_of_a_design_is_in_one_batch_and_read_back_as_its_own",), item="field search"),
+    Mutation(
+        id="field-control-fitness-is-the-mean-over-starts",
+        path="experiments/field/cross2d_control.py",
+        find="            out[i] = np.quantile(reward[i][ok], 0.25)",
+        replace="            out[i] = np.mean(reward[i][ok])",
+        defect="a feedback law is ranked by its mean reward over the starts: one that does well from two starts and "
+               "nothing from the other two outranks one that does moderately from all four",
+        suites=("test_field::test_the_control_search_ranks_whole_episodes_and_keeps_only_what_beats_the_open_loop",), item="field search"),
+    Mutation(
+        id="field-control-keeps-a-law-that-does-not-beat-the-open-loop",
+        path="experiments/field/cross2d_control.py",
+        find="        if np.isfinite(f[top]) and (best[\"fitness\"] is None or f[top] > best[\"fitness\"]):",
+        replace="        if np.isfinite(f[top]):",
+        defect="each generation's top law replaces the best so far whether or not it reads higher, so a design ends "
+               "with a law worse than its own open-loop pattern",
+        suites=("test_field::test_the_control_search_ranks_whole_episodes_and_keeps_only_what_beats_the_open_loop",), item="field search"),
+    Mutation(
+        id="field-water-force-counted-in-the-lattice-frame-reference",
+        path="experiments/field/fs2d.py",
+        find="fx, fy = fx - CX[i] * give + bvx * carried, fy - CY[i] * give + bvy * carried",
+        replace="fx, fy = fx - CX[i] * give, fy - CY[i] * give",
+        defect="the reference counts the momentum a body exchanges with the water in the lattice's frame: the body is "
+               "also handed the momentum of the water passing its links, rho (u.n) u a unit of wet face, and a body at "
+               "a surface is pushed out of the water whichever way it moves",
+        suites=("test_field::test_a_body_moving_with_the_fluid_around_it_feels_no_force_from_it",), item="field search"),
+    Mutation(
+        id="field-water-force-counted-in-the-lattice-frame-kernels",
+        path="experiments/field/fs2d_wp.py",
+        find="                hx += ubx * push * part - float(cx[k]) * give   # the momentum as the body sees it (fs2d.py, GALILEI)\n"
+             "                hy += uby * push * part - float(cy[k]) * give",
+        replace="                hx -= float(cx[k]) * give\n"
+                "                hy -= float(cy[k]) * give",
+        defect="the kernels count the momentum a body exchanges with the water in the lattice's frame: light bodies "
+               "afloat are carried out of the water as du/dt ~ u^2 and lost (22 of 120, 2026-12-22)",
+        suites=("test_field::test_a_body_moving_with_the_fluid_around_it_feels_no_force_from_it",), item="field search"),
+    Mutation(
+        id="field-air-force-counted-in-the-lattice-frame-reference",
+        path="experiments/field/fs2d.py",
+        find="fx, fy = fx - CX[i] * give + (at(ux, OPP[i]) * push * part)[on].sum(), fy - CY[i] * give + (at(uy, OPP[i]) * push * part)[on].sum()",
+        replace="fx, fy = fx - CX[i] * give, fy - CY[i] * give",
+        defect="the reference counts the air's momentum on a body in the lattice's frame while the water's is counted in "
+               "the body's: the two sides of a body at a surface no longer answer to the same rule",
+        suites=("test_field::test_a_body_moving_with_the_fluid_around_it_feels_no_force_from_it",), item="field search"),
+    Mutation(
+        id="field-air-force-counted-in-the-lattice-frame-kernels",
+        path="experiments/field/fs2d_wp.py",
+        find="                hx += wvx[b, j, i] * push * part - float(cx[k]) * give   # the momentum as the body sees it (fs2d.py, GALILEI)\n"
+             "                hy += wvy[b, j, i] * push * part - float(cy[k]) * give",
+        replace="                hx -= float(cx[k]) * give\n"
+                "                hy -= float(cy[k]) * give",
+        defect="the kernels count the air's momentum on a body in the lattice's frame",
+        suites=("test_field::test_a_body_moving_with_the_fluid_around_it_feels_no_force_from_it",), item="field search"),
+    Mutation(
+        id="field-lost-body-rule-not-kept-every-step",
+        path="experiments/field/cross2d.py",
+        find="        wp.launch(k_fastest, dim=nodes, inputs=[self.V0, self.inv_m, self.top], device=d)\n",
+        replace="",
+        defect="no step's node speeds are kept: a body whose corner rings past what the fluid can follow is never "
+               "found lost, and its scores are read as if it had been computed",
+        suites=("test_field::test_a_node_too_fast_for_one_step_is_seen_at_the_next_reading",), item="field search"),
+    Mutation(
+        id="field-lost-body-rule-never-starts-afresh",
+        path="experiments/field/cross2d.py",
+        find="        v = self.top.numpy().copy()\n        self.top.zero_()\n",
+        replace="        v = self.top.numpy().copy()\n",
+        defect="the fastest step so far is reported at every later reading too",
+        suites=("test_field::test_a_node_too_fast_for_one_step_is_seen_at_the_next_reading",), item="field search"),
+    Mutation(
+        id="field-ascent-read-against-the-start-not-the-twin",
+        path="experiments/field/cross2d.py",
+        find='    ascend = (U["y"][-n:].mean(0) - V["y"][-n:].mean(0)) / SINK',
+        replace='    ascend = (U["y"][-n:].mean(0) - U["y"][0]) / SINK',
+        defect="the ascent is how far the body came up, not how much farther than its still twin: a light body that "
+               "floats up with its actuation off scores for it",
+        suites=("test_field::test_coming_up_from_under_water_is_read_against_a_still_twin_from_the_same_depth",), item="field search"),
+    Mutation(
+        id="field-ascent-starts-at-a-depth-that-depends-on-the-shape",
+        path="experiments/field/cross2d.py",
+        find='        return surface - SINK - (D["low"] + D["tall"]) * H0',
+        replace='        return surface - SINK - D["low"] * H0',
+        defect="the ascent starts with the body's lowest row, not its top, a fixed depth under the surface: a tall "
+               "body starts with its top out of the water and the stage is not the same task for every shape",
+        suites=("test_field::test_coming_up_from_under_water_is_read_against_a_still_twin_from_the_same_depth",), item="field search"),
+    Mutation(
+        id="field-ascent-scored-for-a-body-that-was-lost",
+        path="experiments/field/cross2d.py",
+        find="ascend=None if u_ else float(ascend[i]),",
+        replace="ascend=float(ascend[i]),",
+        defect="a body that could not be computed under water has an ascent score all the same: not computed is read "
+               "as a measurement",
+        suites=("test_field::test_coming_up_from_under_water_is_read_against_a_still_twin_from_the_same_depth",), item="field search"),
+    Mutation(
+        id="field-sail-gain-over-the-best-anywhere",
+        path="experiments/field/cross2d_search.py",
+        find="    floor = np.array([best.get(tuple(c), 0.0) for c in cells])",
+        replace="    floor = np.full(len(cells), max(best.values(), default=0.0))",
+        defect="the cell arm asks the model where the best design anywhere can be beaten, as the old arm did: a cell "
+               "with a poor best gets no proposals and the archive is not what is searched",
+        suites=("test_field::test_the_search_arms_ask_where_the_archive_gains_and_go_on_from_disk",), item="field search"),
+    Mutation(
+        id="field-emitter-ranked-by-score-not-by-the-archive",
+        path="experiments/field/cross2d_search.py",
+        find='    return -1.0 if status == "failed" else float(emitter.rank_score(status, c, previous))',
+        replace='    return -1.0 if status == "failed" else float(c)',
+        defect="an emitter's strategy is steered by how high a design scored, not by what it did to the archive: it "
+               "refines the design it started at instead of filling cells",
+        suites=("test_field::test_the_search_arms_ask_where_the_archive_gains_and_go_on_from_disk",), item="field search"),
+    Mutation(
+        id="field-emitters-not-kept-between-rounds",
+        path="experiments/field/cross2d_search.py",
+        find="        self.emit_path.write_bytes(pickle.dumps(self.emitters))\n",
+        replace="",
+        defect="the emitter arm's strategies are not on disk: a search started again begins new strategies and is no "
+               "longer the search that was stopped",
+        suites=("test_field::test_the_search_arms_ask_where_the_archive_gains_and_go_on_from_disk",), item="field search"),
+    Mutation(
+        id="field-task-done-at-the-pilots-median",
+        path="experiments/field/cross2d_search.py",
+        find='"level" in n["stages"][st] and v >= n["stages"][st]["level"]]',
+        replace='v > n["stages"][st]["threshold"]]',
+        defect="a design counts as having done a stage's task when it is above the median of random designs, not when it "
+               "reads the task's own definition: half of all random designs have then done each task",
+        suites=("test_field::test_thresholds_come_from_the_still_body_and_the_pilot",), item="field search"),
+    Mutation(
+        id="field-ranked-by-the-stage-it-does-best",
+        path="experiments/field/cross2d_search.py",
+        find='    P = np.sort(places(rows, n), axis=1)\n',
+        replace='    P = np.sort(places(rows, n), axis=1)[:, ::-1]\n',
+        defect="a design is ranked by its best stage: one that swims well and falls like a stone goes before one that "
+               "does a little of everything",
+        suites=("test_field::test_designs_are_ranked_by_the_stage_they_do_worst",), item="field search"),
+    Mutation(
+        id="field-missing-reading-ranked-as-the-lowest-measured",
+        path="experiments/field/cross2d_search.py",
+        find='np.where(np.isfinite(V), rankdata(V, method="average", axis=0) / len(ok), 0.0)',
+        replace='rankdata(V, method="average", axis=0) / len(ok)',
+        defect="a stage that could not be computed for a design has the place of the lowest reading that was: not "
+               "computed shares a value with measured",
+        suites=("test_field::test_designs_are_ranked_by_the_stage_they_do_worst",), item="field search"),
+    Mutation(
+        id="field-failed-design-has-a-rank",
+        path="experiments/field/cross2d_search.py",
+        find='    return [None if r["failed"] else float(p @',
+        replace='    return [0.0 if r["failed"] else float(p @',
+        defect="a design the solver could not compute has a score, and can be a cell's best where nothing else has landed",
+        suites=("test_field::test_a_design_not_computed_has_no_score_and_is_not_built_on",), item="field search"),
+    Mutation(
+        id="field-stage-nobody-does-left-out-of-the-ranking",
+        path="experiments/field/cross2d_search.py",
+        find='        if ranking == "mean" and not scale > max(null, 0.0):\n',
+        replace='        if not scale > max(null, 0.0):\n',
+        defect="a stage in which nine of ten random designs do nothing is dropped from the ranking by the weakest stage: "
+               "the search stops looking for the one thing no design can do yet",
+        suites=("test_field::test_thresholds_come_from_the_still_body_and_the_pilot",), item="field search"),
+    Mutation(
+        id="field-arm-not-there-read-as-empty",
+        path="experiments/field/cross2d_search.py",
+        find='        raise FileNotFoundError(f"no arm {arm!r} with seed {seed} in {outdir}: there are {sorted(q.name for q in Path(outdir).glob(\'*.jsonl\'))}")\n',
+        replace='        return []\n',
+        defect="the check of an arm's elites, asked for an arm that is not in the folder, checks the pilot's designs and "
+               "says nothing",
+        suites=("test_field::test_a_round_is_on_disk_and_a_second_search_goes_on_from_it",), item="field search"),
+    Mutation(
+        id="field-new-designs-scored-apart-from-the-old",
+        path="experiments/field/cross2d_search.py",
+        find='    sc, best, out = scores(before + list(rows), n), {}, []\n',
+        replace='    sc, best, out = scores(before, n) + scores(list(rows), n), {}, []\n',
+        defect="a round's new designs are given places among themselves and compared with the archive's places among the "
+               "old: the best of eight poor designs beats a cell's best",
+        suites=("test_field::test_the_search_arms_ask_where_the_archive_gains_and_go_on_from_disk",), item="field search"),
+    Mutation(
+        id="field-hold-keeps-the-first-strokes",
+        path="experiments/field/cross2d.py",
+        find='    late = read_late(Bq["y"], C["y"], kh) ',
+        replace='    late = hold ',
+        defect="the air stage is read from the moment of letting go: a body that is pushed up by its first strokes and "
+               "then falls like its still twin has kept some of its height",
+        suites=("test_field::test_the_air_is_read_over_the_second_half_so_that_the_first_strokes_do_not_count",), item="field search"),
+    Mutation(
+        id="field-hold-read-at-an-instant-of-the-stroke",
+        path="experiments/field/cross2d.py",
+        find='        w = max(1, min(120, half))\n',
+        replace='        w = 1\n',
+        defect="the heights are single readings and not means over a period: where in its stroke a body is when the "
+               "reading ends counts as flight or as falling",
+        suites=("test_field::test_the_air_is_read_over_the_second_half_so_that_the_first_strokes_do_not_count",), item="field search"),
+    Mutation(
+        id="field-exit-read-at-its-driest-moment",
+        path="experiments/field/cross2d.py",
+        find='    read_afloat.held = T["wet"][at(4.0):].mean(0) - A["wet"][at(4.0):].mean(0)\n',
+        replace='    read_afloat.held = T["wet"][at(4.0):].min(0) - A["wet"][at(4.0):].min(0)\n',
+        defect="one splash in fourteen periods counts as having left the water",
+        suites=("test_field::test_the_exit_is_also_read_as_what_the_body_sheds_over_the_whole_reading",), item="field search"),
+    Mutation(
+        id="field-episode-not-run-reads-zero",
+        path="experiments/field/cross2d.py",
+        find='                failed=np.ones(n, bool), mass=np.ones(n), strain=np.zeros(n), fast=np.zeros(n), held=np.zeros(n), sub=0)\n',
+        replace='                failed=np.zeros(n, bool), mass=np.ones(n), strain=np.zeros(n), fast=np.zeros(n), held=np.zeros(n), sub=0)\n',
+        defect="the readings of an episode that was not computed are zeros in the row, as if the design had been measured "
+               "there and done nothing",
+        suites=("test_field::test_only_the_episodes_asked_for_are_computed_and_the_rest_read_as_missing",), item="field search"),
+    Mutation(
+        id="field-ceiling-search-moves-numbers-it-cannot-feel",
+        path="experiments/field/run_stage_ceiling.py",
+        find='        self.free = np.setdiff1d(np.arange(len(self.start)), self.frozen)\n',
+        replace='        self.free = np.arange(len(self.start))\n',
+        defect="a search of the air stage alone walks the water's actuation fields at random: what it finds has lost what "
+               "the start could do in the water",
+        suites=("test_field::test_a_stage_searched_alone_keeps_what_it_cannot_feel_and_goes_on_from_disk",), item="field search"),
+    Mutation(
+        id="field-ceiling-design-not-computed-ranks-first",
+        path="experiments/field/run_stage_ceiling.py",
+        find='np.array([-np.inf if v is None else v for v in got])',
+        replace='np.array([1.0 if v is None else v for v in got])',
+        defect="a design that could not be computed is told to the strategy as one of the best there is, and the search "
+               "is drawn to where nothing can be computed",
+        suites=("test_field::test_a_stage_searched_alone_keeps_what_it_cannot_feel_and_goes_on_from_disk",), item="field search"),
+    Mutation(
+        id="field-ceiling-told-without-asking",
+        path="experiments/field/run_stage_ceiling.py",
+        find='            if np.array_equal(self.full(self.es.ask()), np.array([r["z"] for r in pending], float)):\n',
+        replace='            if True:\n',
+        defect="a run started again tells its strategy a generation it did not ask for: the random stream is a generation "
+               "behind, and rows that are another run's are told as its own",
+        suites=("test_field::test_a_stage_searched_alone_keeps_what_it_cannot_feel_and_goes_on_from_disk",), item="field search"),
+    Mutation(
+        id="field-fit-counts-cells-on-the-wrong-side",
+        path="experiments/field/fit_shape.py",
+        find='np.maximum((S * target[None] > 0).sum((1, 2)), (S * target[None] < 0).sum((1, 2)))',
+        replace='(S * target[None] != 0).sum((1, 2))',
+        defect="a body whose two sides strain together where the target's strain against each other covers it wholly: it "
+               "does not bend",
+        suites=("test_field::test_a_vector_is_fitted_to_a_body_by_its_cells",), item="field search"),
+    Mutation(
+        id="field-trainer-reports-the-arm-it-is-compared-with",
+        path="dytiscidae/adapters/trainers/field.py",
+        find='            arm = r[search.arms[0]] ',
+        replace='            arm = r[search.arms[-1]] ',
+        defect="the job's progress is the random arm's, not the guided one's",
+        suites=("test_field::test_the_trainer_checkpoints_every_round_and_its_checkpoint_carries_the_search",), item="field search"),
+    Mutation(
+        id="field-water-sleeps-through-the-splash",
+        path="experiments/field/cross2d.py",
+        find="            if w.asleep and not clear(X, failed):\n                w.wake()\n",
+        replace="",
+        defect="an air episode's water is never woken: a body that comes down falls through a surface that does not "
+               "answer, and reads as if it had found no water there",
+        suites=("test_field::test_the_water_is_left_alone_while_every_body_is_far_above_it",), item="field search"),
+    Mutation(
+        id="field-air-weight-lost-while-the-water-sleeps",
+        path="experiments/field/fs2d_wp.py",
+        find="            hy = grav * (sh - 1.0) * r\n",
+        replace="            hy = 0.0\n",
+        defect="with the water asleep the air's weight in the cells a body's edge cuts through is left out of the "
+               "force on it: the cheap way and the whole one are not the same measurement",
+        suites=("test_field::test_the_water_is_left_alone_while_every_body_is_far_above_it",), item="field search"),
+    Mutation(
+        id="field-every-episode-pays-for-the-water",
+        path="experiments/field/cross2d.py",
+        find="        if may_sleep and k == 0 and clear(w.X.numpy(), failed):\n            w.sleep()\n",
+        replace="",
+        defect="the water's kernels run in every air episode again: a third of its time",
+        suites=("test_field::test_the_water_is_left_alone_while_every_body_is_far_above_it",), item="field search"),
+    Mutation(
+        id="field-bodies-of-two-densities-share-a-twin",
+        path="experiments/field/cross2d.py",
+        find='for k in ("solid", "stiff", "density")], 1), axis=0,',
+        replace='for k in ("solid", "stiff")], 1), axis=0,',
+        defect="the still twin of a design is that of another with the same shape and another weight: it falls, floats "
+               "and rises as the other does, and what the actuation is credited with is the difference in weight",
+        suites=("test_field::test_a_designs_unactuated_episodes_are_computed_once_and_read_for_each_of_its_starts",), item="field search"),
+    Mutation(
+        id="field-block-starts-from-the-first-start-again",
+        path="experiments/field/run_blocks.py",
+        find='            z = np.array(row["z"], float)\n',
+        replace="",
+        defect="each block starts from the design the run began with: the body that was found to fly is not the one "
+               "whose water field is searched, and the last design has only the last block's numbers",
+        suites=("test_field::test_a_design_is_made_in_blocks_each_leaving_what_the_others_found",), item="field search"),
+    Mutation(
+        id="field-blocks-go-on-without-what-they-need",
+        path="experiments/field/run_blocks.py",
+        find='            if b.get("need") is not None and not (first is not None and first >= b["need"]):\n',
+        replace="            if False:\n",
+        defect="a body that does not stay up is given a water field and a crossing field all the same: the stopping "
+               "rule written before the run is not kept, and the money goes on",
+        suites=("test_field::test_a_design_is_made_in_blocks_each_leaving_what_the_others_found",), item="field search"),
+    Mutation(
+        id="field-block-goes-on-for-ever-while-it-rises",
+        path="experiments/field/run_blocks.py",
+        find='        if block.get("more") and last == block["generations"] and ',
+        replace='        if block.get("more") and last < 5 * block["generations"] and ',
+        defect="a block that is still rising is given its extra generations again and again, not once",
+        suites=("test_field::test_a_design_is_made_in_blocks_each_leaving_what_the_others_found",), item="field search"),
+    Mutation(
+        id="field-stored-twin-of-another-weight",
+        path="experiments/field/cross2d.py",
+        find='for q in ("solid", "stiff", "density"))).hexdigest()',
+        replace='for q in ("solid", "stiff"))).hexdigest()',
+        defect="a search's store of still twins does not tell two weights of one shape apart: a lighter design is read "
+               "against the fall of a heavier one",
+        suites=("test_field::test_a_designs_unactuated_episodes_are_computed_once_and_read_for_each_of_its_starts",), item="field search"),
+    Mutation(
+        id="field-air-force-of-a-flapping-body-does-not-balance",
+        path="experiments/field/fs2d_wp.py",
+        find="                hy += wvy[b, j, i] * push * part - float(cy[k]) * give\n",
+        replace="                hy += -float(cy[k]) * give\n",
+        defect="the air's force on a body is counted in the lattice's frame: a flapping body is denied an upward push of "
+               "the size of its weight that the air does pay for, and an inverted V that climbs is seen to sink",
+        suites=("test_field::test_what_a_flapping_body_gains_the_air_loses",), item="field search"),
+    Mutation(
+        id="field-vector-read-in-another-representation",
+        path="experiments/field/run_open_air.py",
+        find='        return c.decode2(np.array(got["z"], float)[None], to_the_edge=got.get("rep", 2) >= 3)\n',
+        replace='        return c.decode2(np.array(got["z"], float)[None])\n',
+        defect="a vector fitted in the third representation is flown as the body it means in the second: its sheet is cut "
+               "short two columns before each end",
+        suites=("test_field::test_in_the_third_representation_a_sheet_may_run_to_the_domains_edge",), item="field search"),
+    Mutation(
+        id="field-lift-counts-the-first-strokes",
+        path="experiments/field/cross2d.py",
+        find='    lift = read_lift(L, AIR_PERIODS / 2.0, period * slow, slow)\n',
+        replace='    lift = read_lift(L, 0.0, period * slow, slow)\n',
+        defect="the lift is averaged from the moment of letting go: the first strokes, in air that is still at rest, carry a body on paper that its later ones do not",
+        suites=("test_field::test_a_bodys_lift_is_weighed_with_its_height_held",), item="field search"),
+    Mutation(
+        id="field-held-body-is-not-held",
+        path="experiments/field/cross2d.py",
+        find="            w.support(prop, once=-1.5 * mean)\n",
+        replace="",
+        defect="what would keep a body from sinking is worked out and never given to it: a body is let go weightless and "
+               "stays so, or falls, and its lift is read at whatever speed it has",
+        suites=("test_field::test_a_bodys_lift_is_weighed_with_its_height_held",), item="field search"),
+    Mutation(
+        id="field-lift-accepted-against-the-flight",
+        path="experiments/field/run_open_air.py",
+        find="same=not lost and not (lift[0] >= 1.0 and speed < 0.0) and not (lift[0] < 0.9 and speed >= 0.0),",
+        replace="same=True,",
+        defect="a body said to carry more than its weight sinks at the end of its free flight, and the search that ranks "
+               "by what was said goes on",
+        suites=("test_field::test_a_lift_that_the_free_flight_contradicts_is_not_accepted",), item="field search"),
+    Mutation(
+        id="field-finer-grid-is-the-same-grid",
+        path="experiments/field/run_open_air.py",
+        find="        c.resolution(res)\n        if tank is not None:\n",
+        replace="        c.resolution(1)\n        if tank is not None:\n",
+        defect="the lift on a grid twice as fine is the search's own grid's again: whatever the grid gets wrong passes the "
+               "check that was written to find it",
+        suites=("test_field::test_a_body_counts_as_flying_only_when_it_passes_every_bar",), item="field search"),
+    Mutation(
+        id="field-grids-in-any-order-pass",
+        path="experiments/field/run_open_air.py",
+        find="order=rho is not None and rho >= 0.8,",
+        replace="order=rho is not None,",
+        defect="a grid that puts bodies in another order than a finer one is searched on all the same: what the search finds "
+               "best is best on that grid only",
+        suites=("test_field::test_a_grid_that_puts_bodies_in_another_order_than_a_finer_one_is_not_searched_on",), item="field search"),
+    Mutation(
+        id="field-block-goes-on-with-what-a-finer-grid-denies",
+        path="experiments/field/run_blocks.py",
+        find='                if finer is None or finer < b["need"]:\n',
+        replace="                if False:\n",
+        defect="a body that flies on the search's grid and not on one twice as fine is given its water and surface fields "
+               "all the same",
+        suites=("test_field::test_a_design_is_made_in_blocks_each_leaving_what_the_others_found",), item="field search"),
+    Mutation(
+        id="field-water-grids-in-any-order-pass",
+        path="experiments/field/run_grid.py",
+        find="passed=bool(np.isfinite(rho) and rho >= 0.7 and best))",
+        replace="passed=True)",
+        defect="the stages in and on the water are searched on a grid that puts their designs in another order than a finer "
+               "one does",
+        suites=("test_field::test_a_stage_is_searched_only_where_a_finer_grid_ranks_its_designs_alike",), item="field search"),
+    Mutation(
+        id="field-air-past-sound-left-to-itself",
+        path="experiments/field/fs2d_wp.py",
+        find="    if limit == 1 and not (rho >= AIR_LO",
+        replace="    if limit == 2 and not (rho >= AIR_LO",
+        defect="air squeezed out from under a wing passes the lattice's speed of sound, its density goes to ten thousands and "
+               "throws the body: no thin flyer can be computed at the surface",
+        suites=("test_field::test_air_squeezed_past_what_a_lattice_carries_is_put_back_and_the_rest_left_alone",), item="field search"),
+    Mutation(
+        id="field-glide-drag-counted-as-lift",
+        path="experiments/field/cross2d.py",
+        find="lift, drag = (force[:, 1] * way[:, 0] - force[:, 0] * way[:, 1]).mean() / g,",
+        replace="lift, drag = force[:, 1].mean() / g,",
+        defect="a body that is only slowed by the air reads as a glider: drag has a part that points up as soon as the body falls",
+        suites=("test_field::test_a_body_told_to_glide_holds_a_shape_and_is_read_by_its_lift_over_its_drag",), item="field search"),
+    Mutation(
+        id="field-told-to-glide-and-holds-nothing",
+        path="experiments/field/cross2d.py",
+        find="    e = gain[b] * e + hold[b] * pose[b, j, i]",
+        replace="    e = gain[b] * e",
+        defect="a body told to glide holds the shape it was made in, whatever shape the search found for its glide",
+        suites=("test_field::test_a_body_told_to_glide_holds_a_shape_and_is_read_by_its_lift_over_its_drag",), item="field search"),
+    Mutation(
+        id="field-every-stage-searches-the-glides-shape",
+        path="experiments/field/run_stage_ceiling.py",
+        find='    if held is not None and "glide" not in stage.split(","):',
+        replace="    if False:",
+        defect="a search of the air stage moves the five numbers of the shape held in a glide, which nothing it computes feels",
+        suites=("test_field::test_a_body_told_to_glide_holds_a_shape_and_is_read_by_its_lift_over_its_drag",), item="field search"),
+    Mutation(
+        id="field-support-counted-as-lift",
+        path="experiments/field/cross2d.py",
+        find="        given = given - prop\n",
+        replace="",
+        defect="what holds a body up is counted as its own lift: a still body carries its weight",
+        suites=("test_field::test_a_bodys_lift_is_weighed_with_its_height_held",), item="field search"),
+    Mutation(
+        id="field-lift-read-against-the-wrong-gravity",
+        path="experiments/field/cross2d.py",
+        find='/ steps / gravity(slow)\n',
+        replace='/ steps / gravity()\n',
+        defect="at half the time step the lift is divided by the whole step's gravity: the check at half the step reads a quarter of what it should add",
+        suites=("test_field::test_a_bodys_lift_is_weighed_with_its_height_held",), item="field search"),
+    Mutation(
+        id="field-body-passes-through-itself",
+        path="experiments/field/cross2d.py",
+        find='            wp.launch(k_node_float, dim=nodes, inputs=[self.Txi, self.Tyi, self.Ft], device=d)\n',
+        replace='',
+        defect="the push between two parts of a body that meet is worked out and never reaches them: an arm goes through the other",
+        suites=("test_field::test_two_parts_of_a_body_push_each_other_away_and_not_the_body",), item="field search"),
+    Mutation(
+        id="field-body-pushes-itself-along",
+        path="experiments/field/cross2d.py",
+        find='            fy = fy - wp.int64(push * y * FIX)                  # otherwise on the other side\n',
+        replace='            fy = fy + wp.int64(push * wp.abs(y) * FIX)\n',
+        defect="two parts of a body that meet are both pushed up: a body lifts itself by touching itself",
+        suites=("test_field::test_two_parts_of_a_body_push_each_other_away_and_not_the_body",), item="field search"),
+    Mutation(
+        id="field-steep-arms-strain-sideways",
+        path="experiments/field/cross2d.py",
+        find='dirs[0, 0], dirs[0, 1], dirs[0, 2] = math.sin(a) ** 2, math.cos(a) ** 2, -np.sign(x) * math.sin(a) * math.cos(a)\n',
+        replace='dirs[0, 0] = 1.0\n',
+        defect="the cells of a hanging arm strain across it and not along it: it swells and does not bend",
+        suites=("test_field::test_a_steep_inverted_v_strains_along_its_arms",), item="field search"),
+    Mutation(
+        id="field-search-pays-for-episodes-nothing-reads",
+        path="experiments/field/cross2d_search.py",
+        find='draws=draws, episodes=read)), cross2d.NZ\n',
+        replace='draws=draws, episodes=None)), cross2d.NZ\n',
+        defect="a search computes every episode a design has, those that none of its readings is read from too",
+        suites=("test_field::test_every_reading_is_had_from_the_episodes_it_is_said_to_be_read_from",), item="field search"),
+    Mutation(
+        id="field-weaker-start-is-as-strong",
+        path="experiments/field/run_stage_ceiling.py",
+        find='        return np.array(got["z"], float) if strain is None else cross2d.with_strain(got["z"], strain)\n',
+        replace='        return np.array(got["z"], float)\n',
+        defect="a start asked for at a weaker stroke is the fitted one: five shapes are computed three times each",
+        suites=("test_field::test_a_design_is_made_in_blocks_each_leaving_what_the_others_found",), item="field search"),
+    Mutation(
+        id="field-flight-check-passes-what-was-not-computed",
+        path="experiments/field/run_open_air.py",
+        find='    ok = {q: got[q] is not None and bool(',
+        replace='    ok = {q: got[q] is None or bool(',
+        defect="a body lost at half the time step or in the open tank passes the bar it was never read against",
+        suites=("test_field::test_a_body_counts_as_flying_only_when_it_passes_every_bar",), item="field search"),
+    Mutation(
+        id="field-carried-counts-the-speed-it-came-in-with",
+        path="experiments/field/run_open_air.py",
+        find='    return 1.0 + float(v[-1] - v[k - 1]) / (len(v) - k) / gain_a_period\n',
+        replace='    return 1.0 + float(v[-1]) / (len(v) - k) / gain_a_period\n',
+        defect="a body still rising on what its first strokes gave it reads as one that lifts more than its weight",
+        suites=("test_field::test_a_body_counts_as_flying_only_when_it_passes_every_bar",), item="field search"),
+    Mutation(
+        id="field-search-computed-at-another-gravity-than-its-pilot",
+        path="experiments/field/cross2d_search.py",
+        find='    cross2d.regime(float(n.get("g_div", 1.0)))\n',
+        replace="",
+        defect="a search from a pilot computed in gravity 1/64 evaluates its own designs at the base gravity: its rows "
+               "and the pilot's are not the same measurement, and they are ranked together",
+        suites=("test_field::test_thresholds_come_from_the_still_body_and_the_pilot",), item="field search"),
+    Mutation(
+        id="field-actuation-follows-the-wetness-at-once",
+        path="experiments/field/cross2d.py",
+        find="        wets[b, j, i] = wets[b, j, i] + rate * (w - wets[b, j, i])",
+        replace="        wets[b, j, i] = w",
+        defect="a cell's actuation switches between its air and its water field the moment a splash reaches it: the "
+               "commanded strain jumps by its whole amplitude in a few steps and the body is struck by its own actuation",
+        suites=("test_field::test_the_wetness_an_actuation_goes_by_follows_its_surroundings_and_does_not_jump",), item="field search"),
+    Mutation(
+        id="field-resume-starts-from-the-pilot",
+        path="dytiscidae/adapters/trainers/field.py",
+        find="            search.restore({k: v for k, v in payload.items()})\n",
+        replace="            pass\n",
+        defect="a resumed job does not put the checkpoint's rows back, so on another disk it starts again from the pilot",
+        suites=("test_field::test_the_trainer_checkpoints_every_round_and_its_checkpoint_carries_the_search",), item="field search"),
 
     # --- one task draw per candidate (ROADMAP M2, 2026-10-08) --------------
     Mutation(
@@ -1553,6 +2324,15 @@ MUTATIONS: tuple = (
                "what the numpy step does: its rotational lift has the other sign",
         suites=("test_fluid_jit::test_the_flapper_steps_the_same_on_both_paths", "test_fluid_jit"),
         item="compiled fluid step"),
+    Mutation(
+        id="motor-energy-from-the-torque-before-the-step",
+        path="experiments/flapper/mission.py",
+        find="tau = np.where(lim, f, f - self.kv * (v1 - v0))",
+        replace="tau = f",
+        defect="the flapper's electrical energy is read from the actuator force formed before the implicit step, not from "
+               "the torque the step applied: at 1 ms T5e's hover reads 2,330 W/kg in place of 1,017",
+        suites=("test_fluid_jit::test_the_motors_energy_does_not_follow_the_time_step", "test_fluid_jit"),
+        item="flapper energy"),
     Mutation(
         id="compiled-step-skips-the-entrainment-reaction",
         path="dytiscidae/physics/fluid_jit.py",

@@ -1,0 +1,481 @@
+"""What a design of the 3D search is put through, and what it is worth.
+
+    python experiments/field/trial3.py strokes OUT.json        # the starts' muscles, set so that in the flow they make the strokes of their table
+    python experiments/field/trial3.py steady OUT.json         # beats, boxes and grids: when does a reading stay
+
+Every machine carries the same body, `VOLUME` of it and as heavy as the water it pushes aside, in the proportions of its start; so what
+is compared is the wings.  One trial (`trial`):
+
+  air      it hovers, held: lift (the whole mean force, as the body may be held at any angle) and what the muscles spend
+  water    it pulls, held fast in still water: with that it has to leave the water
+  swim     it is let go, its attitude held, and swims where its strokes take it: speed, and what a metre costs
+
+The five numbers a design is judged by (`FIVE`) are the lift over the weight, the lift a watt, the speed in water, the energy a metre and
+the pull in water over the weight in air.  `worth` makes one number of them.
+"""
+from __future__ import annotations
+
+import json
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import design3 as d3                                                # noqa: E402
+import evaluate3 as e3                                              # noqa: E402
+import flow3 as f3                                                  # noqa: E402
+import machine3 as m3                                               # noqa: E402
+
+VOLUME, G = 1.0e-5, 9.81                                            # m3 of body (10 g in water's density), m/s2
+CELLS, TIP = 48.0, 0.1                                              # cells a wing length; the tip's mean speed, cells a step
+BEATS = dict(air=(4.0, 2.0), held=(3.0, 1.0), swim=(4.0, 2.0))      # beats of each part, and how many at its end are read (`steady`: within a tenth of eight)
+FIVE = ("lift_weight", "lift_watt", "speed", "metre", "pull_weight")
+# each number counts half where it reaches this: the weight carried; what hovering animals of 0.3 to 1.5 g lift a watt (Zheng et al. 2013,
+# 0.28 N/W; Nakata & Liu 2012, 0.3); half a metre a second and 0.05 J a metre, one body weight carried as far; the weight pulled out
+HALF = dict(lift_weight=1.0, lift_watt=0.3, speed=0.5, metre=0.05, pull_weight=1.0)
+# how steeply it counts there.  Four for the two weights: a machine that carries half of itself does not fly half (it counts 0.06), one that
+# carries one and a half times itself does (0.84), and beyond that more of it is of little use.  With one for all, the search went for machines
+# that lift 0.4 of their weight very cheaply
+STEEP = dict(lift_weight=4.0, lift_watt=1.0, speed=1.0, metre=-1.0, pull_weight=4.0)
+
+
+def carry(D, volume=VOLUME):
+    """The same design with the body every machine carries."""
+    D = D.copy()
+    D.body = tuple(np.array(D.body) * (volume / (4 / 3 * np.pi * np.prod(D.body) * D.size ** 3)) ** (1 / 3))
+    return D
+
+
+def wings(D):
+    """Mass of all its sheets, kg."""
+    a = 0.0
+    for q in D.skins:
+        X = q.X
+        cell = 0.5 * np.linalg.norm(np.cross(X[1:, 1:] - X[:-1, :-1], X[1:, :-1] - X[:-1, 1:]), axis=-1)
+        a += (cell * (0.25 * (q.inside[1:, 1:] + q.inside[:-1, 1:] + q.inside[1:, :-1] + q.inside[:-1, :-1]) > 0)).sum() * d3.half(D, q)
+    return a * D.size ** 2 * D.areal * f3.copies(D.kind)
+
+
+def weight(D):
+    """In air, N."""
+    return (4 / 3 * np.pi * np.prod(D.body) * D.size ** 3 * d3.RHO["water"] + wings(D)) * G
+
+
+# ---------------------------------------------------------------- boxes
+def reach(designs, medium, b, cells=CELLS, frames=20, beats=2.0, damp=1.5):
+    """[design, 2, 3]: the box each design's sheets and body sweep over a beat with no flow (drag in its place, as in `design3.dry`), in finest
+    cells about its origin.  All of them at once, each at its own beat."""
+    jobs = []
+    for D in designs:
+        E = D.copy()
+        E.act["air"], E.root["air"], E.beat["air"] = D.act[medium], D.root[medium], D.beat["air"]
+        jobs.append(((E, "air", cells, (0, 0, 0)), dict(damp=damp)))
+    M = d3.machines(jobs)
+    B = m3.Batch([dict(tiles=(1, 1, 1))], [dict(sheets=m["sheets"], kind="half-turn" if "half-turn" in m["kind"] else "open") for m in M], nu=0.01, backend=b, sponge=0, axis=0)
+    T = np.array([m["period"] for m in M])
+    for i, D in enumerate(designs):
+        if D.turn:
+            B.bodies[i, 6] = 2 * np.pi * D.turn / float(T[i])
+    n = int(T.max() // frames)
+    B.dry(int(T.max() * beats) - n * frames)
+    out = np.zeros((len(designs), 2, 3))
+    for i, D in enumerate(designs):
+        c, s, r = abs(np.cos(np.radians(D.lean))), abs(np.sin(np.radians(D.lean))), np.array(D.body) * cells
+        out[i, 1] = [np.hypot(c * r[0], s * r[2]), r[1], np.hypot(s * r[0], c * r[2])]
+        out[i, 0] = -out[i, 1]
+    for _ in range(frames):
+        B.dry(n)
+        S = b.get(B.S[B.cur][:, :3])
+        for i, D in enumerate(designs):
+            for k, q in enumerate(M[i]["sheets"]):
+                P = S[B.K * i + k, :, :q.n1 * q.n2].T[q.near.reshape(-1) > 0.05]
+                if D.turn:                                          # it goes all the way round
+                    w = np.hypot(P[:, 0], P[:, 1])
+                    P = np.stack([np.concatenate([w, -w]), np.concatenate([w, 0 * w]), np.concatenate([P[:, 2]] * 2)], -1)
+                out[i, 0], out[i, 1] = np.minimum(out[i, 0], P.min(0)), np.maximum(out[i, 1], P.max(0))
+    return out
+
+
+def groups(designs, boxes, most=48, some=None, T=None):
+    """The designs in batches of one symmetry and like boxes: [(indices, lo, hi)].  Two groups become one as long as that saves time: a batch
+    costs its nodes, every design at the size of the largest, and as much again as some ten million nodes for being one more batch, all that as
+    many times as its longest beat has steps (``T``, those of each design)."""
+    out = []
+    some = range(len(designs)) if some is None else some
+    nodes = lambda lo, hi: float(np.prod(hi - lo + 20) + 0.5 * np.prod(hi - lo + 52) / 4 + 0.25 * np.prod(hi - lo + 196) / 16)
+    cost = lambda g: (len(g[0]) * nodes(g[1], g[2]) + 1.0e7) * (1.0 if T is None else max(T[i] for i in g[0]))
+    for kind in dict.fromkeys(designs[i].kind for i in some):
+        G = {}
+        for i in some:
+            if designs[i].kind == kind:
+                G.setdefault(designs[i].name, []).append(i)
+        G = [(list(map(int, p)), boxes[p, 0].min(0), boxes[p, 1].max(0)) for v in G.values() for p in np.array_split(v, -(-len(v) // most))]
+        while len(G) > 1:
+            best = None
+            for x in range(len(G)):
+                for y in range(x):
+                    if len(G[x][0]) + len(G[y][0]) <= most:
+                        u = (G[x][0] + G[y][0], np.minimum(G[x][1], G[y][1]), np.maximum(G[x][2], G[y][2]))
+                        gain = cost(G[x]) + cost(G[y]) - cost(u)
+                        if gain > 0 and (best is None or gain > best[0]):
+                            best = (gain, x, y, u)
+            if best is None:
+                break
+            G = [g for q, g in enumerate(G) if q not in best[1:3]] + [best[3]]
+        out += G
+    return out
+
+
+# ---------------------------------------------------------------- the starts' strokes, in the flow
+def first(y, t):
+    """The first harmonic of a series over whole beats, y = Re(c exp(2 pi i t)); and the mean."""
+    return 2 * np.mean(y * np.exp(-2j * np.pi * t)), float(np.mean(y))
+
+
+def stroke(R, d, k):
+    """(time in beats, sweep, lead) of sheet ``k`` of job ``d`` over its last beat, in degrees; of a machine that turns, in the turning frame."""
+    D, sh = R.jobs[d][0], R.M[d]["sheets"][k]
+    X = R.places(d, k)
+    t = np.array(R.at)[-len(X):]
+    if D.turn:
+        at = R.M[d]["at"]
+        X = np.array([d3.turn_z(x - at, -360.0 * D.turn * n / R.T[d]) + at for x, n in zip(X, t)])
+    sweep, lead = d3.angles(X, sh.X0)
+    return t / R.T[d], np.unwrap(sweep, period=360), lead
+
+
+def strokes(b, names=None, cells=CELLS, rounds=5, beats=2.6, gain=0.7, say=True):
+    """Set the starts' drives so that in air each makes the stroke of its table: how far the tip sweeps, about which middle, and how far the
+    chord leads, a quarter of a beat ahead.  In water they stay at the table's own values: the load is twenty times that in air, a wing that
+    is right for air gives way, and to drive its root until the tip has its stroke again only makes it whip.
+    Returns {name: dict(root, act, got)}, ``got`` for both."""
+    names = list(names or d3.HOW)
+    D = {n: carry(d3.fitted(n)) for n in names}
+    got = {n: {} for n in names}
+    for kind in dict.fromkeys(D[n].kind for n in names):
+        mine = [n for n in names if D[n].kind == kind]
+        for r in range(rounds):
+            jobs = [(n, m) for n in mine for m in (d3.MEDIA if r == rounds - 1 else ("air",))]
+            if r in (0, 2):
+                box = np.concatenate([reach([D[n] for n in mine], m, b, cells) for m in d3.MEDIA])     # both, for the last round
+                L, o, ax = e3.nest(box[:, 0].min(0) - 0.08 * cells, box[:, 1].max(0) + 0.08 * cells, kind)
+            R = e3.Run([(D[n], m) for n, m in jobs], cells, L, o, ax, backend=b, tip=TIP)
+            R.go(beats)
+            for d, (n, m) in enumerate(jobs):
+                got[n][m] = []
+                for k, q in enumerate(d3.HOW[n]["strokes"][m]):
+                    if not q["flap"]:
+                        got[n][m].append(None)
+                        continue
+                    t, sweep, lead = stroke(R, d, k)
+                    s, mid = first(sweep, t)
+                    l, _ = first(lead, t)
+                    p = 2 * np.pi * q.get("phase", 0.0)
+                    want_s, want_l = q["flap"] / 2 * np.exp(-1j * p), q["feather"] * np.exp(1j * (np.pi / 2 - p))
+                    got[n][m].append(dict(flap=float(np.ptp(sweep)), first=float(2 * abs(s)), late=float(np.degrees(np.angle(want_s / s))), mid=mid, lead=float(abs(l)), ahead=float(np.degrees(np.angle(l / s))), want=dict(q)))
+                    if r == rounds - 1 or m == "water":
+                        continue
+                    more = gain * np.pi / 180 * np.array([want_s - s, want_l - l if q["feather"] else 0.0])
+                    five = np.stack([np.array([gain * np.radians(q.get("mid", 0.0) - mid), 0.0]), more.real, -more.imag, 0 * more.real, 0 * more.real], 1)
+                    if "along" in q:                                # muscles that turn the trailing edge up make the chord lead less
+                        D[n].act[m][k, 0] += np.outer(q["along"], five[0])
+                        D[n].act[m][k, 1] -= np.outer(q["along"], five[1])
+                    else:
+                        D[n].root[m][k] += five
+            if say:
+                off = [g["first"] / g["want"]["flap"] - 1 for n in mine for g in got[n]["air"] if g]
+                print(kind, "round", r, "sweep off by", " ".join(f"{v:+.0%}" for v in off), flush=True)
+    return {n: dict(root={m: np.round(D[n].root[m], 5).tolist() for m in d3.MEDIA}, act={m: np.round(D[n].act[m], 5).tolist() for m in d3.MEDIA}, got=got[n]) for n in names}
+
+
+def begin(name, best=False):
+    """A start as the search takes it up: its table's stroke in the flow, the body every machine carries.  ``best``: at the speeds, one in air
+    and one in water, and the stiffness that did best together (`first3.tune`)."""
+    D = carry(d3.fitted(name))
+    if best:
+        r = json.loads(d3.FITTED.read_text())[name]["best"]
+        D.speed, D.hard = {m: v * r[m] for m, v in D.speed.items()}, D.hard * r["stiff"]
+    return D
+
+
+# ---------------------------------------------------------------- the trial
+def spent(r):
+    """The power of a reading: what each drive puts in; none takes back what it has spent."""
+    return r["muscle"]
+
+
+def beating(R, d):
+    """The way the machine beats: the unit vector along which its sheets' points, with their images, go to and fro most over the last beat."""
+    C = np.zeros((3, 3))
+    for k, sh in enumerate(R.M[d]["sheets"]):
+        X = R.places(d, k)
+        V = (np.roll(X, -1, 0) - X)[:-1]
+        V = V - V.mean(0)
+        if R.jobs[d][0].turn:                                       # round it goes anyway: only up and down is its beat
+            V = V * np.array([0.0, 0.0, 1.0])
+        C += np.einsum("tijk,tijl,ij->kl", V, V, sh.near * sh.H.share)
+    for word, S in (("mirror-y", (1, -1, 1)), ("mirror-z", (1, 1, -1)), ("half-turn", (-1, -1, 1))):
+        if word in R.jobs[d][0].kind:
+            C = C + C * np.outer(S, S)
+    return np.linalg.eigh(C)[1][:, -1].tolist()
+
+
+def read(R, d, beats, end=None):
+    r = R.reading(d, beats, end)
+    r["watt"] = spent(r)
+    s = R.log[-1][d, :, 2]
+    J, W, *_ = R.mean(d, beats, end)
+    r["sheets"] = W[:-1].tolist()                                    # work a step that each sheet hands the fluid
+    r["way"] = beating(R, d)
+    r["outside"] = float(sum(q[d, :, 2].sum() for q in R.log)) / (R.at[-1] * sum(len(q.mk) for q in R.M[d]["sheets"]))        # share of the markers that found no fluid
+    r["fine"] = bool(np.isfinite(r["force"]).all() and np.isfinite(r["watt"]) and np.isfinite(s).all() and r["outside"] < 0.002)
+    return r
+
+
+def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), beats=None, room=0.08, grow=((16, 16), (72, 72)), keep=False, say=False, bar=None, slow=True):
+    """A list of dicts, a design each: the five numbers and what they come from.  A number that could not be had is None.
+    ``bar``: for each design None or (what the three numbers of the water are likely to count together at best, a worth): one that would not
+    reach that worth even so, by what it did in air, is not taken to the water, and gets ``at_most`` instead of a worth.  A machine that swims
+    faster than a fifth of a cell a step is let swim once more with shorter steps (``slow``), as the lattice's error goes with the square of that."""
+    T, beats = [dict(weight=weight(D), wings=wings(D)) for D in designs], dict(BEATS, **(beats or {}))
+    runs = {}
+    for medium in parts:
+        some = list(range(len(designs)))
+        if medium == "water" and bar is not None and "air" in parts:
+            for i in some:
+                a = five(dict(T[i]))
+                T[i]["at_most"] = (counts("lift_weight", a["lift_weight"]) * counts("lift_watt", a["lift_watt"]) * bar[i][0]) ** 0.2 if a["lift_watt"] and bar[i] else None
+            some = [i for i in some if T[i]["air"]["fine"] and (T[i]["at_most"] is None or T[i]["at_most"] >= bar[i][1])]
+        if not some:
+            continue
+        boxes = np.zeros((len(designs), 2, 3))
+        boxes[some] = reach([designs[i] for i in some], medium, b, cells)
+
+        def one(group):
+            at, lo, hi = group
+            t0 = time.time()
+            L, o, ax = e3.nest(lo - room * cells, hi + room * cells, designs[at[0]].kind, grow=[tuple(np.asarray(v) * cells / 48.0 for v in g) for g in grow])
+            R = e3.Run([(designs[i], medium) for i in at], cells, L, o, ax, backend=b, tip=tip)
+            if medium == "air":
+                R.go(beats["air"][0])
+                for d, i in enumerate(at):
+                    T[i]["air"] = read(R, d, beats["air"][1])
+            else:
+                R.go(beats["held"][0])
+                for d, i in enumerate(at):
+                    T[i]["held"] = read(R, d, beats["held"][1])
+                if beats["swim"][0]:
+                    R.free([T[i]["wings"] for i in at])
+                    R.go(beats["swim"][0])
+                    for d, i in enumerate(at):
+                        T[i]["swim"] = dict(read(R, d, beats["swim"][1]), pace=R.pace(d, beats["swim"][1]).tolist(), before=R.pace(d, 1.0).tolist())
+                        five(T[i])
+                        if T[i]["speed"] is not None:               # how far from the speed of sound the lattice was asked to go
+                            dx, dt, _ = d3.units(designs[i], "water", cells, R.T[d])
+                            T[i]["cells_a_step"] = T[i]["speed"] * dt / dx
+            if keep:
+                runs[medium] = runs.get(medium, []) + [(at, R)]
+            if say:
+                n = R.B.fl.cells() * R.B.fl.steps
+                print(f"{medium}: {len(at)} {designs[at[0]].kind}, {R.B.fl.cells() / len(at) / 1e3:.0f} k nodes a step each, {time.time() - t0:.1f} s, {n / (time.time() - t0) / 1e9:.1f} G/s", flush=True)
+            fast = [i for i in at if T[i].get("cells_a_step", 0.0) > 0.2] if slow and not keep else []
+            if fast:
+                del R
+                for i, q in zip(fast, trial([designs[i] for i in fast], b, cells, tip * 0.4, most, ("water",), beats, room, grow, say=say, slow=False)):
+                    T[i].update(held=q["held"], swim=q["swim"], cells_a_step=q.get("cells_a_step"), again=True)
+                    if T[i]["cells_a_step"] is None or T[i]["cells_a_step"] > 0.2:                  # still too fast to tell how fast
+                        T[i]["too_fast"] = True
+            return n if say else 0
+
+        t1 = time.time()
+        todo = groups(designs, boxes, most, some, [d3.period(D, medium, cells, tip) for D in designs])
+        n = sum(side_by_side(one, sorted(todo, key=lambda g: len(g[0]) * np.prod(g[2] - g[1])), b))      # the largest last: they fill the card alone
+        if say and len(todo) > 1:
+            print(f"{medium}: {len(some)} designs in {len(todo)} batches, {time.time() - t1:.1f} s, {n / (time.time() - t1) / 1e9:.1f} G/s together", flush=True)
+    for q in T:
+        five(q)
+        if q.get("too_fast"):
+            q.update(speed=None, metre=None, worth=None)
+    return (T, runs) if keep else T
+
+
+def glide(designs, b, angles=(-13.0, -8.0, -4.0, -1.0, 2.0, 5.0, 9.0, 13.0), cells=CELLS, pace=0.07, far=9.0, room=0.12):
+    """How each glides: its drives still where their mean is, its body turned along the stream, and the stream at these angles to the first
+    sheet's plane, from below and from above.  [dict(ratio, speed, sink, angle)] at the best of them: lift over drag, whichever way up that is,
+    and the speed (m/s) at which that lift carries it.
+    The stream's own speed is that at which a lift coefficient of 0.7 would.  None for machines that go round."""
+    out, jobs = [None] * len(designs), []
+    for i, D in enumerate(designs):
+        if "half-turn" in D.kind:
+            continue
+        E = d3.unfold(D, keep=("mirror-y",))
+        E.lean = 0.0
+        for q in (*E.root.values(), *E.act.values()):
+            q[..., 1:] = 0.0
+        area = sum((0.5 * np.linalg.norm(np.cross(q.X[1:, 1:] - q.X[:-1, :-1], q.X[1:, :-1] - q.X[:-1, 1:]), axis=-1) * (q.inside[1:, 1:] > 0)).sum() * d3.half(E, q) for q in E.skins) * f3.copies(E.kind) * E.size ** 2
+        U = np.sqrt(2 * weight(D) / (d3.RHO["air"] * 0.7 * area))
+        E.speed["air"] = U * TIP / pace                              # so that the stream is ``pace`` cells a step
+        jobs += [(i, a, E, U) for a in angles]
+    if not jobs:
+        return out
+    D = [j[2] for j in jobs]
+    boxes = reach(D, "air", b, cells)
+    got = {}
+
+    def one(group):
+        at, lo, hi = group
+        L, o, ax = e3.nest(lo - room * cells, hi + room * cells, D[at[0]].kind)
+        a = np.radians([jobs[k][1] for k in at])
+        R = e3.Run([(D[k], "air") for k in at], cells, L, o, ax, backend=b, tip=TIP, far=np.stack([np.cos(a), 0 * a, np.sin(a)], 1) * pace)
+        n = far * cells * 0.35 / pace / R.T.max()                    # until the stream has gone some nine chords by
+        R.go(n)
+        for d, k in enumerate(at):
+            r = R.reading(d, n / 3)
+            u = np.array([np.cos(a[d]), 0.0, np.sin(a[d])])
+            drag = float(np.dot(r["force"], u))
+            got[k] = float(np.dot(r["force"], [-np.sin(a[d]), 0.0, np.cos(a[d])])), drag
+    side_by_side(one, groups(D, boxes, 60, None, [d3.period(q, "air", cells) for q in D]), b)
+    for i in range(len(designs)):
+        mine = [(abs(got[k][0]) / got[k][1], k) for k, j in enumerate(jobs) if j[0] == i and got[k][1] > 0 and np.isfinite(got[k]).all()]
+        if mine:
+            r, k = max(mine)
+            v = jobs[k][3] * np.sqrt(weight(designs[i]) / abs(got[k][0]))
+            out[i] = dict(ratio=r, speed=float(v), sink=float(v / np.hypot(1, r)), angle=jobs[k][1], all=[(jobs[q][1], *got[q]) for q in got if jobs[q][0] == i])
+    return out
+
+
+LANES = 3                                                           # batches on the card at a time
+
+
+def side_by_side(f, jobs, b):
+    """[f(job)] of all jobs, on the card some at a time, each in a thread and a stream of its own."""
+    if not hasattr(b, "lane") or len(jobs) < 2 or LANES < 2:
+        return [f(q) for q in jobs]
+    from concurrent.futures import ThreadPoolExecutor
+
+    def g(q):
+        with b.lane():
+            return f(q)
+    with ThreadPoolExecutor(LANES) as P:
+        return list(P.map(g, jobs))
+
+
+def five(q):
+    """The five numbers of one trial, from its parts."""
+    q.update({k: None for k in FIVE})
+    if q.get("air", {}).get("fine"):
+        lift = float(np.linalg.norm(q["air"]["force"]))
+        q["lift_weight"], q["lift_watt"] = lift / q["weight"], lift / max(q["air"]["watt"], 1e-9)
+    if q.get("held", {}).get("fine"):
+        q["pull_weight"] = float(np.linalg.norm(q["held"]["force"])) / q["weight"]
+    if q.get("swim", {}).get("fine") and np.isfinite(q["swim"]["pace"]).all():
+        q["speed"] = float(np.linalg.norm(q["swim"]["pace"]))
+        q["metre"] = q["swim"]["watt"] / max(q["speed"], 1e-3)
+    q["worth"] = worth(q)
+    return q
+
+
+def worth(q):
+    """One number, 0 .. 1: the geometric mean of what each counts, `counts`.  No number makes up for another that is missing; one more of
+    what is there always counts, but less and less."""
+    x = [counts(k, q.get(k)) for k in FIVE]
+    return None if any(v is None for v in x) else float(np.exp(np.mean(np.log(x))))
+
+
+def counts(k, v):
+    """What number ``k`` counts at the value ``v``: x / (1 + x), x its ratio to `HALF` to the power `STEEP`."""
+    if v is None:
+        return None
+    x = np.clip(max(v, 1e-9) / HALF[k], 1e-9, 1e9) ** STEEP[k]
+    return max(float(x / (1 + x)), 1e-9)
+
+
+def steady(b, names=("alcid", "hawkmoth", "dragonfly", "butterfly", "bat", "flyingfish", "manta"), others=True):
+    """How the readings of these starts change with the beats waited for, the boxes, the grid and the step."""
+    D = [begin(n) for n in names]
+    pick = lambda T: np.array([[np.linalg.norm(q["air"]["force"]), q["air"]["watt"], np.linalg.norm(q["held"]["force"]), q["held"]["watt"], q.get("speed") or np.nan, q.get("metre") or np.nan] for q in T])
+    base, runs = trial(D, b, beats=dict(air=(8.0, 2.0), held=(4.0, 1.0), swim=(8.0, 2.0)), keep=True, say=True)
+    out = dict(names=list(names), what=["lift", "watts in air", "pull", "watts held in water", "speed", "J a metre"], long=pick(base).tolist(), beats={}, other={})
+    (at, A), (wat, W) = runs["air"][0], runs["water"][0]            # each batch has its own order
+    order, word = np.argsort(at), np.argsort(wat)
+    for e in (3, 4, 5, 6, 7):
+        r = [A.reading(int(d), 2.0, end=float(e)) for d in order]
+        out["beats"][f"air, read over 2 beats up to beat {e}"] = [[float(np.linalg.norm(q["force"])), q["muscle"]] + [None] * 4 for q in r]
+    for e in (2, 3):
+        r = [W.reading(int(d), 1.0, end=float(e)) for d in word]
+        out["beats"][f"held in water, read over 1 beat up to beat {e}"] = [[None, None, float(np.linalg.norm(q["force"])), q["muscle"], None, None] for q in r]
+    for e in (3, 4, 5, 6, 7):
+        r = []
+        for d in word:
+            v, w = float(np.linalg.norm(W.pace(int(d), 2.0, end=4.0 + e))), W.reading(int(d), 2.0, end=4.0 + e)["muscle"]
+            r.append([None] * 4 + [v, w / max(v, 1e-3)])
+        out["beats"][f"swimming, read over 2 beats up to beat {e} after the start"] = r
+    if not others:
+        return out
+    same = dict(air=(4.0, 2.0), held=(2.0, 1.0), swim=(4.0, 2.0))
+    out["other"]["as it is: 48 cells, 0.1 a step"] = pick(trial(D, b, beats=same, say=True)).tolist()
+    out["other"]["boxes half as far again"] = pick(trial(D, b, beats=same, grow=((24, 24), (120, 120)), say=True)).tolist()
+    out["other"]["32 cells a wing"] = pick(trial(D, b, beats=same, cells=32.0, say=True)).tolist()
+    out["other"]["0.07 a step"] = pick(trial(D, b, beats=same, tip=0.07, say=True)).tolist()
+    out["other"]["72 cells a wing"] = pick(trial(D, b, beats=dict(same, swim=(0.0, 0.0)), cells=72.0, say=True)).tolist()
+    return out
+
+
+def tell_steady(r):
+    f = lambda a: np.array([[np.nan if v is None else v for v in q] for q in a], float)
+    ref = f(r["long"])
+    base = f(r["other"].get("as it is: 48 cells, 0.1 a step", r["long"]))
+    print(f"{'':58s}" + "".join(f"{w:>22s}" for w in r["what"]), "   (median, largest change)")
+    for group, against in (("beats", ref), ("other", base)):
+        for k, v in r[group].items():
+            q = f(v) / against - 1
+            print(f"{k:58s}" + "".join(" " * 22 if np.isnan(q[:, c]).all() else f"{np.nanmedian(q[:, c]):+12.0%} {q[np.nanargmax(np.abs(q[:, c])), c]:+8.0%} " for c in range(6)), flush=True)
+    q = base / ref - 1
+    print(f"{'as it is against the long run':58s}" + "".join(f"{np.nanmedian(q[:, c]):+12.0%} {q[np.nanargmax(np.abs(q[:, c])), c]:+8.0%} " for c in range(6)))
+
+
+def line(name, q):
+    v = lambda k, f: "   -  " if q[k] is None else format(q[k], f)
+    return (f"{name:22s} lift/weight {v('lift_weight', '6.2f')}  lift a watt {v('lift_watt', '6.3f')} N/W  swims {v('speed', '6.2f')} m/s  {v('metre', '6.3f')} J/m  pull/weight {v('pull_weight', '6.2f')}  worth {v('worth', '6.3f')}")
+
+
+def ready(sheets=2):
+    """The card, and as many processes beside it as there are processors to build machines (started first: they must not hold the card).
+    Not before the solver has passed its known answers as it now stands."""
+    import known3
+    why = known3.cleared()
+    if why:
+        raise SystemExit("no paid run: " + why)
+    import multiprocessing as mp
+    import os
+    n = len(os.sched_getaffinity(0))
+    if n > 3:
+        d3.POOL = mp.get_context("fork").Pool(min(n - 1, 16))
+    return f3.backend(1, sheets=sheets)
+
+
+if __name__ == "__main__":
+    what, out, *arg = sys.argv[1:]
+    b = ready()
+    if what == "strokes":
+        r = strokes(b, arg or None)
+        Path(out).write_text(json.dumps(r))
+        for n, q in r.items():
+            for m in d3.MEDIA:
+                for k, g in enumerate(q["got"][m]):
+                    if g:
+                        w = g["want"]
+                        print(f"{n:10s} {m:5s} sheet {k}: sweep {g['first']:6.1f} of {w['flap']}, from end to end {g['flap']:6.1f}, middle {g['mid']:+5.1f} of {w.get('mid', 0):+}, lead {g['lead']:5.1f} of {w['feather']}, ahead by {g['ahead']:+.0f} deg", flush=True)
+    elif what == "steady":
+        r = steady(b)
+        Path(out).write_text(json.dumps(r))
+        tell_steady(r)
+    elif what == "starts":
+        names = arg or list(d3.HOW)
+        T = trial([begin(n) for n in names], b, say=True)
+        Path(out).write_text(json.dumps(dict(zip(names, T)), default=lambda v: v.tolist() if isinstance(v, np.ndarray) else float(v)))
+        for n, q in zip(names, T):
+            print(line(n, q), flush=True)

@@ -104,9 +104,17 @@ def _search() -> Trainer:
     return SearchTrainer()
 
 
+def _field() -> Trainer:
+    # The material-field search (experiments/field).  Importing the adapter is
+    # free; warp and torch are imported when it trains.
+    from .field import FieldSearchTrainer
+    return FieldSearchTrainer()
+
+
 _BUILTINS: Dict[str, Callable[[], Trainer]] = {
     "synthetic": _synthetic,
     "search": _search,
+    "field": _field,
 }
 
 

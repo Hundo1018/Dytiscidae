@@ -82,6 +82,23 @@ def _start(app, plan, *, name: str = "run", inline: bool = False, **kw):
                                           inline=inline, **kw)).job
 
 
+def _worker_running(job_id: JobId) -> bool:
+    """Whether a worker process of this job still runs, asked of the system.
+
+    A stopped job's report says GONE from the moment its status is written: the
+    handle goes with the status, and there is nothing left to ask by.
+    """
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            line = (proc / "cmdline").read_bytes().split(b"\0")
+            state = (proc / "stat").read_text().rsplit(")", 1)[1].split()[0]
+        except (OSError, IndexError):
+            continue
+        if str(job_id).encode() in line and b"dytiscidae.worker" in line and state != "Z":
+            return True
+    return False
+
+
 def _await(app, job_id: JobId, *, want=None, timeout: float = 90.0):
     """Poll until the job reaches a wanted status, or settles, or times out.
 
@@ -89,6 +106,11 @@ def _await(app, job_id: JobId, *, want=None, timeout: float = 90.0):
     honoured at the trainer's next boundary and nothing can make that
     instantaneous.  The default set is every state in which nothing further
     will happen on its own.
+
+    A job that has stopped is reported once its worker has exited: the worker
+    writes the status first, then the run's last event, then clears the request
+    it honoured, and on a busy machine a test that read those two at once found
+    one of them missing (3 runs of 10, 2026-12-22, four programs on two cores).
     """
     want = want or (JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.CANCELLED,
                     JobStatus.PAUSED)
@@ -96,7 +118,7 @@ def _await(app, job_id: JobId, *, want=None, timeout: float = 90.0):
     report = app.status(job_id)
     while time.monotonic() < deadline:
         report = app.status(job_id)
-        if report.job.status in want:
+        if report.job.status in want and (report.job.status is JobStatus.RUNNING or not _worker_running(job_id)):
             return report
         time.sleep(0.05)
     return report

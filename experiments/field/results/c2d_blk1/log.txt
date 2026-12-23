@@ -1,0 +1,90 @@
+code 08710ef86314
+Warp 1.20.1 initialized:
+   CUDA Toolkit 13.4, Driver 13.5
+   Devices:
+     "cpu"      : "CPU"
+     "cuda:0"   : "NVIDIA RTX PRO 6000 Blackwell Server Edition" (95 GiB, sm_120, mempool enabled)
+   Kernel cache:
+     /tmp/wc/1.20.1
+{'start': 'fit:/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/results/c2d_shape/fit3.json:V8,fit:/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/results/c2d_shape/fit3.json:V8@0.035,fit:/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/results/c2d_shape/fit3.json:V8@0.02,fit:/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/results/c2d_shape/fit3.json:V10,fit:/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/results/c2d_shape/fit3.json:V10@0.035,fit:/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/results/c2d_shape/fit3.json:V10@0.02,fit:/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/results/c2d_shape/fit3_steep.json:L40,fit:/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/results/c2d_shape/fit3_steep.json:L40@0.035,fit:/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/results/c2d_shape/fit3_steep.json:L40@0.02,fit:/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/results/c2d_shape/fit3_steep.json:L30,fit:/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/results/c2d_shape/fit3_steep.json:L30@0.035,fit:/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/results/c2d_shape/fit3_steep.json:L30@0.02,fit:/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/results/c2d_shape/fit3_steep.json:L22,fit:/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/results/c2d_shape/fit3_steep.json:L22@0.035,fit:/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/results/c2d_shape/fit3_steep.json:L22@0.02', 'g_div': 64.0, 'rep': 3, 'blocks': [('air', ('shape', 'stiffness', 'air'), 16, 20), ('ascent', ('water',), 24, 10), ('water,exit', ('crossing',), 12, 14)], 'minutes': 50.0}
+Module cross2d 9d2ce9d load on device 'cuda:0' took 1379.06 ms  (cached)
+Module fs2d_wp 798790b load on device 'cuda:0' took 3222.76 ms  (cached)
+starts: {'fit3.json:V8': 1.1625905051902337, 'fit3.json:V8@0.035': 0.34313040669162853, 'fit3.json:V8@0.02': 0.13149980850788656, 'fit3.json:V10': -inf, 'fit3.json:V10@0.035': 0.4739143903023315, 'fit3.json:V10@0.02': 0.19093856356242234, 'fit3_steep.json:L40': 1.477079655147581, 'fit3_steep.json:L40@0.035': 0.44096672636134493, 'fit3_steep.json:L40@0.02': 0.16789777293770836, 'fit3_steep.json:L30': 0.7045961969271046, 'fit3_steep.json:L30@0.035': 0.25804133203983404, 'fit3_steep.json:L30@0.02': 0.09739214610485658, 'fit3_steep.json:L22': 0.4726650994152396, 'fit3_steep.json:L22@0.035': 0.20262634874962782, 'fit3_steep.json:L22@0.02': 0.07640881554772594}
+{'stage': 'air', 'generations': 1, 'best': {'lift': 1.47708}, 'best_generation': -1, 'sigma': 0.09481, 'wall_s': 29.4, 's_a_design': 1.73}
+{'stage': 'air', 'generations': 2, 'best': {'lift': 1.47708}, 'best_generation': -1, 'sigma': 0.09296, 'wall_s': 27.0, 's_a_design': 1.69}
+{'stage': 'air', 'generations': 3, 'best': {'lift': 1.47708}, 'best_generation': -1, 'sigma': 0.09168, 'wall_s': 27.3, 's_a_design': 1.71}
+{'stage': 'air', 'generations': 4, 'best': {'lift': 1.47708}, 'best_generation': -1, 'sigma': 0.09343, 'wall_s': 27.6, 's_a_design': 1.72}
+{'stage': 'air', 'generations': 5, 'best': {'lift': 1.47708}, 'best_generation': -1, 'sigma': 0.0925, 'wall_s': 27.7, 's_a_design': 1.73}
+{'stage': 'air', 'generations': 6, 'best': {'lift': 1.47708}, 'best_generation': -1, 'sigma': 0.09223, 'wall_s': 27.3, 's_a_design': 1.71}
+{'stage': 'air', 'generations': 7, 'best': {'lift': 1.47708}, 'best_generation': -1, 'sigma': 0.09234, 'wall_s': 27.7, 's_a_design': 1.73}
+{'stage': 'air', 'generations': 8, 'best': {'lift': 1.68535}, 'best_generation': 7, 'sigma': 0.09301, 'wall_s': 27.3, 's_a_design': 1.71}
+{'stage': 'air', 'generations': 9, 'best': {'lift': 1.68535}, 'best_generation': 7, 'sigma': 0.09046, 'wall_s': 27.3, 's_a_design': 1.71}
+{'stage': 'air', 'generations': 10, 'best': {'lift': 1.68535}, 'best_generation': 7, 'sigma': 0.08975, 'wall_s': 27.5, 's_a_design': 1.72}
+{'stage': 'air', 'generations': 11, 'best': {'lift': 1.68535}, 'best_generation': 7, 'sigma': 0.09034, 'wall_s': 27.5, 's_a_design': 1.72}
+{'stage': 'air', 'generations': 12, 'best': {'lift': 1.68535}, 'best_generation': 7, 'sigma': 0.08951, 'wall_s': 27.2, 's_a_design': 1.7}
+{'stage': 'air', 'generations': 13, 'best': {'lift': 1.70071}, 'best_generation': 12, 'sigma': 0.08816, 'wall_s': 27.5, 's_a_design': 1.72}
+{'stage': 'air', 'generations': 14, 'best': {'lift': 1.70071}, 'best_generation': 12, 'sigma': 0.08764, 'wall_s': 27.6, 's_a_design': 1.73}
+{'stage': 'air', 'generations': 15, 'best': {'lift': 1.70071}, 'best_generation': 12, 'sigma': 0.08833, 'wall_s': 27.3, 's_a_design': 1.71}
+{'stage': 'air', 'generations': 16, 'best': {'lift': 1.70071}, 'best_generation': 12, 'sigma': 0.08864, 'wall_s': 27.5, 's_a_design': 1.72}
+{'stage': 'air', 'generations': 17, 'best': {'lift': 1.70071}, 'best_generation': 12, 'sigma': 0.08697, 'wall_s': 27.3, 's_a_design': 1.71}
+{'stage': 'air', 'generations': 18, 'best': {'lift': 1.70071}, 'best_generation': 12, 'sigma': 0.087, 'wall_s': 27.7, 's_a_design': 1.73}
+{'stage': 'air', 'generations': 19, 'best': {'lift': 1.70071}, 'best_generation': 12, 'sigma': 0.08738, 'wall_s': 27.3, 's_a_design': 1.71}
+{'stage': 'air', 'generations': 20, 'best': {'lift': 1.70071}, 'best_generation': 12, 'sigma': 0.0873, 'wall_s': 27.3, 's_a_design': 1.7}
+{'block': 1, 'stage': 'air', 'move': ['shape', 'stiffness', 'air'], 'generations': 20, 'designs': 320, 'start': {'lift': 1.47708}, 'best': {'lift': 1.70071}, 'best_generation': 12}
+{'body': 'after air', 'read': {'lift': 1.7007, 'lift_slow2': 1.6787, 'lift_fine': 1.6086, 'lift_spread': 0.0234, 'lift_open': 1.4748, 'carried_16': 0.2137, 'turned_deg': 115.5901, 'elastic_strain': 0.0504, 'smallest_area': 0.9243, 'nodes_inside': 0.0}, 'flies': False, 'wall_s': 77.8} not passed: ['carried_16', 'turned_deg']
+{'stage': 'ascent', 'generations': 1, 'best': {'ascend': 5.51712}, 'best_generation': 0, 'sigma': 0.0954, 'wall_s': 28.5, 's_a_design': 1.14}
+{'stage': 'ascent', 'generations': 2, 'best': {'ascend': 5.5498}, 'best_generation': 1, 'sigma': 0.08869, 'wall_s': 20.7, 's_a_design': 0.86}
+{'stage': 'ascent', 'generations': 3, 'best': {'ascend': 5.90114}, 'best_generation': 2, 'sigma': 0.08747, 'wall_s': 20.5, 's_a_design': 0.86}
+{'stage': 'ascent', 'generations': 4, 'best': {'ascend': 5.90114}, 'best_generation': 2, 'sigma': 0.08719, 'wall_s': 21.2, 's_a_design': 0.88}
+{'stage': 'ascent', 'generations': 5, 'best': {'ascend': 5.90114}, 'best_generation': 2, 'sigma': 0.07335, 'wall_s': 21.1, 's_a_design': 0.88}
+{'stage': 'ascent', 'generations': 6, 'best': {'ascend': 5.90114}, 'best_generation': 2, 'sigma': 0.06962, 'wall_s': 21.2, 's_a_design': 0.88}
+{'stage': 'ascent', 'generations': 7, 'best': {'ascend': 5.90114}, 'best_generation': 2, 'sigma': 0.06843, 'wall_s': 21.0, 's_a_design': 0.87}
+{'stage': 'ascent', 'generations': 8, 'best': {'ascend': 5.90114}, 'best_generation': 2, 'sigma': 0.0755, 'wall_s': 20.6, 's_a_design': 0.86}
+{'stage': 'ascent', 'generations': 9, 'best': {'ascend': 5.90114}, 'best_generation': 2, 'sigma': 0.08925, 'wall_s': 21.1, 's_a_design': 0.88}
+{'stage': 'ascent', 'generations': 10, 'best': {'ascend': 5.90114}, 'best_generation': 2, 'sigma': 0.10153, 'wall_s': 21.5, 's_a_design': 0.9}
+{'block': 2, 'stage': 'ascent', 'move': ['water'], 'generations': 10, 'designs': 240, 'start': {'ascend': 3.71754}, 'best': {'ascend': 5.90114}, 'best_generation': 2}
+Traceback (most recent call last):
+  File "/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/run_blocks.py", line 237, in <module>
+    run(a[1], n, [(q.split("/")[-1], rc.start_vector(q, cross2d)) for q in starts], cross2d=cross2d, films=True, confirm=flight_check(a[1], cross2d), **kw)
+  File "/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/run_blocks.py", line 164, in run
+    row, s = search_block(c, b, go_on)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/run_blocks.py", line 74, in search_block
+    s = c.generation()
+        ^^^^^^^^^^^^^^
+  File "/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/run_stage_ceiling.py", line 188, in generation
+    new = self.evaluate(np.concatenate([self.start[None], Z]) if first else Z)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/run_blocks.py", line 162, in <lambda>
+    c = rc.Ceiling(out / f"block{k}", b["stage"], z, seed, b["pop"], sigma, lambda Z, eps=eps, at=at: evaluate(Z, draws=at, episodes=eps),
+                                                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/run_blocks.py", line 153, in <lambda>
+    evaluate = lambda Z, **kw: cross2d.evaluate(Z, ladder=ladder, twins=twins, **kw)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/cross2d.py", line 1589, in evaluate
+    flat = _ladder(np.tile(Z, (len(draws), 1)), None, still, swim_periods, period, ladder, np.repeat(np.asarray(draws, float), n), episodes, twins)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/cross2d.py", line 1626, in _ladder
+    got = [r for part in parts for r in _evaluate(Z[part], record if len(ladder) == 1 else None, still, swim_periods, period, slow=float(s), shift=sh[part], **{k: v for k, v in dict(episodes=episodes, twins=twins).items() if v is not None})]
+                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/cross2d.py", line 1438, in _evaluate
+    A = run("A", "afloat", swim_periods, lambda t: on * float(np.clip(t - 2.0, 0.0, 1.0)), book=(4.0, swim_periods), record=record and record.get("A"))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/cross2d.py", line 1437, in run
+    return _run(D, start, periods, schedule, period=period, slow=slow, shift=sh, **kw)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code14/experiments/field/cross2d.py", line 1253, in _run
+    X, V = w.X.numpy(), w.V.numpy()
+           ^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/warp/_src/types.py", line 5042, in numpy
+    a = self.to("cpu", requires_grad=False)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/warp/_src/types.py", line 5141, in to
+    return warp.clone(self, device=device, requires_grad=requires_grad)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/warp/_src/context.py", line 10658, in clone
+    warp.copy(arr, src)
+  File "/usr/local/lib/python3.12/site-packages/warp/_src/context.py", line 15604, in copy
+    result = runtime.core.wp_memcpy_d2h(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyboardInterrupt

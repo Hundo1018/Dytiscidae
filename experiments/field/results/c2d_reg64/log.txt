@@ -1,0 +1,24 @@
+ee8dab093f53  cross2d.py
+1452530b770a  run_regime_pilot.py
+Tue Dec 22 05:13:02 UTC 2026
+Warp 1.20.1 initialized:
+   CUDA Toolkit 13.4, Driver 13.5
+   Devices:
+     "cpu"      : "CPU"
+     "cuda:0"   : "NVIDIA RTX PRO 6000 Blackwell Server Edition" (95 GiB, sm_120, mempool enabled)
+   Kernel cache:
+     /root/.cache/warp/1.20.1
+Module cross2d b7cc40f load on device 'cuda:0' took 3076.96 ms  (compiled)
+Module fs2d_wp e448087 load on device 'cuda:0' took 10800.28 ms  (compiled)
+hand {'n': 4, 'not_computed': 4, 'failed_in': {'A': 4, 'B': 2, 'C': 0, 'T': 0, 'G': 0}, 'swim': {'n': 0, 'q': None}, 'exit': {'n': 0, 'q': None}, 'hold': {'n': 0, 'q': None}, 'soar': {'n': 0, 'q': None}, 'dive': {'n': 0, 'q': None}}
+   inverted V 0.07 {'swim': None, 'exit': None, 'hold': None, 'soar': None, 'dive': None} failed_in A landed still False
+   inverted V 0.04 {'swim': None, 'exit': None, 'hold': None, 'soar': None, 'dive': None} failed_in A landed still False
+   V 0.07 {'swim': None, 'exit': None, 'hold': None, 'soar': None, 'dive': None} failed_in AB landed still False
+   flat 0.07 {'swim': None, 'exit': None, 'hold': None, 'soar': None, 'dive': None} failed_in AB landed still False
+rep1 {'n': 24, 'not_computed': 8, 'failed_in': {'A': 7, 'B': 1, 'C': 0, 'T': 0, 'G': 0}, 'swim': {'n': 16, 'q': [0.0005, 0.0077, 0.0491, 0.2936]}, 'exit': {'n': 16, 'q': [0.0, 0.0, 0.0365, 0.0503]}, 'hold': {'n': 16, 'q': [-0.0045, 0.003, 0.1001, 0.4374]}, 'soar': {'n': 12, 'q': [-0.3706, 0.1794, 0.5173, 0.9964]}, 'dive': {'n': 9, 'q': [0.0, 0.0, 0.0, 0.0]}}
+rep1_still {'n': 8, 'not_computed': 0, 'failed_in': {'A': 0, 'B': 0, 'C': 0, 'T': 0, 'G': 0}, 'swim': {'n': 8, 'q': [0.0, 0.0, 0.0, 0.0]}, 'exit': {'n': 8, 'q': [0.0, 0.0, 0.0, 0.0]}, 'hold': {'n': 8, 'q': [0.0, 0.0, 0.0, 0.0]}, 'soar': {'n': 4, 'q': [-0.0212, 0.1794, 0.2886, 0.3224]}, 'dive': {'n': 4, 'q': [0.0, 0.0, 0.0, 0.0]}}
+rep2 {'n': 24, 'not_computed': 3, 'failed_in': {'A': 3, 'B': 0, 'C': 0, 'T': 0, 'G': 0}, 'swim': {'n': 21, 'q': [0.0, 0.0077, 0.0179, 0.0475]}, 'exit': {'n': 21, 'q': [0.0, 0.0018, 0.0388, 0.0435]}, 'hold': {'n': 21, 'q': [-0.0268, -0.0001, 0.014, 0.0215]}, 'soar': {'n': 13, 'q': [-0.8049, 0.0237, 0.2296, 0.6669]}, 'dive': {'n': 11, 'q': [0.0, 0.0, 0.0018, 0.0058]}}
+rep2_still {'n': 8, 'not_computed': 0, 'failed_in': {'A': 0, 'B': 0, 'C': 0, 'T': 0, 'G': 0}, 'swim': {'n': 8, 'q': [0.0, 0.0, 0.0, 0.0]}, 'exit': {'n': 8, 'q': [0.0, 0.0, 0.0, 0.0]}, 'hold': {'n': 8, 'q': [0.0, 0.0, 0.0, 0.0]}, 'soar': {'n': 6, 'q': [-0.0729, 0.121, 0.4209, 0.6669]}, 'dive': {'n': 4, 'q': [0.0, 0.0, 0.0, 0.0]}}
+{'g_div': 64.0, 'wall_s': 723.9, 'code': 'ee8dab093f53'}
+Tue Dec 22 05:25:09 UTC 2026
+DONE

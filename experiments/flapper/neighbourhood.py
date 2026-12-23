@@ -7,6 +7,7 @@ log-normal factor -- and runs each through P4's chain on start r1, read by `p4_r
 (experiments/triphibian_diagnosis/existence) on the flapper, and the first stage of a search around an anchor.
 
     PYTHONPATH=. python experiments/flapper/neighbourhood.py jobs OUT.json [--n 24] [--depths 1,2,4] [--dt 5e-4]
+                                                                           [--lift 1.0] [--hz 4.5] [--seed 20261220]
     PYTHONPATH=. python experiments/flapper/neighbourhood.py run JOBS.json ROWS.jsonl [procs]
     PYTHONPATH=. python experiments/flapper/neighbourhood.py read ROWS.jsonl
 
@@ -59,7 +60,18 @@ def child(rng, k):
     return d, steps
 
 
-def jobs(n=24, depths=(1, 2, 4), dt=5e-4, seed=SEED):
+def _set(job, lift, hz):
+    """``lift``: the share of the strips' circulatory lift the machine gets (PREREG_N2_lift_margin.md), a margin it
+    must have and not a repair of the solver.  ``hz``: the hover stroke's frequency."""
+    if lift != 1.0:
+        job["lift_scale"] = lift
+    if hz is not None:
+        import s0b_t5e_probe as PR
+        job["law"] = dict(PR.law_cfg_e(P=job.get("law_P")), f=hz)
+    return job
+
+
+def jobs(n=24, depths=(1, 2, 4), dt=5e-4, seed=SEED, lift=1.0, hz=None):
     import s0b_t5e_jobs as J
     ent, start = J.P4_STARTS["r1"]
     a = anchor()
@@ -75,14 +87,26 @@ def jobs(n=24, depths=(1, 2, 4), dt=5e-4, seed=SEED):
             job = J.chain(f"n1_k{k}_{j:02d}", ent, dt=dt, geom=d["geom"], law_P=d["law_P"], **start)
             job["n1"] = dict(depth=k, steps=steps)
             out.append(job)
+    for job in out:
+        _set(job, lift, hz)
     assert a == anchor()
     return out
 
 
 def _one(job):
+    job = dict(job)
+    k = job.pop("lift_scale", 1.0)
     try:
         import s0b_t5e_probe as PR
-        return dict(PR._dispatch(dict(job)), built=True)
+        if k != 1.0:                                          # one job per process (maxtasksperchild=1)
+            import dytiscidae.physics.fluid as F
+            init = F.FluidSolver.__init__
+
+            def scaled(self, *a, **kw):
+                init(self, *a, **kw)
+                self.lift_scale, self.c_rot = k, self.c_rot * k
+            F.FluidSolver.__init__ = scaled
+        return dict(PR._dispatch(dict(job)), built=True, lift_scale=k, f_hover=(job.get("law") or {}).get("f", 4.5))
     except Exception as exc:                              # a child that cannot be built is a result
         return dict(job, built=False, error=f"{type(exc).__name__}: {exc}", where=traceback.format_exc(limit=3))
 
@@ -103,8 +127,11 @@ def verdict(r):
     if not r.get("built"):
         return False, {}
     import p4_read
-    with contextlib.redirect_stdout(io.StringIO()):
-        ok = p4_read.read(r, r)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            ok = p4_read.read(r, r)
+    except (ValueError, KeyError, IndexError, TypeError, StopIteration):      # it ended before the chain did: no gate is met
+        ok = {}
     keys = [f"K{i}" for i in range(6)]
     return all(ok.get(k, False) for k in keys), {k: bool(ok.get(k, False)) for k in keys}
 
@@ -140,7 +167,8 @@ if __name__ == "__main__":
         a = sys.argv[3:]
         opt = lambda name, default: a[a.index(name) + 1] if name in a else default
         js = jobs(n=int(opt("--n", 24)), depths=tuple(int(x) for x in str(opt("--depths", "1,2,4")).split(",")),
-                  dt=float(opt("--dt", 5e-4)))
+                  dt=float(opt("--dt", 5e-4)), seed=int(opt("--seed", SEED)), lift=float(opt("--lift", 1.0)),
+                  hz=float(opt("--hz", 0)) or None)
         Path(sys.argv[2]).write_text(json.dumps(js))
         print(len(js), "jobs ->", sys.argv[2])
     elif cmd == "run":

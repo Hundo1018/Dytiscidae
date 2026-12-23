@@ -1,5 +1,7 @@
 # Dytiscidae — project operating notes
 
+@AGENTS.md
+
 Generative design + control search for triphibian flapping-wing machines.
 MAP-Elites over eight islands, MuJoCo rigid bodies plus this project's own
 quasi-steady fluid solver (`docs/model_validity.md`: not CFD), and a shared PPO
@@ -22,7 +24,8 @@ item. Read it before proposing anything.
    on 2026-10-19, read in ROADMAP "2026-10-19 — what arch51 measured"; no run
    is live as of 2026-10-20). `runs/` is gitignored:
    in a fresh container it does not exist, see `docs/PORTING.md`.
-4. Run the canary (below).
+4. The canary (below) before the first change in `dytiscidae/` or `mojo/`, or
+   before a launch; a session that does neither does not need it.
 
 ## Tests
 
@@ -41,7 +44,7 @@ Expect `shared PPO checks passed`, `0`, `all search-machinery checks passed`.
 tool call that can time out and kill it.
 
 **Cheap suites**, no third-party package, under two minutes together. Run them
-on every change:
+once, when a change is finished:
 
 ```bash
 for s in index architecture domain application search_adapter adapters worker device; do
