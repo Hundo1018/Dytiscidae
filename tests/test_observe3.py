@@ -231,6 +231,27 @@ def test_an_opening_goes_where_the_record_says_material_works_against_the_machin
         check("and the genome it gives shows the fluid less of it", now < 0.99 * was, f"{was:.1f} cells to {now:.1f}")
 
 
+def test_the_cards_backend_has_what_the_programs_ask_of_the_processors():
+    import ast
+    field = ROOT / "experiments" / "field"
+
+    def has(path, cls):                                             # a class's methods, and what its methods set on it
+        c = next(n for n in ast.walk(ast.parse((field / path).read_text())) if isinstance(n, ast.ClassDef) and n.name == cls)
+        names = {n.name for n in c.body if isinstance(n, ast.FunctionDef)} | {t.id for n in c.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
+        return names | {n.attr for n in ast.walk(c) if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store) and isinstance(n.value, ast.Name) and n.value.id == "self"}
+
+    def asked(path, owners):                                        # every `<owner>.b.<name>` of a program
+        return {n.attr for n in ast.walk(ast.parse((field / path).read_text()))
+                if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Attribute) and n.value.attr == "b" and isinstance(n.value.value, ast.Name) and n.value.value.id in owners}
+
+    cpu, cuda = has("flow3.py", "Cpu"), has("flow3_cuda.py", "Cuda")
+    want = {p: asked(p, o) for p, o in (("observe3.py", ("R", "B")), ("machine3.py", ("self",)), ("evaluate3.py", ("self", "R")), ("free3.py", ("R",)))}
+    check("the recorder asks something of the solver's backend, and the other programs do", "over" in want["observe3.py"] and "call" in want["machine3.py"], str({p: sorted(v) for p, v in want.items()}))
+    lacks = {p: sorted(v - cuda) for p, v in want.items() if v - cuda}
+    check("what they ask of the processor's backend, the card's has too (2026-12-23: it had no `over`, and the first paid run of the pilot stopped at its first design; nothing here runs on a card)",
+          all(v <= cpu for v in want.values()) and not lacks, f"the card's lacks {lacks}" if lacks else "")
+
+
 def main() -> int:
     print("=" * 68)
     print("observe3: a run watched, and what is made of what was seen")

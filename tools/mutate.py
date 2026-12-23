@@ -330,6 +330,13 @@ MUTATIONS: tuple = (
         defect="the outline is asked to come in where the material at the edge carries the machine, and to go out where it works against it",
         suites=("test_observe3::test_an_opening_goes_where_the_record_says_material_works_against_the_machine",), item="3D search"),
     Mutation(
+        id="flow3-the-cards-backend-lacks-what-the-recorder-reads",
+        path="experiments/field/flow3_cuda.py",
+        find='        self.over = next(',
+        replace='        self.over_ = next(',
+        defect="the card's backend does not tell its over-relaxation, which the recorder of observe3.py reads: a watched run stops on the card at its first design (the first paid run of the pilot did, 2026-12-23) though every check on the processor passes",
+        suites=("test_observe3::test_the_cards_backend_has_what_the_programs_ask_of_the_processors",), item="3D search"),
+    Mutation(
         id="field-a-design-not-computed-scores-zero",
         path="experiments/field/cross2d_search.py",
         find="    if r[\"failed\"]:\n        return None\n    return float(np.mean(",
