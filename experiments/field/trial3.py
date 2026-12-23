@@ -31,8 +31,8 @@ import machine3 as m3                                               # noqa: E402
 
 VOLUME, G = 1.0e-5, 9.81                                            # m3 of body (10 g in water's density), m/s2
 CELLS, TIP = 48.0, 0.1                                              # cells a wing length; the tip's mean speed, cells a step
-BEATS = dict(air=(4.0, 2.0), held=(3.0, 1.0), swim=(4.0, 2.0))      # beats of each part, every machine's own, and how many at their end are read (`steady`: within a tenth of eight)
-SURE = dict(air=(8.0, 2.0))                                         # for a design that is to count as confirmed: its lift is read over beats 7 and 8, where it has all but stopped falling (a dragonfly held in air, beat by beat: 1.52 1.40 1.40 1.39 1.36 1.34 1.33 of its weight; beats 3 and 4 read 5 % more than 7 and 8).  The user, 2026-12-23: rather a lift that is too low than one that is too high
+BEATS = dict(air=(8.0, 2.0), held=(3.0, 1.0), swim=(4.0, 2.0))      # beats of each part, every machine's own, and how many at their end are read.  In air eight since 2026-12-23 (four until then, which `steady` had found within a tenth of eight: but on the high side, see `SURE`); a design costs about a third more for it
+SURE = dict(air=(8.0, 2.0))                                         # for a design that is to count as confirmed, whatever the search itself reads: its lift is read over beats 7 and 8, where it has all but stopped falling (a dragonfly held in air, beat by beat: 1.52 1.40 1.40 1.39 1.36 1.34 1.33 of its weight; beats 3 and 4 read 5 % more than 7 and 8).  The user, 2026-12-23: rather a lift that is too low than one that is too high
 FIVE = ("lift_weight", "lift_watt", "speed", "metre", "pull_weight")
 SETTLED = 0.10                                                      # by how much each number of a design may differ between two grids, for the design to count as confirmed (`settled`): a tenth, the plan's bar for a reading that has settled
 # each number counts half where it reaches this: the weight carried; what hovering animals of 0.3 to 1.5 g lift a watt (Zheng et al. 2013,
