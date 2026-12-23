@@ -1,6 +1,7 @@
 """The flow round a machine, for looking at: over one beat, what a film needs and no more.
 
     python experiments/field/look3.py flat OUT.npz [name] [speed] [stiffness]     # on the card: a start as it is and pressed flat, in air and swimming
+    python experiments/field/look3.py flat OUT.npz name best                      # the same at the speeds and the stiffness that did best (`first3.py tune`)
 
 Kept a look: the vorticity across a cut at 60 % of the wing (its part along the span), the strongest vorticity along the machine's length seen from
 the nose, where the sheets are, and the forces.
@@ -91,9 +92,15 @@ if __name__ == "__main__":
     what, out, *arg = sys.argv[1:]
     name, u, s = (arg + ["bat", "1.6", "1"][len(arg):])[:3]
     b = t3.ready()
-    D = [t3.begin(name), g3.flat(name)]
-    for d in D:
-        d.speed, d.hard = {m: v * float(u) for m, v in d.speed.items()}, d.hard * float(s)
+    if u == "best":                                                 # as `first3.press` builds the two
+        import json
+        best = json.loads(d3.FITTED.read_text())[name]["best"]
+        D = [t3.begin(name, best=True), g3.flat(name)]
+        D[1].speed, D[1].hard = {m: v * best[m] for m, v in D[1].speed.items()}, D[1].hard * best["stiff"]
+    else:
+        D = [t3.begin(name), g3.flat(name)]
+        for d in D:
+            d.speed, d.hard = {m: v * float(u) for m, v in d.speed.items()}, d.hard * float(s)
     keep = {}
     for medium, swim in (("air", False), ("water", True)):
         for q, label in zip(film(D, medium, b, swim=swim), ("as it is", "flat")):
