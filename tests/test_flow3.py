@@ -6,10 +6,10 @@ card's own way of stepping a tile, which is run here too and laid beside this ma
 What is held: a vortex decays at the viscosity asked for; a box with images steps as the whole flow it stands for; two nested
 boxes carry a vortex as one fine box does; a clamped plate has its textbook frequencies; what a sheet loses in momentum the
 fluid gains, and a light stiff sheet, or one with a hole, does not run away; what the muscles spend is what the fluid gets, and what
-the drives at the root spend too; a machine that holds still gives nothing at all; a sheet that lies along the stream is only rubbed;
+the drives at the root spend too, on a flat plate and on a curved wing; the elastic force is the slope of one energy and its matrix that force's slope; a machine that holds still gives nothing at all; a sheet that lies along the stream is only rubbed;
 a ball that is pulled gains speed as it and half the water it moves; a machine let go with its drives still stays where it is, what a sheet asks of its body when that moves is found as it is, a
 still twin is still in every drive, and a fin turned upright beats from side to side; a machine whose images are made sheets of their own pushes as
-before; the eleven starts have the outline and the natural frequency they should, and a hawkmoth's wing rings at 86 a second.
+before; a machine reads the same alone and beside a slower one; the eleven starts have the outline and the natural frequency they should, and a hawkmoth's wing rings at 86 a second.
 """
 from __future__ import annotations
 
@@ -143,6 +143,40 @@ def test_two_nested_boxes_carry_a_vortex_as_one_fine_box():
     check("a ring of speed 0.12 that nears the inner box's rim: within 1.5 % of the flow all fine", e < 0.015, f"{e:.2%} rms, for {two.cells() / one.cells():.0%} of the work")
 
 
+def test_the_coarser_level_is_the_same_whichever_patch_writes_last():
+    """Where the bands of two faces of the finer box meet, the patches of both faces write the same nodes of the coarser level.  Until
+    2026-12-23 each summed the 27 finer nodes in the order of its own face, so the two numbers differed in the last bit and the flow
+    depended on which patch came last: on how the threads shared them out here, on how the blocks were scheduled on the card.  It showed
+    as a machine that swam 5e-5 otherwise alone than beside another, on two threads and not on one."""
+    def grid(n, h, o):
+        z, y, x = np.meshgrid(*[o[k] + h * np.arange(n[k]) for k in (2, 1, 0)], indexing="ij")
+        return np.stack([x, y, z], -1).astype(float)
+
+    c = np.array([22.0, 24.0, 22.0])                               # a ring that lies across an edge of the finer box
+    scale = 0.1 / np.abs(_ring(grid((49, 49, 49), 2.0, (0, 0, 0)), c)).max()
+
+    def st(P):
+        s = np.zeros(P.shape[:-1] + (10,), np.float32)
+        s[..., 1:4] = scale * _ring(P, c)
+        return s
+
+    def coarse(order):
+        two = f3.Fluid([dict(tiles=(6, 8, 16), at=(8, 9, 9)), dict(tiles=(6, 6, 12))], nu=0.004, smag=0.0, sponge=0)
+        two.set(0, st(grid((47, 63, 63), 1.0, (16, 18, 18))))
+        two.set(1, st(grid((48, 48, 48), 2.0, (0, 0, 0))))
+        v = two.b.get(two.list[0]).copy()
+        two.b.put(two.list[0], v[order(len(v))])
+        two.b.call("restrict", two.buf[1][two.cur[1]], two.buf[0][two.cur[0]], two.L[0], two.L[1], two.Y[0], two.far, two.list[0], len(v), two.off[0], two.D)
+        return two.state(1).copy(), len(v)
+
+    (a, n), (b, _), (r, _) = coarse(lambda n: np.arange(n)), coarse(lambda n: np.arange(n)[::-1]), coarse(lambda n: np.random.default_rng(4).permutation(n))
+    check("the coarser nodes under the finer box's rim are the same to the last bit, the patches first to last, last to first or in any order", np.array_equal(a, b) and np.array_equal(a, r),
+          f"{n} patches; {int((a != b).any(-1).sum())} and {int((a != r).any(-1).sum())} nodes differ, by {float(np.abs(a - b).max()):.1e} at most")
+    still = f3.Fluid([dict(tiles=(6, 8, 16), at=(8, 9, 9)), dict(tiles=(6, 6, 12))], nu=0.004, smag=0.0, sponge=0)
+    still.set(1, st(grid((48, 48, 48), 2.0, (0, 0, 0))))
+    check("  and they are written at all: the band is not what the coarser level had", not np.array_equal(a, still.state(1)), f"{int((a != still.state(1)).any(-1).sum())} nodes written")
+
+
 def _ritz(D11, D22, D66, mass, a, b, nx=7, ny=6):
     """Natural frequencies of a plate a x b clamped at x = 0 (Rayleigh-Ritz, no Poisson coupling, as the sheet has none)."""
     from scipy.linalg import eigh
@@ -210,6 +244,115 @@ def test_what_the_drives_at_the_root_spend_the_fluid_gets():
     r = B.read()[0, 0]
     check("a beat's work of the root's drives is the fluid's within 5 %", r[9] > 0 and abs(r[1] / r[9] - 1) < 0.05, f"{r[1]:.3f} spent, {r[9]:.3f} handed over ({r[1] / r[9] - 1:+.1%})")
     check("  and no drive takes back what it has spent", r[0] >= r[1], f"{r[0]:.3f} put in")
+
+
+def test_the_elastic_force_is_the_slope_of_one_energy():
+    """Until 2026-12-23 the rest shape was laid in frames that turn with the sheet and the points that carry those frames felt nothing of it: the
+    forces of a bent wing had a moment left over, and a wing turned while its bend changed came back with energy from nowhere (hawkmoth, once
+    round: 1.5 and 12 times the energy of the bend).  The two tests of the drives above could not see it: their plates are flat and evenly
+    spaced, where the frames have nothing to lay down."""
+    lib = f3.Cpu()
+    sh = d3.sheets(t3.begin("hawkmoth", best=True), "air", 16.0)[0]            # curved, its lines neither straight nor evenly spaced
+    X0, rng = sh.X0, np.random.default_rng(3)
+    root = X0[0].mean(0)
+    span = X0[-1].mean(0) - root
+    L = float(np.linalg.norm(span))
+    e1 = span / L
+    e2 = X0[:, -1].mean(0) - X0[:, 0].mean(0)
+    e2 = e2 - (e2 @ e1) * e1
+    e2 /= np.linalg.norm(e2)
+    bend = ((((X0 - root) @ e1) / L) ** 2)[..., None] * np.cross(e2, e1) * (0.1 * L)       # the tip a tenth of the span out of the sheet
+    X, v, act = X0 + bend + 0.01 * L * rng.standard_normal(X0.shape), rng.standard_normal(X0.shape), 0.03 * rng.standard_normal((3, sh.n1, sh.n2))
+    for name, a in (("", None), (", its muscles pulling", act)):
+        e = 1e-4 * L
+        slope, work = (sh.energy(X + e * v, a) - sh.energy(X - e * v, a)) / (2 * e), -float((sh.force(X, lib, a) * v).sum())
+        check(f"a bent and crumpled wing{name}: the force is minus the slope of the energy, within 0.1 %", abs(work / slope - 1) < 1e-3, f"{slope:+.5g} and {work:+.5g}")
+    f, x = sh.force(X0 + bend, lib).reshape(-1, 3).astype(float), (X0 + bend - root).reshape(-1, 3)
+    left = float(np.linalg.norm(np.cross(x, f).sum(0)) / (np.linalg.norm(x, axis=1) * np.linalg.norm(f, axis=1)).sum())
+    check("the forces of a bent wing leave no moment over (it was 1 % of the moments they have)", left < 1e-4, f"{left:.1e}")
+    turn = lambda q, axis, w: np.cos(w) * q + np.sin(w) * np.cross(axis, q) + (1 - np.cos(w)) * (q @ axis)[..., None] * axis
+    own = -sum(float((sh.force(X0 + (k + 0.5) / 40 * bend, lib) * (bend / 40)).sum()) for k in range(40))     # the work of bending it
+    for name, axis, amp in (("beaten about its chord", e2, 0.7), ("turned about its span", e1, 0.9)):
+        path = [root + turn(X0 + np.cos(u) * bend - root, axis, amp * np.sin(u)) for u in np.linspace(0, 2 * np.pi, 121)]
+        W = sum(float((sh.force(0.5 * (a + b), lib).astype(float) * (b - a)).sum()) for a, b in zip(path, path[1:]))
+        check(f"{name} while the bend comes and goes, once round: the elastic force's work is under 2 % of the bend's own energy", abs(W) < 0.02 * own, f"{W / own:+.2%} of {own:.3f}")
+    u, w = rng.standard_normal(X0.shape), rng.standard_normal(X0.shape)
+    Ku, Kw, e = sh.times(u, lib).astype(float), sh.times(w, lib).astype(float), 2e-2
+    slope = -(sh.force(X0 + e * u, lib).astype(float) - sh.force(X0 - e * u, lib).astype(float)) / (2 * e)
+    check("the step's matrix is the slope of that force at the rest shape, and the same either way round",
+          np.linalg.norm(Ku - slope) < 0.01 * np.linalg.norm(slope) and abs((w * Ku).sum() / (u * Kw).sum() - 1) < 1e-4,
+          f"off by {np.linalg.norm(Ku - slope) / np.linalg.norm(slope):.1e}; {(w * Ku).sum():+.6g} and {(u * Kw).sum():+.6g}")
+
+
+def test_what_the_root_spends_on_a_curved_wing_the_fluid_gets():
+    """As for the flat plate above, on a start as the search takes it up.  The hawkmoth in air: the root's net work was 0.14 of what the fluid
+    got, the rest came out of the elastic force, until that was made the slope of an energy (2026-12-23)."""
+    b = f3.Cpu(1, sheets=4)
+    D = t3.begin("hawkmoth", best=True)
+    box = t3.reach([D], "air", b, cells=16)
+    L, o, ax = e3.nest(box[:, 0].min(0) - 2, box[:, 1].max(0) + 2, D.kind, grow=((8, 8), (24, 24)))
+    R = e3.Run([(D, "air")], 16.0, L, o, ax, backend=b)
+    R.go(3.0)
+    r = R.reading(0, 1.0)
+    check("the third beat's net work of the root's drives is the fluid's within 10 %", r["flow"] > 0 and abs(r["net"] / r["flow"] - 1) < 0.10, f"{r['net']:.4g} spent, {r['flow']:.4g} handed over ({r['net'] / r['flow'] - 1:+.1%})")
+    check("  and what is booked to them, none taking back what it spent, is no less", r["muscle"] >= r["net"], f"{r['muscle']:.4g}")
+
+
+def test_the_matrix_at_rest_is_the_solvers():
+    """The inverse that the solver's step leans on (`machine3.Sheet.inverse`) is made of a matrix that Python writes out by itself, since
+    the card has no `stiff` to ask.  It is to be the solver's own: K as `stiff` gives it, move by move, and the points' mass."""
+    lib = f3.Cpu()
+    sh = d3.sheets(t3.begin("jellyfish", best=True), "water", 16.0, cap=(1e30, 1e30, 1e30, 800.0))[0]         # a curved bell: the frames have rest shapes to turn
+    N = sh.n1 * sh.n2
+    K = np.zeros((3 * N, 3 * N))
+    for q in range(3 * N):
+        v = np.zeros(3 * N)
+        v[q] = 1.0
+        K[:, q] = sh.times(v.reshape(sh.n1, sh.n2, 3), lib).reshape(-1)
+    own = K + np.diag(np.repeat(((sh.P[m3.MS] + sh.P[m3.ME]) * (1 + sh.H.damp)).reshape(-1), 3))
+    A = sh.matrix(wet=False).reshape(3 * N, 3 * N)
+    off = float(np.abs(A - own).max() / np.abs(own).max())
+    check("the matrix at rest that Python writes out is the solver's, to a millionth of its largest number", off < 1e-6, f"{off:.1e}; stiffest point {max(float(sh.P[k].max()) for k in (m3.K11, m3.K22, m3.K12)):.3g}")
+    wet = sh.matrix().reshape(3 * N, 3 * N) - A
+    lumped = float(wet.reshape(N, 3, N, 3).sum(2).trace(axis1=1, axis2=2).sum())           # every layer once, whatever way it points
+    check("  and the layers of fluid on it weigh what the markers cover", abs(lumped / (f3.OVER * sh.mk.sum()) - 1) < 1e-9, f"{lumped:.4f} against {f3.OVER * sh.mk.sum():.4f}")
+
+
+def test_a_stiff_sheets_step_is_solved_and_in_a_few_steps():
+    """A light sheet with points a thousand times stiffer than the cap of 2026-12-23 allowed, flapped and pitched at its root in a fluid.
+    With each point's own 3 x 3 part for a preconditioner the conjugate gradients stopped far from the answer (150 steps, a hundredth
+    of the first residual): the fluid got its impulse within a ten-thousandth, but the root's drives were booked 2.7 times the work.
+    With the matrix's inverse at rest, turned with the sheet (`rested` of flow3.h), one or two steps give what thousands gave before."""
+    T = 300
+
+    def beat(D=(1.2e6, 3e5, 2.5e5), mass=0.03, **k):
+        sh = fb.sheet(Rl=14.0, W=6.0, n=(8, 4), at=(13.0, 3.0, 16.3), mass=mass, D=D, cap=(1e30, 800.0), amp=0.0, twist=0.0, T=T, fixed=2, flap=[0, 0.3, 0, 0, 0], lead=[0, 0, 0.4, 0, 0], **k)
+        B = m3.Batch([dict(tiles=(4, 4, 8))], [dict(sheets=[sh], kind="open")], nu=0.02, sponge=4)
+        B.advance(T)
+        B.read()
+        B.advance(T)
+        return B.read()[0, 0], max(float(sh.P[q].max()) for q in (m3.K11, m3.K22, m3.K12)), sh
+
+    (r, stiffest, sh), (ref, _, _) = beat(), beat(pre=False, iters=6000, tol=1e-6)
+    check("a sheet this stiff, left to choose, takes the inverse of its matrix at rest", sh.choose() and sh.spread() > sh.most(), f"spread {sh.spread():.3g}; a point's own part is kept up to {sh.most():.0f}")
+    check("with it the solver ends in two steps a step at most", r[10] / T <= 2.0, f"{r[10] / T:.2f} steps a step (each point's own part, let run to the end: {ref[10] / T:.0f}); stiffest point {stiffest:.3g}")
+    off = max(abs(r[k] / ref[k] - 1) for k in (0, 1, 9))
+    check("  the work put in, its net and what the fluid gets are those of the step solved to the end, within 0.3 %", off < 3e-3, f"{r[0]:.4f} {r[1]:.4f} {r[9]:.4f} against {ref[0]:.4f} {ref[1]:.4f} {ref[9]:.4f} ({off:.1e})")
+    off = float(np.abs(r[3:6] - ref[3:6]).max() / np.abs(ref[3:6]).max())
+    check("  and so is the impulse on the fluid", off < 1e-3, f"{off:.1e}")
+    check("  what the root's drives spend on a sheet this stiff the fluid gets, within 3 %", abs(r[1] / r[9] - 1) < 0.03, f"{r[1]:.4f} spent, {r[9]:.4f} handed over ({r[1] / r[9] - 1:+.1%})")
+    # a soft one, 20,000 times softer: what it weighs across itself is the fluid it carries, and an inverse without those layers is of another matrix
+    r, stiffest, _ = beat(D=(56.0, 11.0, 9.0), pre=True)
+    check("a soft light sheet's step with its inverse ends in four steps a step at most", r[10] / T <= 4.0, f"{r[10] / T:.2f} steps a step; stiffest point {stiffest:.3g}")
+    check("  and what its root's drives spend the fluid gets, within 3 %", abs(r[1] / r[9] - 1) < 0.03, f"{r[1]:.4f} spent, {r[9]:.4f} handed over ({r[1] / r[9] - 1:+.1%})")
+    # left to choose, a soft sheet ten times as heavy keeps each point's own part: on the card a use of the inverse costs what 30 to 60 such steps
+    # cost (2026-12-23).  (The light one above takes the inverse: across itself it weighs next to nothing beside the fluid it carries.)
+    (own, _, sh), (r, _, _) = beat(D=(56.0, 11.0, 9.0), mass=0.3), beat(D=(56.0, 11.0, 9.0), mass=0.3, pre=True)
+    check("left to choose, a soft sheet that is not so light keeps each point's own part", not sh.choose() and sh.spread() <= sh.most(), f"spread {sh.spread():.3g}; kept up to {sh.most():.0f}")
+    check("  which is kept up to a spread of 408, for 150 steps and 1e-4", abs(sh.most() - 407.83) < 0.01 and sh.H.iters == 150 and abs(sh.H.tol - 1e-4) < 1e-9, f"{sh.most():.2f}")
+    check("  its step ends within two thirds of the steps it may take, and takes more of them than the inverse would", m3.ENDS * sh.H.iters >= own[10] / T > r[10] / T, f"{own[10] / T:.1f} steps a step of {sh.H.iters} (the inverse: {r[10] / T:.1f})")
+    off = max(abs(own[k] / r[k] - 1) for k in (0, 1, 9))
+    check("  and it reads what the inverse reads, within 0.3 %", off < 3e-3, f"{own[0]:.4f} {own[1]:.4f} {own[9]:.4f} against {r[0]:.4f} {r[1]:.4f} {r[9]:.4f} ({off:.1e})")
 
 
 def test_a_machine_that_holds_still_gives_nothing():
@@ -334,6 +477,27 @@ def test_a_machine_whose_images_are_sheets_of_their_own_pushes_as_before():
         (f, m), (g, n) = out
         e = np.linalg.norm(f - g) / np.linalg.norm(f)
         check(f"{name}: force and power within 1 %", e < 0.01 and abs(n / m - 1) < 0.01 and abs(t3.wings(D) / t3.wings(d3.unfold(D)) - 1) < 1e-9, f"force off by {e:.1e}, power by {n / m - 1:+.1e}")
+
+
+def test_a_machine_reads_the_same_alone_and_beside_a_slower_one():
+    """Until 2026-12-23 every machine of a batch was read, and let go, at the beats of the slowest: a quicker one some beats of its own later than
+    it would be alone, and lift still changes from beat to beat (a dragonfly held in air, beats 2 to 8: 1.52 1.40 1.40 1.39 1.36 1.34 1.33 of
+    its weight).  Its box is made the same in both trials here, so that nothing else differs."""
+    b = f3.Cpu(1, sheets=4)
+    A, B = t3.begin("dragonfly", best=True), t3.begin("alcid", best=True)
+    cells, beats = 10.0, dict(air=(2.0, 1.0), held=(1.0, 0.5), swim=(1.0, 0.5))
+    quick = [d3.period(A, m, cells) / d3.period(B, m, cells) for m in ("air", "water")]
+    real, box = t3.reach, {m: t3.reach([A, B], m, b, cells) for m in ("air", "water")}
+    t3.reach = lambda designs, medium, lib, cells=cells: np.broadcast_to(np.stack([box[medium][:, 0].min(0), box[medium][:, 1].max(0)]), (len(designs), 2, 3)).copy()
+    try:
+        alone, both = t3.trial([A], b, cells=cells, beats=beats, slow=False)[0], t3.trial([A, B], b, cells=cells, beats=beats, slow=False)[0]
+    finally:
+        t3.reach = real
+    off = lambda a, c: float(np.abs(np.asarray(a, float) - np.asarray(c, float)).max() / max(np.abs(np.asarray(a, float)).max(), 1e-300))
+    worst = {part: max(off(alone[part]["force"], both[part]["force"]), off(alone[part]["watt"], both[part]["watt"]), off(alone[part]["flow"], both[part]["flow"])) for part in ("air", "held", "swim")}
+    check("the dragonfly beats quicker than the alcid, so the batch runs on after it is done", max(quick) < 0.9, f"{quick[0]:.2f} of its period in air, {quick[1]:.2f} in water")
+    check("held in air, held in water and swimming: force, power and what the fluid gets are the same to nine figures", max(worst.values()) < 1e-9, ", ".join(f"{k} {v:.1e}" for k, v in worst.items()))
+    check("  and so is how fast it swims, let go after its own beats", off(alone["swim"]["pace"], both["swim"]["pace"]) < 1e-9 and alone["speed"] is not None, f"{alone['speed']:.4f} and {both['speed']:.4f} m/s")
 
 
 def test_a_hawkmoths_wing_rings_at_86():

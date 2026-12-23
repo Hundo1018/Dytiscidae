@@ -38,6 +38,7 @@ class Cuda:
         torch.cuda.init()
         torch.zeros(1, device="cuda")                              # makes torch's context the current one
         self.cu, self.pack, self.fn, self.uploads, self.clock, self.at = ct.CDLL("libcuda.so.1"), pack, {}, {}, None, threading.local()
+        self.clock_every, self.launched = 1, {}                    # of each kernel's launches every so many are timed while `clock` is a list (a long run would keep millions of events)
         self.idle = []                                             # streams of lanes that have ended (each keeps its own store of memory)
         src = (source or (HERE / "flow3.h").read_text()).encode()
         rtc, prog = _nvrtc(), ct.c_void_p()
@@ -91,22 +92,27 @@ class Cuda:
         for a in args:
             vals.append(ct.c_void_p(a.data_ptr()) if isinstance(a, torch.Tensor) else ct.c_void_p(0) if a is None else a if isinstance(a, (ct.Structure, ct._SimpleCData)) else ct.c_float(a) if isinstance(a, float) else ct.c_int(int(a)))
         ptr = (ct.c_void_p * len(vals))(*[ct.cast(ct.pointer(v), ct.c_void_p) for v in vals])
-        if self.clock is not None:
+        timed = self.clock is not None
+        if timed:
+            n = self.launched[name] = self.launched.get(name, 0) + 1
+            timed = n % self.clock_every == 0
+        if timed:
             e0, e1 = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
             e0.record()
         self._ok(self.cu.cuLaunchKernel(self.fn[name], int(grid), 1, 1, int(block), 1, 1, int(shared), ct.c_void_p(getattr(self.at, "stream", None)), ptr, None), "launch " + name)
-        if self.clock is not None:
+        if timed:
             e1.record()
             self.clock.append((name, e0, e1))
 
     def timed(self):
-        """Milliseconds by kernel since `clock` was set to a list (which slows nothing but the driver's queue)."""
+        """{kernel: (launches, milliseconds)} since `clock` was set to a list (which slows nothing but the driver's queue).  With `clock_every`
+        above one, every so many launches of each kernel were timed, and both numbers are those times as many: an estimate."""
         torch.cuda.synchronize()
         out = {}
         for name, a, b in self.clock:
             k, ms = out.get(name, (0, 0.0))
-            out[name] = (k + 1, ms + a.elapsed_time(b))
-        self.clock = []
+            out[name] = (k + self.clock_every, ms + self.clock_every * a.elapsed_time(b))
+        self.clock, self.launched = [], {}
         return out
 
     # ---- what `flow3.Fluid` asks of a backend
@@ -133,9 +139,9 @@ class Cuda:
             src, dst, L, Y, far, designs, r0, r1, w, n = a
             self.launch("g_step", designs * L.nt, 256, src, dst, L, self.up(Y), far, r0, r1, w, n)
         elif name == "shells":
-            buf, L, Y, designs, H, P, S0, S1, mk, stride, js, xs, ns, E, far, bodies, bm, bn, bstride, bj, t, out, bout, sn = a
+            buf, L, Y, designs, H, P, S0, S1, mk, stride, js, xs, ns, E, far, bodies, bm, bn, bstride, bj, t, out, bout, sn, pre = a
             Y, H = self.up(Y), self.up(H)
-            self.launch("g_shells", self.sheets * designs, 256, L, Y, buf, H, P, S0, S1, mk, stride, js, xs, ns, E, far, bodies, t, out, sn)
+            self.launch("g_shells", self.sheets * designs, 256, L, Y, buf, H, P, S0, S1, mk, stride, js, xs, ns, E, far, bodies, t, out, sn, pre)
             if buf is not None:
                 self.launch("g_give", self.sheets * designs * 12, 128, L, Y, buf, H, mk, stride, js, xs, out, 12)
                 self.launch("g_body", designs, 128, L, Y, buf, bodies, bm, bn, bstride, bj, bout, 0)

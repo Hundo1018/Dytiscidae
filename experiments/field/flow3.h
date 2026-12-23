@@ -490,8 +490,8 @@ HD void band_patch(char* cb, const char* fb, const Level& F, const Level& C, con
         I[e] = mid; I[u] = 8 * pa + 2 * a; I[w] = 8 * pb + 2 * b;
         if (!inside(F, I[0], I[1], I[2]) || depth_in(F, Yf, I[0], I[1], I[2]) < 4) continue;
         float g[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-        for (int c = 0; c < 27; c++) {
-            int p = c % 3, q = (c / 3) % 3, r = c / 9, at = r * 81 + (2 * b + q) * 9 + 2 * a + p;
+        for (int c = 0; c < 27; c++) {                          // summed along the box's own x, y, z whichever face this is: where the bands of two faces meet, both write
+            int o[3] = {c % 3, (c / 3) % 3, c / 9}, p = o[u], q = o[w], r = o[e], at = r * 81 + (2 * b + q) * 9 + 2 * a + p;      // the node, and now the same number to the last bit, whoever is last
             float k = (p == 1 ? 0.5f : 0.25f) * (q == 1 ? 0.5f : 0.25f) * (r == 1 ? 0.5f : 0.25f);
             for (int n = 0; n < 10; n++) g[n] += k * W[243 * n + at];
         }
@@ -519,7 +519,7 @@ HD void band_patch(char* cb, const char* fb, const Level& F, const Level& C, con
 enum { SN = 256, SF = 41, SS = 6 };                            // points at most; numbers kept a point: fixed, and changing (place, velocity)
 enum { R11 = 0, R22 = 3, R12 = 6, K11 = 9, K22, K12, L1, KL1, L2, KL2, LD, LE, KD, MS, MA, ME, FIX, ACT, X00 = ACT + 15 };
 struct Shell {
-    int on, held, n1, n2, q1, q2, iters;                       // held: 1 if any of its points are moved by the root's drives; markers a cell along i and j; conjugate gradient steps at most
+    int on, held, n1, n2, q1, q2, iters, pre;                  // held: 1 if any of its points are moved by the root's drives; markers a cell along i and j; conjugate gradient steps at most; 1 if it has its matrix's inverse at rest (`rested`)
     float a1, a2, tol, omega, ramp;                            // residual at which they stop, relative; beat; steps over which the muscles come on
     float cover;                                               // cover of a full marker (cells^2 of area times the depth of the layer it holds)
     float damp;                                                // drag on the points' own mass, a step (0: none); a stand-in for a fluid where there is none
@@ -593,29 +593,85 @@ HD int spring(const float* P, int q, int n, int i, int j, int n1, int n2, float&
     return a * n2 + b;
 }
 
-// the elastic force F on every point from the places X and the muscles' state.  M: room for nine numbers a point.
-// The frames in which the rest shape is laid down are read at the places E: where the points will be at the step's end, as far as their
-// velocity tells.  Read at X they would lag behind a sheet that turns, and a bent sheet would turn as through honey
-HD void elastic(const Shell& H, const float* P, const float* X, const float* E, float* M, float* F, const float* act) {
+// The frame a rest shape is laid down in: e1 along A, nn across B and A, e2 = nn x e1.  The points that make A and B carry it, and it turns
+// as they move: ia = 1 / |A|, b1 = B . e1 and ib2 = 1 / (B . e2) say by how much (`turned`)
+struct Frame { V3 e1, e2, nn; float ia, b1, ib2; };
+HD Frame frame_of(V3 A, V3 B) {
+    Frame f;
+    f.e1 = unit(A); f.nn = unit(cross(B, A)); f.e2 = cross(f.nn, f.e1);
+    float a = dot(A, A), b = dot(B, f.e2);
+    f.ia = a > 1e-20f ? 1.0f / sqrtf(a) : 0.0f; f.b1 = dot(B, f.e1); f.ib2 = b * b > 1e-20f ? 1.0f / b : 0.0f;
+    return f;
+}
+// the frame at point n: A from the point below to the point above along the span, B from side to side along the chord (normal = chord x span)
+HD Frame frame_at(const float* X, int n, int i, int j, int n1, int n2) {
+    int up = i < n1 - 1 ? n + n2 : n, dn = i > 0 ? n - n2 : n, ri = j < n2 - 1 ? n + 1 : n, le = j > 0 ? n - 1 : n;
+    return frame_of(at(X, up) - at(X, dn), at(X, ri) - at(X, le));
+}
+// the frame of the cell that n is the first corner of (the twist is laid down in it): A and B are the sums of its two sides either way
+HD Frame frame_in(const float* X, int n, int n2) {
+    V3 x = at(X, n), xu = at(X, n + n2), xr = at(X, n + 1), xx = at(X, n + n2 + 1);
+    return frame_of(xu + xx - x - xr, xr + xx - x - xu);
+}
+// the small turn (a vector) of a frame whose A changes by dA and whose B by dB
+HD V3 turned(const Frame& f, V3 dA, V3 dB) {
+    float t2 = -f.ia * dot(f.nn, dA), t3 = f.ia * dot(f.e2, dA), t1 = f.ib2 * (dot(f.nn, dB) + f.b1 * t2);
+    return t1 * f.e1 + t2 * f.e2 + t3 * f.nn;
+}
+// and the transpose of that: a moment T on the frame is the same work as gA on A and gB on B, for every move
+HD void carried(const Frame& f, V3 T, V3& gA, V3& gB) {
+    float t1 = f.ib2 * dot(T, f.e1);
+    gA = f.ia * (dot(T, f.nn) * f.e2 - (t1 * f.b1 + dot(T, f.e2)) * f.nn);
+    gB = t1 * f.nn;
+}
+// a rest second difference r (along e1, along e2, out of the sheet; the muscle adds to the last) as it lies in the frame now
+HD V3 laid(const Frame& f, const float* r, float act) { return frame(f.e1, f.e2, f.nn, r[0], r[SN], r[2 * SN] + act); }
+// What the turning of the frames gives point n.  Each moment in M pulls its second difference towards a rest shape that is laid in a frame, and
+// the points that carry that frame feel it turn: the moment (moment x rest shape) of every frame that n helps to carry, as forces (`carried`).
+// With this the elastic force is the slope of one energy, the sum of K |second difference - rest shape|^2 / 2 and the springs, and does no
+// work round a closed path.  Without it (until 2026-12-23) the forces of a bent sheet had a moment left over, and a sheet that was turned
+// while its bend changed was given energy by nothing: round one beat, 1.5 to 30 times the energy of the bend itself (hawkmoth)
+HD V3 carry(const Shell& H, const float* P, const float* X, const float* act, const float* M, int n, int i, int j) {
+    const int n1 = H.n1, n2 = H.n2;
+    V3 f = v3(0, 0, 0), gA, gB;
+    for (int q = 0; q < 5; q++) {                               // the frames of the points above, below and beside, and its own where the sheet ends
+        int p = n, sA = 0, sB = 0;
+        if (q == 0) { if (i == 0) continue; p = n - n2; sA = 1; }
+        else if (q == 1) { if (i == n1 - 1) continue; p = n + n2; sA = -1; }
+        else if (q == 2) { if (j == 0) continue; p = n - 1; sB = 1; }
+        else if (q == 3) { if (j == n2 - 1) continue; p = n + 1; sB = -1; }
+        else { sA = (i == n1 - 1) - (i == 0); sB = (j == n2 - 1) - (j == 0); if (!sA && !sB) continue; }
+        Frame fr = frame_at(X, p, p / n2, p % n2, n1, n2);
+        carried(fr, cross(at(M, p), laid(fr, P + R11 * SN + p, act[p])) + cross(at(M + 3 * SN, p), laid(fr, P + R22 * SN + p, act[SN + p])), gA, gB);
+        f = f - (float)sA * gA - (float)sB * gB;
+    }
+    for (int a = 0; a < 2; a++) for (int b = 0; b < 2; b++) {   // the frames of the cells it is a corner of
+        if (i - a < 0 || j - b < 0 || i - a >= n1 - 1 || j - b >= n2 - 1) continue;
+        int p = n - a * n2 - b;
+        Frame fr = frame_in(X, p, n2);
+        carried(fr, cross(at(M + 6 * SN, p), laid(fr, P + R12 * SN + p, act[2 * SN + p])), gA, gB);
+        f = f - (a ? 1.0f : -1.0f) * gA - (b ? 1.0f : -1.0f) * gB;
+    }
+    return f;
+}
+
+// the elastic force F on every point from the places X and the muscles' state: minus the slope of the energy.  M: room for nine numbers a point
+HD void elastic(const Shell& H, const float* P, const float* X, float* M, float* F, const float* act) {
     const int n1 = H.n1, n2 = H.n2, N = n1 * n2;
     PAR(n, N) {
-        int j = n % n2, i = n / n2, up = i < n1 - 1 ? n + n2 : n, dn = i > 0 ? n - n2 : n, ri = j < n2 - 1 ? n + 1 : n, le = j > 0 ? n - 1 : n;
-        V3 x = at(E, n), xu = at(E, up), xr = at(E, ri), along = xu - at(E, dn), c, d, e;
-        V3 e1 = unit(along), nn = unit(cross(xr - at(E, le), along)), e2 = cross(nn, e1);           // normal = chord x span
+        int j = n % n2, i = n / n2;
+        V3 c, d, e;
+        Frame f = frame_at(X, n, i, j, n1, n2);
         second(X, n, i, j, n1, n2, c, d, e);
-        const float *r = P + R11 * SN + n, *s = P + R22 * SN + n, *t = P + R12 * SN + n;
-        if (i > 0 && i < n1 - 1) c = P[K11 * SN + n] * (c - frame(e1, e2, nn, r[0], r[SN], r[2 * SN] + act[n]));
-        if (j > 0 && j < n2 - 1) d = P[K22 * SN + n] * (d - frame(e1, e2, nn, s[0], s[SN], s[2 * SN] + act[SN + n]));
-        if (i < n1 - 1 && j < n2 - 1) {
-            V3 xx = at(E, n + n2 + 1), g1 = unit(xu + xx - x - xr), gn = unit(cross(xr + xx - x - xu, xu + xx - x - xr)), g2 = cross(gn, g1);
-            e = P[K12 * SN + n] * (e - frame(g1, g2, gn, t[0], t[SN], t[2 * SN] + act[2 * SN + n]));
-        }
+        if (i > 0 && i < n1 - 1) c = P[K11 * SN + n] * (c - laid(f, P + R11 * SN + n, act[n]));
+        if (j > 0 && j < n2 - 1) d = P[K22 * SN + n] * (d - laid(f, P + R22 * SN + n, act[SN + n]));
+        if (i < n1 - 1 && j < n2 - 1) e = P[K12 * SN + n] * (e - laid(frame_in(X, n, n2), P + R12 * SN + n, act[2 * SN + n]));
         set(M, n, c); set(M + 3 * SN, n, d); set(M + 6 * SN, n, e);
     }
     SYNC
     PAR(n, N) {
         int j = n % n2, i = n / n2;
-        V3 x = at(X, n), f = undo(M, n, i, j, n1, n2);
+        V3 x = at(X, n), f = undo(M, n, i, j, n1, n2) + carry(H, P, X, act, M, n, i, j);
         for (int q = 0; q < 8; q++) {
             float l0, k;
             int o = spring(P, q, n, i, j, n1, n2, l0, k);
@@ -628,18 +684,30 @@ HD void elastic(const Shell& H, const float* P, const float* X, const float* E, 
     }
     SYNC
 }
-// K v: how the elastic force falls with a move v (its frames held; springs pull along themselves, and across only when taut)
-HD void stiff(const Shell& H, const float* P, const float* X, const float* v, float* M, float* Kv) {
+// K v: how the elastic force falls with a move v.  The second differences change and the frames turn (so a bent sheet that turns as a whole
+// keeps its force with it, within the step); what the moments themselves would add is left out, so that K is never negative.  Springs pull
+// along themselves, and across only when taut
+HD void stiff(const Shell& H, const float* P, const float* X, const float* act, const float* v, float* M, float* Kv) {
     const int n1 = H.n1, n2 = H.n2, N = n1 * n2;
     PAR(n, N) {
-        V3 c, d, e;
-        second(v, n, n / n2, n % n2, n1, n2, c, d, e);
-        set(M, n, P[K11 * SN + n] * c); set(M + 3 * SN, n, P[K22 * SN + n] * d); set(M + 6 * SN, n, P[K12 * SN + n] * e);
+        int j = n % n2, i = n / n2, up = i < n1 - 1 ? n + n2 : n, dn = i > 0 ? n - n2 : n, ri = j < n2 - 1 ? n + 1 : n, le = j > 0 ? n - 1 : n;
+        V3 c, d, e, z = v3(0, 0, 0);
+        second(v, n, i, j, n1, n2, c, d, e);
+        Frame f = frame_at(X, n, i, j, n1, n2);
+        V3 th = turned(f, at(v, up) - at(v, dn), at(v, ri) - at(v, le));
+        c = i > 0 && i < n1 - 1 ? P[K11 * SN + n] * (c - cross(th, laid(f, P + R11 * SN + n, act[n]))) : z;
+        d = j > 0 && j < n2 - 1 ? P[K22 * SN + n] * (d - cross(th, laid(f, P + R22 * SN + n, act[SN + n]))) : z;
+        if (i < n1 - 1 && j < n2 - 1) {
+            Frame g = frame_in(X, n, n2);
+            V3 y = at(v, n), yu = at(v, n + n2), yr = at(v, n + 1), yy = at(v, n + n2 + 1);
+            e = P[K12 * SN + n] * (e - cross(turned(g, yu + yy - y - yr, yr + yy - y - yu), laid(g, P + R12 * SN + n, act[2 * SN + n])));
+        } else e = z;
+        set(M, n, c); set(M + 3 * SN, n, d); set(M + 6 * SN, n, e);
     }
     SYNC
     PAR(n, N) {
         int j = n % n2, i = n / n2;
-        V3 x = at(X, n), y = at(v, n), f = undo(M, n, i, j, n1, n2);
+        V3 x = at(X, n), y = at(v, n), f = undo(M, n, i, j, n1, n2) + carry(H, P, X, act, M, n, i, j);
         for (int q = 0; q < 8; q++) {
             float l0, k;
             int o = spring(P, q, n, i, j, n1, n2, l0, k);
@@ -818,6 +886,35 @@ HD void invert(const float* S, float* I) {
     float a = S[1] * S[2] - S[5] * S[5], b = S[4] * S[5] - S[3] * S[2], c = S[3] * S[5] - S[4] * S[1], g = 1.0f / (S[0] * a + S[3] * b + S[4] * c);
     I[0] = g * a; I[1] = g * (S[0] * S[2] - S[4] * S[4]); I[2] = g * (S[0] * S[1] - S[3] * S[3]); I[3] = g * b; I[4] = g * c; I[5] = g * (S[3] * S[4] - S[0] * S[5]);
 }
+// What a residual r of the sheet's step is taken for, before the next search direction is made of it: z.
+// pre [3 SN][3 SN] (index c SN + n) is the inverse of the step's matrix m + E + K at rest, each point's three numbers along its own frame
+// (`machine3.Sheet.inverse`), and A [6][SN] holds e1 and the normal that every point carries now.  r is read in those frames, multiplied,
+// and laid back: the matrix goes with the sheet as it turns and bends as a whole, so this stays close to its true inverse (its
+// eigenvalues times the matrix's lie between 0.7 and 1.5 on the eleven starts' sheets through a beat), and the conjugate gradients end
+// in two to six steps however stiff a point is.  Without pre: each point's own 3 x 3 part inverted, S [6][SN] in A's place, which took
+// 250 to 1,000 steps on a stiff sheet in water at 72 cells.  M: room for six numbers a point.
+HD void rested(const float* pre, const float* A, const float* r, float* M, float* z, int N) {
+    if (!pre) {
+        PAR(n, N) set(z, n, sym(A, n, at(r, n)));
+        SYNC
+        return;
+    }
+    PAR(n, N) { V3 e1 = at(A, n), nn = at(A + 3 * SN, n), q = at(r, n); set(M, n, v3(dot(e1, q), dot(cross(nn, e1), q), dot(nn, q))); }
+    SYNC
+    PAR(n, N) {
+        float a[3];
+        for (int c = 0; c < 3; c++) {
+            const float* row = pre + (i64)(c * SN + n) * (3 * SN);
+            float s = 0.0f;
+            for (int d = 0; d < 3; d++) for (int o = 0; o < N; o++) s += row[d * SN + o] * M[d * SN + o];
+            a[c] = s;
+        }
+        set(M + 3 * SN, n, v3(a[0], a[1], a[2]));
+    }
+    SYNC
+    PAR(n, N) { V3 e1 = at(A, n), nn = at(A + 3 * SN, n), q = at(M + 3 * SN, n); set(z, n, q.x * e1 + q.y * cross(nn, e1) + q.z * nn); }
+    SYNC
+}
 // what the layers of fluid that the sheet carries add to a point's momentum when the points move at v.  A layer hangs on a marker, not on
 // the points: between a point and its neighbours it is shared as the markers' weights share it.  Put on the points alone it would hold a
 // turning sheet back, by more than the flow itself does.  E: four matrices a point, with itself, with the next along i and along j, and
@@ -886,15 +983,17 @@ HD void tally(i64* out, const float* B, V3 x, V3 J, V3 v) {
 //   out [NO]: work put in (positive parts of each drive: the bend, the camber and the twist of the sheet, the flap and the lead of its held
 //   rows, the turn of the body; and net), markers outside the box, impulse on the fluid (3), its moment (3), its work, solver steps,
 //   momentum gained by the sheet itself (3)
+//   pre: the inverse of its step's matrix at rest, if it has one (`rested`)
 enum { NO = 16 };
-struct Room { float X[3 * SN], V[3 * SN], F[3 * SN], M[9 * SN], A[6 * SN], C[3 * SN], Q[3 * SN], R[3 * SN], D[3 * SN], T[272]; int G[3 * SN]; };
+struct Room { float X[3 * SN], V[3 * SN], F[3 * SN], M[9 * SN], A[6 * SN], C[3 * SN], Q[3 * SN], R[3 * SN], D[3 * SN], U[3 * SN], T[272]; int G[3 * SN]; };
 HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, const Shell* Hs, const float* Ps, const float* Ss, int me, float* S1,
-                   const float* mk, int stride, float* js, float* xs, float* ns, float* E, const float* far, const float* B, float t, i64* out, float* sn, Room& W) {
+                   const float* mk, int stride, float* js, float* xs, float* ns, float* E, const float* far, const float* B, float t, i64* out, float* sn, const float* pre, Room& W) {
     const Shell H = Hs[me];
+    if (!H.pre) pre = 0;
     const float *P = Ps + (i64)me * SF * SN, *S0 = Ss + (i64)me * SS * SN;
     const int N = H.n1 * H.n2, marks = (H.n1 - 1) * H.q1 * (H.n2 - 1) * H.q2;
     const float QV = 16777216.0f;                              // 2^24 a unit of weight times velocity
-    float *X = W.X, *V = W.V, *F = W.F, *M = W.M, *A = W.A, *C = W.C, *Q = W.Q, *R = W.R, *D = W.D;
+    float *X = W.X, *V = W.V, *F = W.F, *M = W.M, *A = W.A, *C = W.C, *Q = W.Q, *R = W.R, *D = W.D, *U = W.U;   // U: the muscles' state at the step's end
     int* G = W.G;
     PAR(n, N) for (int c = 0; c < 3; c++) { X[c * SN + n] = S0[c * SN + n]; V[c * SN + n] = S0[(3 + c) * SN + n]; G[c * SN + n] = 0; }
     SYNC
@@ -941,12 +1040,10 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
             if (H.wall[2] && x.z < 0.5f * H.gap) c.z += k * (0.5f * H.gap - x.z);
         }
         set(C, n, c);                                          // all of the right-hand side but the elastic force
-        for (int e = 0; e < 3; e++) A[e * SN + n] = muscle(P, n, e, H, t + 1.0f);
+        for (int e = 0; e < 3; e++) U[e * SN + n] = muscle(P, n, e, H, t + 1.0f);
     }
     SYNC
-    PAR(n, N) set(D, n, at(X, n) + at(V, n));
-    SYNC
-    elastic(H, P, X, D, M, F, A);
+    elastic(H, P, X, M, F, U);
     if (out) {
         // the muscles' work: minus the moment as it stands now times the change of rest curvature from half a step ago to half a step on.
         // M was formed with the curvature of the step's end; what that adds, K x change, is taken off again
@@ -958,7 +1055,7 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
                 for (int c = 0; c < 3; c++) {
                     if (c == 0 ? (i == 0 || i == H.n1 - 1) : c == 1 ? (j == 0 || j == H.n2 - 1) : (i == H.n1 - 1 || j == H.n2 - 1)) continue;
                     if (c == 2) { V3 x = at(X, n), xu = at(X, n + H.n2), xr = at(X, n + 1), xx = at(X, n + H.n2 + 1); nn = unit(cross(xr + xx - x - xu, xu + xx - x - xr)); }
-                    float a1 = A[c * SN + n], a0 = muscle(P, n, c, H, t), before = t >= 1.0f ? muscle(P, n, c, H, t - 1.0f) : a0;
+                    float a1 = U[c * SN + n], a0 = muscle(P, n, c, H, t), before = t >= 1.0f ? muscle(P, n, c, H, t - 1.0f) : a0;
                     D[c * SN + n] = -0.5f * (dot(at(M + 3 * c * SN, n), nn) + P[(K11 + c) * SN + n] * (a1 - a0)) * (a1 - before);
                 }
             }
@@ -971,8 +1068,13 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
         PAR(n, 1) { addl(out, (i64)(pos * QF)); addl(out + 1, (i64)(net * QF)); }
     }
     SYNC
-    PAR(n, N) {                                                // the preconditioner: each point's own 3 x 3 part of m + E + K, inverted
+    PAR(n, N) {                                                // the preconditioner: the frames the rest inverse is turned into (`rested`), or each point's own 3 x 3 part of m + E + K, inverted
         int j = n % H.n2, i = n / H.n2, n1 = H.n1, n2 = H.n2;
+        if (pre) {
+            Frame now = frame_at(X, n, i, j, n1, n2); set(A, n, now.e1); set(A + 3 * SN, n, now.nn);
+            set(Q, n, at(V, n));
+            continue;
+        }
         const float *k1 = P + K11 * SN, *k2 = P + K22 * SN, *k3 = P + K12 * SN;
         float q = heavy(H, P, n), S[6];
         if (i > 0 && i < n1 - 1) q += 4 * k1[n];
@@ -998,19 +1100,19 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
         set(Q, n, at(V, n));
     }
     SYNC
-    stiff(H, P, X, Q, M, D);
+    stiff(H, P, X, U, Q, M, D);
     float* Z = (float*)G;                                      // the product, in the place of the whole numbers
     PAR(n, N) {
         V3 r = P[FIX * SN + n] > 0.5f ? v3(0, 0, 0) : at(F, n) + at(C, n) - at(D, n) - heavy(H, P, n) * at(Q, n);
         if (buf && P[FIX * SN + n] < 0.5f) r = r - layer(H, E, Q, n);
         set(R, n, r);
-        set(D, n, sym(A, n, r));
     }
     SYNC
+    rested(pre, A, R, M, D, N);
     float rz = inner(R, D, N, W.T), r0 = rz;
     int done = 0;
     for (; done < H.iters && rz > H.tol * H.tol * r0 && rz > 1e-24f; done++) {
-        stiff(H, P, X, D, M, Z);
+        stiff(H, P, X, U, D, M, Z);
         PAR(n, N) { V3 z = at(Z, n) + heavy(H, P, n) * at(D, n); if (buf) z = z + layer(H, E, D, n); set(Z, n, P[FIX * SN + n] > 0.5f ? v3(0, 0, 0) : z); }
         SYNC
         float al = rz / inner(D, Z, N, W.T);
@@ -1018,9 +1120,9 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
             V3 r = at(R, n) - al * at(Z, n);
             set(Q, n, at(Q, n) + al * at(D, n));
             set(R, n, r);
-            set(Z, n, sym(A, n, r));
         }
         SYNC
+        rested(pre, A, R, M, Z, N);
         float rn = inner(R, Z, N, W.T), be = rn / rz;
         rz = rn;
         PAR(n, N) set(D, n, at(Z, n) + be * at(D, n));
@@ -1030,7 +1132,7 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
         // the held rows are moved by drives of their own: what the step's equation lacks at them is the force of the hand that holds them
         PAR(n, N) if (P[FIX * SN + n] > 0.5f) set(Q, n, at(V, n));
         SYNC
-        stiff(H, P, X, Q, M, D);
+        stiff(H, P, X, U, Q, M, D);
         PAR(n, SN) {
             V3 f = v3(0, 0, 0), m = f;
             if (n < N && P[FIX * SN + n] > 0.5f && P[FIX * SN + n] < 1.5f) {
@@ -1058,17 +1160,17 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
         float *Y = F, *Rs = C;
         PAR(n, N) set(Y, n, P[FIX * SN + n] > 0.5f && P[FIX * SN + n] < 1.5f ? e : v3(0, 0, 0));
         SYNC
-        stiff(H, P, X, Y, M, D);
+        stiff(H, P, X, U, Y, M, D);
         PAR(n, N) {
             V3 r = v3(0, 0, 0);
             if (P[FIX * SN + n] < 0.5f) { r = (H.damp * (P[MS * SN + n] + P[ME * SN + n])) * e - at(D, n); if (buf) r = r - layer(H, E, Y, n); }
             set(Rs, n, r);
-            set(D, n, sym(A, n, r));
         }
         SYNC
+        rested(pre, A, Rs, M, D, N);
         float sz = inner(Rs, D, N, W.T), s0 = sz;
         for (int it = 0; it < H.iters && sz > H.tol * H.tol * s0 && sz > 1e-24f; it++) {
-            stiff(H, P, X, D, M, Z);
+            stiff(H, P, X, U, D, M, Z);
             PAR(n, N) { V3 z = at(Z, n) + heavy(H, P, n) * at(D, n); if (buf) z = z + layer(H, E, D, n); set(Z, n, P[FIX * SN + n] > 0.5f ? v3(0, 0, 0) : z); }
             SYNC
             float al = sz / inner(D, Z, N, W.T);
@@ -1076,9 +1178,9 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
                 V3 r = at(Rs, n) - al * at(Z, n);
                 set(Y, n, at(Y, n) + al * at(D, n));
                 set(Rs, n, r);
-                set(Z, n, sym(A, n, r));
             }
             SYNC
+            rested(pre, A, Rs, M, Z, N);
             float rn = inner(Rs, Z, N, W.T), be = rn / sz;
             sz = rn;
             PAR(n, N) set(D, n, at(Z, n) + be * at(D, n));
@@ -1238,12 +1340,12 @@ extern "C" __global__ void __launch_bounds__(256) g_step(const char* src, char* 
 }
 
 extern "C" __global__ void __launch_bounds__(256) g_shells(const Level L, const Sym* Y, const char* buf, const Shell* H, const float* P, const float* S0, float* S1, const float* mk, int stride,
-                                                            float* js, float* xs, float* ns, float* E, const float* fars, const float* bodies, const float* t, i64* out, float* sn) {
+                                                            float* js, float* xs, float* ns, float* E, const float* fars, const float* bodies, const float* t, i64* out, float* sn, const float* pre) {
     __shared__ Room W;
     int q = blockIdx.x, d = q / SHEETS, f = d * SHEETS;            // f: the machine's first sheet
     if (!H[q].on) return;
     shell_step(L, Y[d], (i64)d * L.nt, buf, H + f, P + (i64)f * SF * SN, S0 + (i64)f * SS * SN, q - f, S1 + (i64)q * SS * SN,
-               mk + (i64)q * stride, stride, js + (i64)q * 3 * stride, xs + (i64)q * 3 * stride, ns + (i64)q * 4 * stride, E + (i64)q * SE * SN, fars + FAR * d, bodies + BN * d, t[d], out ? out + NO * q : 0, sn ? sn + 9 * q : 0, W);
+               mk + (i64)q * stride, stride, js + (i64)q * 3 * stride, xs + (i64)q * 3 * stride, ns + (i64)q * 4 * stride, E + (i64)q * SE * SN, fars + FAR * d, bodies + BN * d, t[d], out ? out + NO * q : 0, sn ? sn + 9 * q : 0, pre ? pre + (i64)q * 9 * SN * SN : 0, W);
 }
 // what the shells' markers give the fluid, a sheet's markers shared out over ``parts`` blocks; then the rigid bodies, in two passes (all their markers read before any gives)
 extern "C" __global__ void g_give(const Level L, const Sym* Y, char* buf, const Shell* H, const float* mk, int stride, const float* js, const float* xs, i64* out, int parts) {
@@ -1333,7 +1435,7 @@ void c_step_card(const char* src, char* dst, const Level* L, const Sym* Y, const
 
 // every shell and rigid body of every design against the fluid in `buf` (null: no fluid).  shells: [design][SHEETS]; bodies: [design][BN]; bm: [design][8][bstride] place, area, normal, friction
 void c_shells(char* buf, const Level* L, const Sym* Y, int designs, const Shell* H, const float* P, const float* S0, float* S1, const float* mk, int stride, float* js, float* xs,
-              float* ns, float* E, const float* far, const float* bodies, const float* bm, const int* bn, int bstride, float* bj, const float* t, i64* out, i64* bout, float* sn) {
+              float* ns, float* E, const float* far, const float* bodies, const float* bm, const int* bn, int bstride, float* bj, const float* t, i64* out, i64* bout, float* sn, const float* pre) {
 #pragma omp parallel for schedule(dynamic, 1)
     for (int d = 0; d < designs; d++) {
         static thread_local Room W;
@@ -1343,7 +1445,7 @@ void c_shells(char* buf, const Level* L, const Sym* Y, int designs, const Shell*
         for (int s = 0; s < SHEETS; s++) {
             i64 f = (i64)SHEETS * d, q = f + s;
             if (H[q].on) shell_step(*L, Y[d], base, buf, H + f, P + f * SF * SN, S0 + f * SS * SN, s, S1 + q * SS * SN,
-                                    mk + q * stride, stride, js + q * 3 * stride, xs + q * 3 * stride, ns + q * 4 * stride, E + q * SE * SN, far + FAR * d, B, t[d], out ? out + NO * q : 0, sn ? sn + 9 * q : 0, W);
+                                    mk + q * stride, stride, js + q * 3 * stride, xs + q * 3 * stride, ns + q * 4 * stride, E + q * SE * SN, far + FAR * d, B, t[d], out ? out + NO * q : 0, sn ? sn + 9 * q : 0, pre ? pre + q * 9 * SN * SN : 0, W);
         }
         if (!buf) continue;
         for (int s = 0; s < SHEETS; s++) {
@@ -1374,7 +1476,8 @@ void c_ride(const char* buf, const Level* L, const Sym* Y, int designs, const fl
 }
 
 // the elastic force alone (for the modes of a sheet)
-void c_elastic(const Shell* H, const float* P, const float* X, const float* act, float* F) { static thread_local float M[9 * SN]; elastic(*H, P, X, X, M, F, act); }
+void c_elastic(const Shell* H, const float* P, const float* X, const float* act, float* F) { static thread_local float M[9 * SN]; elastic(*H, P, X, M, F, act); }
+void c_stiff(const Shell* H, const float* P, const float* X, const float* act, const float* v, float* Kv) { static thread_local float M[9 * SN]; stiff(*H, P, X, act, v, M, Kv); }
 
 // the rim of the finer level from the coarser, patch by patch
 void c_rim(float* out, const char* cb, const Level* F, const Level* C, const Sym* Yf, const Sym* Yc, const float* far, const int* list, int count, const int* off, int designs) {

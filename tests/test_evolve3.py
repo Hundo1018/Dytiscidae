@@ -4,7 +4,8 @@ Needs numpy and scipy; no GPU, no compiler.  Made-up landscapes stand in for the
 part: a genome of zeros is its start, a piece that hangs on nothing is taken away, openings are counted; one number of five rewards no
 machine for what it lacks, and a machine that does not carry itself counts little however cheaply it lifts; the model's slope is that of
 what it says, and it does not take what is done in water for a cause of what happens in air; the search goes on where it stood; the
-control learns from nothing; and at the same number of designs the search finds better ones than the control.
+control learns from nothing; at the same number of designs the search finds better ones than the control; and a design counts as confirmed
+only if its numbers on two grids agree, a number that one grid could not give being no agreement.
 """
 from __future__ import annotations
 
@@ -187,6 +188,37 @@ def test_a_worth_of_the_archive_is_the_best_of_its_cell():
         q["cell"] = [i % 3, 1, 2]
     A = S.archive()
     check("one design a cell, the best there", len(A) == 3 and all(q["worth"] == max(p["worth"] or 0 for j, p in enumerate(k.Q) if j % 3 == c[1][0]) for c, (_, q) in A.items()))
+
+
+def test_the_lift_that_is_told_is_the_lower_of_the_last_beats_and_those_before():
+    """A flow that does not come back to itself from beat to beat has no lift of two beats to tell: the jellyfish start read 0.755 of its
+    weight in one batch and 0.577 in another (72 cells, 2026-12-23), and at 24 cells its beats 5-6 and 7-8 differ by up to 13 %.  The trial
+    reads the pair of beats before the last one too; the lower is told, and whether the two agree (the user: rather too low than too high)."""
+    def told(now, before=None):
+        air = dict(fine=True, force=np.array([0.0, 0.0, now]), watt=4.0)
+        if before is not None:
+            air["before"] = [0.0, 0.0, before]
+        return t3.five(dict(weight=2.0, air=air))
+    one, fell, rose, same = told(3.0), told(2.0, 3.0), told(3.0, 2.0), told(3.0, 2.9)
+    check("read over its last beats alone, a design's lift is theirs and nothing is said of repeating", one["lift_weight"] == 1.5 and "repeats" not in one, f"{one['lift_weight']}")
+    check("a lift that fell from the beats before is told as it now is, and as not repeating", fell["lift_weight"] == 1.0 and fell["repeats"] is False, f"{fell['lift_weight']}, repeats {fell.get('repeats')}")
+    check("a lift that rose is told as it was before, with the watts of now", rose["lift_weight"] == 1.0 and rose["lift_watt"] == 0.5 and rose["repeats"] is False, f"{rose['lift_weight']}, {rose['lift_watt']} N/W")
+    check(f"two that agree within {t3.REPEATS:.0%} repeat, and the lower is still the one told", same["repeats"] is True and abs(same["lift_weight"] - 1.45) < 1e-12, f"{same['lift_weight']}")
+
+
+def test_a_design_is_confirmed_only_if_two_grids_agree():
+    a = dict(lift_weight=1.5, lift_watt=0.2, speed=0.3, metre=0.1, pull_weight=2.0, worth=0.4)
+    r = t3.settled(a, dict(a, lift_weight=1.5 * 1.099, metre=0.1 / 1.099))
+    check("every number within a tenth of the coarser grid's, up or down: confirmed", r["ok"] and abs(r["off"]["lift_weight"] - 0.099) < 1e-9, f"{r['off']['lift_weight']:+.3f} and {r['off']['metre']:+.3f}")
+    check("one number off by more, either way: not", not t3.settled(a, dict(a, lift_weight=1.5 * 1.101))["ok"] and not t3.settled(a, dict(a, metre=0.1 / 1.101))["ok"])
+    r = t3.settled(a, dict(a, speed=None, metre=None, worth=None))
+    check("a number that only one grid could give is a difference, not an agreement", not r["ok"] and r["lacking"] == ["speed", "metre", "worth"], f"lacking {r['lacking']}")
+    low = (t3.settled(a, dict(a, lift_weight=1.6))["lift"], t3.settled(a, dict(a, lift_weight=1.4))["lift"], t3.settled(a, dict(a, lift_weight=None))["lift"])
+    check("the lift to quote is that of the grid where it is lower, and none if a grid has none", low == (1.5, 1.4, None), f"{low}")
+    dry = dict(a, speed=None, metre=None, worth=None)
+    check("one that neither grid gives is left out; a design with no number at all is not confirmed", t3.settled(dry, dry)["ok"] and not t3.settled({}, {})["ok"])
+    R = [dict(name="a", index=0, worth=0.2), dict(name="a", index=3, worth=0.5), dict(name="b", index=1, worth=None), dict(name="b", index=2, worth=0.1)]
+    check("the gate takes of each start the design that is worth most", [(q["name"], q["index"]) for q in v3.bests(R)] == [("a", 3), ("b", 2)])
 
 
 def main() -> int:

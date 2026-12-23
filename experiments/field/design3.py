@@ -263,8 +263,11 @@ def as_capped(sheet, capped, free):
     """Take off ``sheet``'s bending stiffness the share that the cap takes off the same sheet at `CAPPED` cells a wing length (``capped`` and
     ``free``: that sheet there, with its cap and without).  A point's bending stiffness is the sheet's own over the fourth power of the points'
     spacing, so one number for the cap cuts a finer sheet down to a softer wing: the best DelFly of the first search lifted 2.15 of its weight
-    at 48 cells and 1.46 at 96 for this alone (2026-12-23).  A cap so high that it cuts nothing is no way out: the work of the drives of a
-    sheet a hundred times stiffer is not read to 5 % (`tests/test_flow3.py`, the jellyfish folded and unfolded)."""
+    at 48 cells and 1.46 at 96 for this alone (2026-12-23).  A cap so high that it cuts nothing was no way out while the sheets' solver did not
+    finish its step on a sheet that stiff; since 2026-12-23 it does (`machine3.Sheet.inverse`).  The card then read six starts with the cap and
+    held at 2e5 alone (`measure3.cap`, 72 cells; `RESULT_MEASURE3.md`, bar 11): without the cap the energy is kept and the solver ends, but
+    the DelFly and the jellyfish do not read the same on 72 and on 96 cells (lift +10 % and +19 %, pull +20 % and -37 %), so the cap and
+    this share stay."""
     n2, m2 = sheet.P.shape[2], capped.P.shape[2]
     for key, between in ((m3.K11, False), (m3.K22, False), (m3.K12, True)):
         left = np.where(free.P[key] > 0, capped.P[key] / np.maximum(free.P[key], 1e-30), 1.0)
@@ -353,6 +356,8 @@ def machine(D, medium, cells, at, T=None, tip=0.1, **k):
     sh = sheets(D, medium, cells, T, tip, **k)
     at = np.asarray(at, float)
     for q in sh:
+        if q.choose():
+            q.inverse()                                             # of its step's matrix, where it was made: kept, and built here beside the others' (`machines`)
         q.X0 = q.X0 + at
     dx, dt, _ = units(D, medium, cells, sh[0].period)
     body = m3.ellipsoid_marks(np.array(D.body) * cells, nu=NU[medium] * dt / dx ** 2)

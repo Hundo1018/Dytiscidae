@@ -123,11 +123,12 @@ class Watch:
             self.fixed.append(dict(mk=m, a=R.b.over * m * H[r].cover, skin=H[r].skin * H[r].cover, share=H[r].share, over=R.b.over * H[r].cover))
 
     def arm(self, total, read):
-        """Before `Run.go(total)`: the last ``read`` beats of it are to be recorded."""
+        """Before the run goes on: of each watched machine the last ``read`` of its own ``total`` beats from now are to be recorded
+        (`evaluate3.Run.span`, as `trial3.trial` reads them)."""
         R = self.R
-        n = max(1, int(round(R.T.min() / R.looks / R.every)))
-        self.end = R.B.fl.steps + int(np.ceil(total * R.T.max() / (n * R.every))) * n * R.every
-        self.start = [self.end - read * R.T[d] for d, _ in self.key]
+        span = [R.span(d, read, total, int(R.B.fl.steps)) for d, _ in self.key]
+        self.start, self.stop = [a for a, _ in span], [e for _, e in span]
+        self.end = max(self.stop)
         z = lambda s, *shape: np.zeros((self.P, len(s.mk), *shape))
         self.acc = [dict(J=z(s, 3), n=z(s, 3), v=z(s, 3), u=z(s, 3), x=z(s, 3), b=z(s), W=z(s), count=np.zeros(self.P), work=np.zeros((self.P, 2)), steps=np.zeros(self.P)) for s in self.sh]
         self.last = None
@@ -141,7 +142,7 @@ class Watch:
         js, xs, ns, S, out = (np.asarray(get(a[self.lo:self.hi])) for a in (B.js, B.xs, B.ns, B.S[B.cur], B.out))
         out = out[:, :2].astype(np.float64) / 1099511627776.0
         for q, ((d, _), r, sh, c, fx, A) in enumerate(zip(self.key, self.row, self.sh, self.c, self.fixed, self.acc)):
-            if s <= self.start[q]:
+            if s <= self.start[q] or s > self.stop[q]:
                 continue
             T, M, o = float(self.R.T[d]), len(sh.mk), r - self.lo
             p = int(((s - 0.5) % T) / T * self.P) % self.P
@@ -226,13 +227,14 @@ def observe(designs, b, cells=12.0, some=(), beats=None, tip=t3.TIP, room=0.08, 
         if W:
             R.B.watch = W
             W.arm(*beats[part])
-        R.go(beats[part][0])
+        total, last = beats[part]
+        R.to(max(R.own(d, total) for d in range(len(designs))), [m for d in range(len(designs)) for m in R.span(d, last, total)])        # every machine on its own beats, as in the trial
         R.B.watch = None
         for d in range(len(designs)):
-            T[d][part] = t3.read(R, d, beats[part][1])
+            T[d][part] = t3.read(R, d, last, total)
         for d in seen:
             D = designs[d]
-            J, Wf, _, _ = R.mean(d, beats[part][1])
+            J, Wf, _, _ = R.mean(d, last, total)
             seen[d][medium] = dict(sheets=W.seen(d), J=J, flow=Wf, T=float(R.T[d]), copies=f3.copies(D.kind), mask=mask_of(D.kind), units=d3.units(D, medium, cells, R.T[d]), nu=float(R.nu[d]),
                                    reading=T[d][part], cells=cells, medium=medium, every=W.every)
         if say:

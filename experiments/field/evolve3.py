@@ -6,6 +6,7 @@
     python experiments/field/evolve3.py join DIR OTHER                                                  # the starts that OTHER searched take the place of DIR's own
     python experiments/field/evolve3.py afresh DIR OUT.json [per=12]                                                    # the search and its control in the water once more
     python experiments/field/evolve3.py again DIR OUT.json [cells=72] [known=OLD.json] [water=OLD.json]                                   # the archive once more, all beats, on a finer grid, and how it glides
+    python experiments/field/evolve3.py settle DIR AGAIN.json OUT.json [cells=96] [of=best|all]         # the gate before a design counts as confirmed: what `again` read, once more on a finer grid; of each start the best, or all
     python experiments/field/evolve3.py try [rounds=12] [each=16]                                       # on made-up landscapes, no flow
 
 Every start has the same share of each round.  Of its designs a quarter are the control: a change of some blocks of the start's numbers,
@@ -514,7 +515,8 @@ def tell(S, full=True):
 
 
 def again(S, b, cells=72.0, most=24, known=(), water=()):
-    """The best of each start in each cell, and the starts themselves, through the whole trial on a finer grid; and how each glides.
+    """The best of each start in each cell, and the starts themselves, through the whole trial on a finer grid, their lift read after eight
+    beats (`trial3.SURE`); and how each glides.
     ``known``: what an earlier call returned; a design that is in it is not computed twice.  ``water``: the same, but only its air and its glide
     are kept and it is taken to the water once more (what a free body does was computed otherwise until 2026-12-23, `body_step` of flow3.h)."""
     base = {n: next(i for i, h in enumerate(k.how) if h == "start") for n, k in S.kinds.items()}
@@ -547,13 +549,40 @@ def again(S, b, cells=72.0, most=24, known=(), water=()):
     jobs = todo
     if not jobs:
         return out
-    T = t3.trial(D, b, cells=cells, most=most, say=True)
+    T = t3.trial(D, b, cells=cells, most=most, say=True, beats=t3.SURE)
     G = t3.glide(D, b)
     for (n, c, i), d, q, g in zip(jobs, D, T, G):
         k = S.kinds[n]
         holes, lobes = g3.count(d)
         out.append(dict(name=n, start=c is None, index=i, g=k.X[i].round(4).tolist(), how=k.how[i], round=k.round[i], found={v: k.Q[i].get(v) for v in (*t3.FIVE, "worth")}, was=k.Q[i].get("cell"), holes=holes, lobes=lobes, glide=g, **dict(q, cell=s3.cell(q, d))))
     return out
+
+
+def bests(R):
+    """Of what `again` returned, the design of each start that is worth most there."""
+    best = {}
+    for q in R:
+        if q.get("worth") is not None and (q["name"] not in best or q["worth"] > best[q["name"]]["worth"]):
+            best[q["name"]] = q
+    return list(best.values())
+
+
+def settle(S, b, R, cells=96.0, most=12, bar=t3.SETTLED):
+    """The gate before a design counts as confirmed: each design of ``R`` (as `again` read it on its grid) through the whole trial once more at
+    ``cells``, and whether the two agree (`trial3.settled`).  [dict(name, index, cells, coarse, fine, ok, off, lacking, lift, trial)]; ``lift``:
+    its lift over its weight on the grid where that is lower, which is the one to quote."""
+    D = [S.kinds[q["name"]].G.make(S.kinds[q["name"]].X[q["index"]]) for q in R]
+    T = t3.trial(D, b, cells=cells, most=most, say=True, beats=t3.SURE)
+    pick = lambda q: {k: q.get(k) for k in (*t3.FIVE, "worth")}
+    return [dict(name=q["name"], index=q["index"], cells=cells, coarse=pick(q), fine=pick(f), trial=f, **t3.settled(q, f, bar)) for q, f in zip(R, T)]
+
+
+def tell_settle(R):
+    pc = lambda v: "   none" if v is None else f"{v:+7.1%}"
+    print(f"{sum(q['ok'] for q in R)} of {len(R)} designs read the same on both grids, every number within {t3.SETTLED:.0%}: " + ", ".join(k for k in (*t3.FIVE, "worth")))
+    for q in sorted(R, key=lambda q: -(q["coarse"]["worth"] or 0)):
+        print(f"  {q['name']:11s} #{q['index']:<4d} {'confirmed' if q['ok'] else 'NOT'} " + " ".join(pc(q["off"][k]) for k in (*t3.FIVE, "worth")) + (f"   lacking on one grid: {', '.join(q['lacking'])}" if q["lacking"] else "")
+              + ("" if q.get("lift") is None else f"   lift over weight, the lower of the two grids: {q['lift']:.3f}"), flush=True)
 
 
 def tell_again(R):
@@ -668,7 +697,7 @@ if __name__ == "__main__":
                 S.step(None, int(k.get("each", 16)), made)
             tell(S, full=False)
         sys.exit()
-    b = t3.ready() if what in ("run", "again", "afresh") else None
+    b = t3.ready() if what in ("run", "again", "afresh", "settle") else None
     S = Search(arg[0], names)
     if what == "join":
         S.join(Search(arg[1], names or sorted({json.loads(v)["name"] for v in (Path(arg[1]) / "designs.jsonl").read_text().splitlines() if v})))
@@ -684,6 +713,11 @@ if __name__ == "__main__":
         r = again(S, b, float(k.get("cells", 72)), **{w: json.loads(Path(k[w]).read_text()) for w in ("known", "water") if w in k})
         Path(arg[1]).write_text(json.dumps(r, default=s3.plain))
         sys.exit(tell_again(r))
+    if what == "settle":
+        R = json.loads(Path(arg[1]).read_text())
+        r = settle(S, b, bests(R) if k.get("of", "best") == "best" else R, float(k.get("cells", 96)))
+        Path(arg[2]).write_text(json.dumps(r, default=s3.plain))
+        sys.exit(tell_settle(r))
     if what == "run":
         until = time.time() + float(k.get("seconds", 1e9))
         t = 0.0
