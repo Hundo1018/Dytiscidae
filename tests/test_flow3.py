@@ -6,10 +6,10 @@ card's own way of stepping a tile, which is run here too and laid beside this ma
 What is held: a vortex decays at the viscosity asked for; a box with images steps as the whole flow it stands for; two nested
 boxes carry a vortex as one fine box does; a clamped plate has its textbook frequencies; what a sheet loses in momentum the
 fluid gains, and a light stiff sheet, or one with a hole, does not run away; what the muscles spend is what the fluid gets, and what
-the drives at the root spend too; a machine that holds still gives nothing at all; a sheet that lies along the stream is only rubbed;
+the drives at the root spend too, on a flat plate and on a curved wing; the elastic force is the slope of one energy and its matrix that force's slope; a machine that holds still gives nothing at all; a sheet that lies along the stream is only rubbed;
 a ball that is pulled gains speed as it and half the water it moves; a machine let go with its drives still stays where it is, what a sheet asks of its body when that moves is found as it is, a
 still twin is still in every drive, and a fin turned upright beats from side to side; a machine whose images are made sheets of their own pushes as
-before; the eleven starts have the outline and the natural frequency they should, and a hawkmoth's wing rings at 86 a second.
+before; a machine reads the same alone and beside a slower one; the eleven starts have the outline and the natural frequency they should, and a hawkmoth's wing rings at 86 a second.
 """
 from __future__ import annotations
 
@@ -212,6 +212,58 @@ def test_what_the_drives_at_the_root_spend_the_fluid_gets():
     check("  and no drive takes back what it has spent", r[0] >= r[1], f"{r[0]:.3f} put in")
 
 
+def test_the_elastic_force_is_the_slope_of_one_energy():
+    """Until 2026-12-23 the rest shape was laid in frames that turn with the sheet and the points that carry those frames felt nothing of it: the
+    forces of a bent wing had a moment left over, and a wing turned while its bend changed came back with energy from nowhere (hawkmoth, once
+    round: 1.5 and 12 times the energy of the bend).  The two tests of the drives above could not see it: their plates are flat and evenly
+    spaced, where the frames have nothing to lay down."""
+    lib = f3.Cpu()
+    sh = d3.sheets(t3.begin("hawkmoth", best=True), "air", 16.0)[0]            # curved, its lines neither straight nor evenly spaced
+    X0, rng = sh.X0, np.random.default_rng(3)
+    root = X0[0].mean(0)
+    span = X0[-1].mean(0) - root
+    L = float(np.linalg.norm(span))
+    e1 = span / L
+    e2 = X0[:, -1].mean(0) - X0[:, 0].mean(0)
+    e2 = e2 - (e2 @ e1) * e1
+    e2 /= np.linalg.norm(e2)
+    bend = ((((X0 - root) @ e1) / L) ** 2)[..., None] * np.cross(e2, e1) * (0.1 * L)       # the tip a tenth of the span out of the sheet
+    X, v, act = X0 + bend + 0.01 * L * rng.standard_normal(X0.shape), rng.standard_normal(X0.shape), 0.03 * rng.standard_normal((3, sh.n1, sh.n2))
+    for name, a in (("", None), (", its muscles pulling", act)):
+        e = 1e-4 * L
+        slope, work = (sh.energy(X + e * v, a) - sh.energy(X - e * v, a)) / (2 * e), -float((sh.force(X, lib, a) * v).sum())
+        check(f"a bent and crumpled wing{name}: the force is minus the slope of the energy, within 0.1 %", abs(work / slope - 1) < 1e-3, f"{slope:+.5g} and {work:+.5g}")
+    f, x = sh.force(X0 + bend, lib).reshape(-1, 3).astype(float), (X0 + bend - root).reshape(-1, 3)
+    left = float(np.linalg.norm(np.cross(x, f).sum(0)) / (np.linalg.norm(x, axis=1) * np.linalg.norm(f, axis=1)).sum())
+    check("the forces of a bent wing leave no moment over (it was 1 % of the moments they have)", left < 1e-4, f"{left:.1e}")
+    turn = lambda q, axis, w: np.cos(w) * q + np.sin(w) * np.cross(axis, q) + (1 - np.cos(w)) * (q @ axis)[..., None] * axis
+    own = -sum(float((sh.force(X0 + (k + 0.5) / 40 * bend, lib) * (bend / 40)).sum()) for k in range(40))     # the work of bending it
+    for name, axis, amp in (("beaten about its chord", e2, 0.7), ("turned about its span", e1, 0.9)):
+        path = [root + turn(X0 + np.cos(u) * bend - root, axis, amp * np.sin(u)) for u in np.linspace(0, 2 * np.pi, 121)]
+        W = sum(float((sh.force(0.5 * (a + b), lib).astype(float) * (b - a)).sum()) for a, b in zip(path, path[1:]))
+        check(f"{name} while the bend comes and goes, once round: the elastic force's work is under 2 % of the bend's own energy", abs(W) < 0.02 * own, f"{W / own:+.2%} of {own:.3f}")
+    u, w = rng.standard_normal(X0.shape), rng.standard_normal(X0.shape)
+    Ku, Kw, e = sh.times(u, lib).astype(float), sh.times(w, lib).astype(float), 2e-2
+    slope = -(sh.force(X0 + e * u, lib).astype(float) - sh.force(X0 - e * u, lib).astype(float)) / (2 * e)
+    check("the step's matrix is the slope of that force at the rest shape, and the same either way round",
+          np.linalg.norm(Ku - slope) < 0.01 * np.linalg.norm(slope) and abs((w * Ku).sum() / (u * Kw).sum() - 1) < 1e-4,
+          f"off by {np.linalg.norm(Ku - slope) / np.linalg.norm(slope):.1e}; {(w * Ku).sum():+.6g} and {(u * Kw).sum():+.6g}")
+
+
+def test_what_the_root_spends_on_a_curved_wing_the_fluid_gets():
+    """As for the flat plate above, on a start as the search takes it up.  The hawkmoth in air: the root's net work was 0.14 of what the fluid
+    got, the rest came out of the elastic force, until that was made the slope of an energy (2026-12-23)."""
+    b = f3.Cpu(1, sheets=4)
+    D = t3.begin("hawkmoth", best=True)
+    box = t3.reach([D], "air", b, cells=16)
+    L, o, ax = e3.nest(box[:, 0].min(0) - 2, box[:, 1].max(0) + 2, D.kind, grow=((8, 8), (24, 24)))
+    R = e3.Run([(D, "air")], 16.0, L, o, ax, backend=b)
+    R.go(3.0)
+    r = R.reading(0, 1.0)
+    check("the third beat's net work of the root's drives is the fluid's within 10 %", r["flow"] > 0 and abs(r["net"] / r["flow"] - 1) < 0.10, f"{r['net']:.4g} spent, {r['flow']:.4g} handed over ({r['net'] / r['flow'] - 1:+.1%})")
+    check("  and what is booked to them, none taking back what it spent, is no less", r["muscle"] >= r["net"], f"{r['muscle']:.4g}")
+
+
 def test_a_machine_that_holds_still_gives_nothing():
     sh = fb.sheet(amp=0.0, twist=0.0, fixed=2, at=(17.0, 1.0, 24.3))
     B = m3.Batch([dict(tiles=(6, 6, 12))], [dict(sheets=[sh], body=m3.ellipsoid_marks((9, 4, 4), keep=lambda x, y, z: y > 0), at=(24.0, 0.0, 24.3), kind="mirror-y")], nu=0.01, sponge=0)
@@ -334,6 +386,27 @@ def test_a_machine_whose_images_are_sheets_of_their_own_pushes_as_before():
         (f, m), (g, n) = out
         e = np.linalg.norm(f - g) / np.linalg.norm(f)
         check(f"{name}: force and power within 1 %", e < 0.01 and abs(n / m - 1) < 0.01 and abs(t3.wings(D) / t3.wings(d3.unfold(D)) - 1) < 1e-9, f"force off by {e:.1e}, power by {n / m - 1:+.1e}")
+
+
+def test_a_machine_reads_the_same_alone_and_beside_a_slower_one():
+    """Until 2026-12-23 every machine of a batch was read, and let go, at the beats of the slowest: a quicker one some beats of its own later than
+    it would be alone, and lift still changes from beat to beat (a dragonfly held in air, beats 2 to 8: 1.52 1.40 1.40 1.39 1.36 1.34 1.33 of
+    its weight).  Its box is made the same in both trials here, so that nothing else differs."""
+    b = f3.Cpu(1, sheets=4)
+    A, B = t3.begin("dragonfly", best=True), t3.begin("alcid", best=True)
+    cells, beats = 10.0, dict(air=(2.0, 1.0), held=(1.0, 0.5), swim=(1.0, 0.5))
+    quick = [d3.period(A, m, cells) / d3.period(B, m, cells) for m in ("air", "water")]
+    real, box = t3.reach, {m: t3.reach([A, B], m, b, cells) for m in ("air", "water")}
+    t3.reach = lambda designs, medium, lib, cells=cells: np.broadcast_to(np.stack([box[medium][:, 0].min(0), box[medium][:, 1].max(0)]), (len(designs), 2, 3)).copy()
+    try:
+        alone, both = t3.trial([A], b, cells=cells, beats=beats, slow=False)[0], t3.trial([A, B], b, cells=cells, beats=beats, slow=False)[0]
+    finally:
+        t3.reach = real
+    off = lambda a, c: float(np.abs(np.asarray(a, float) - np.asarray(c, float)).max() / max(np.abs(np.asarray(a, float)).max(), 1e-300))
+    worst = {part: max(off(alone[part]["force"], both[part]["force"]), off(alone[part]["watt"], both[part]["watt"]), off(alone[part]["flow"], both[part]["flow"])) for part in ("air", "held", "swim")}
+    check("the dragonfly beats quicker than the alcid, so the batch runs on after it is done", max(quick) < 0.9, f"{quick[0]:.2f} of its period in air, {quick[1]:.2f} in water")
+    check("held in air, held in water and swimming: force, power and what the fluid gets are the same to nine figures", max(worst.values()) < 1e-9, ", ".join(f"{k} {v:.1e}" for k, v in worst.items()))
+    check("  and so is how fast it swims, let go after its own beats", off(alone["swim"]["pace"], both["swim"]["pace"]) < 1e-9 and alone["speed"] is not None, f"{alone['speed']:.4f} and {both['speed']:.4f} m/s")
 
 
 def test_a_hawkmoths_wing_rings_at_86():

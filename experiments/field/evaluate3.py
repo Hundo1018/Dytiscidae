@@ -110,37 +110,68 @@ class Run:
         dx, dt, _ = d3.units(D, medium, cells, T)
         return d3.NU[medium] * dt / dx ** 2
 
-    def go(self, beats, shapes=True):
-        """On for ``beats`` of the longest beat, looking ``looks`` times a beat of the shortest."""
-        n = max(1, int(round(self.T.min() / self.looks / self.every)))
-        for _ in range(int(np.ceil(beats * self.T.max() / (n * self.every)))):
-            self.B.advance(n)
-            self.log.append(self.B.read())
-            self.at.append(self.B.fl.steps)
-            self.gone.append(self.B.going())
-            if shapes:
-                self.shape.append(self.b.get(self.B.S[self.B.cur][:, :3]).copy())
+    def own(self, d, beats):
+        """So many of machine ``d``'s own beats, in steps of the finest level: to a whole step of the coarsest."""
+        return self.every * int(round(beats * float(self.T[d]) / self.every))
+
+    def span(self, d, beats=1.0, end=None, since=0):
+        """The steps (after, up to) of machine ``d``'s last ``beats`` before it has done ``end`` beats of its own from step ``since`` on.
+        With no ``end``: before the run's end, which is a whole number of beats only for the machine that beats slowest."""
+        if end is None:
+            return self.at[-1] - beats * float(self.T[d]), self.at[-1]
+        last = since + self.own(d, end)
+        return last - self.own(d, beats), last
+
+    def to(self, until, marks=(), then=None, shapes=True, each=None):
+        """On until step ``until``, looking ``looks`` times a beat of the shortest beat and at every step in ``marks``: what is read between two
+        marks is then summed as it was counted, whatever else is in the batch.  ``then``: {step: what to call when the run stands there};
+        ``each``: what to call after every look that is one of the regular ones."""
+        look = max(1, int(round(self.T.min() / self.looks / self.every))) * self.every
+        then = {int(k): v for k, v in (then or {}).items()}
+        now = start = int(self.B.fl.steps)
+        stops = sorted({int(m) for m in (*marks, *then, until) if now < m <= until})
+        assert now % self.every == 0 and all(m % self.every == 0 for m in stops), "a look ends with a step of the coarsest level"
+        for stop in stops:
+            while now < stop:
+                nxt = min(start + ((now - start) // look + 1) * look, stop)
+                self.B.advance((nxt - now) // self.every)
+                now = nxt
+                self.log.append(self.B.read())
+                self.at.append(self.B.fl.steps)
+                self.gone.append(self.B.going())
+                if shapes:
+                    self.shape.append(self.b.get(self.B.S[self.B.cur][:, :3]).copy())
+                if each is not None and (now - start) % look == 0:
+                    each()
+            for f in then.get(stop, ()):
+                f()
         return self
 
-    def free(self, mass, held=None, axes=(1, 0, 1), pull=None):
-        """Let every machine go where its strokes take it, its attitude held.  ``mass``: of each whole machine, kg, over that of the fluid its
-        body pushes aside; the fluid inside the body's skin goes along by itself.  ``held``: see `machine3.Batch.free`, one for all or one each;
-        `HOLD` if not given.  ``pull``: a steady force on each, N."""
+    def go(self, beats, shapes=True):
+        """On for ``beats`` of the longest beat (rounded up to a whole look)."""
+        look = max(1, int(round(self.T.min() / self.looks / self.every))) * self.every
+        return self.to(int(self.B.fl.steps) + int(np.ceil(beats * self.T.max() / look)) * look, shapes=shapes)
+
+    def free(self, mass, held=None, axes=(1, 0, 1), pull=None, only=None):
+        """Let every machine go where its strokes take it (``only``: these), its attitude held.  ``mass``: of each whole machine, kg, over that
+        of the fluid its body pushes aside; the fluid inside the body's skin goes along by itself.  ``held``: see `machine3.Batch.free`, one for
+        all or one each; `HOLD` if not given.  ``pull``: a steady force on each, N."""
         held = np.broadcast_to(HOLD if held is None else held, len(self.jobs))
         for d, (D, medium) in enumerate(self.jobs):
+            if only is not None and d not in only:
+                continue
             dx, dt, rho = d3.units(D, medium, self.cells, self.T[d])
             f = (0, 0, 0) if pull is None else np.asarray(pull[d], float) * dt ** 2 / (rho * dx ** 4)
             self.B.free(d, max(mass[d], 0.0) / (rho * dx ** 3), held[d], axes, f)
         return self
 
-    def pace(self, d, beats=1.0, end=None):
-        """Mean velocity of a free machine over its last ``beats`` (up to ``end``), m/s [3]."""
+    def pace(self, d, beats=1.0, end=None, since=0):
+        """Mean velocity of a free machine over its last ``beats`` (`span`), m/s [3]."""
         D, medium = self.jobs[d]
         dx, dt, _ = d3.units(D, medium, self.cells, self.T[d])
         t = np.array(self.at, float)
         way = np.array([q[d, 3:6] for q in self.gone])
-        t1 = t[-1] if end is None else end * self.T[d]
-        t0 = t1 - beats * self.T[d]
+        t0, t1 = self.span(d, beats, end, since)
         return np.array([np.interp(t1, t, way[:, c]) - np.interp(t0, t, way[:, c]) for c in range(3)]) / (t1 - t0) * dx / dt
 
     def series(self, d):
@@ -148,30 +179,40 @@ class Run:
         t = np.array(self.at, float)
         return t / self.T[d], np.diff(np.concatenate([[0], t])), np.array([q[d] for q in self.log])
 
-    def mean(self, d, beats=1.0, end=None):
-        """Mean over the last ``beats`` whole beats: (impulse a step on the fluid [part, 3], work on the fluid a step [part], muscle work a step,
+    def mean(self, d, beats=1.0, end=None, since=0):
+        """Mean over the last ``beats`` (`span`): (impulse a step on the fluid [part, 3], work on the fluid a step [part], muscle work a step,
         positive parts and net [shells])."""
-        t, n, r = self.series(d)
-        end = t[-1] if end is None else end
-        edge = np.concatenate([[0], t])
-        w = np.clip(np.minimum(edge[1:], end) - np.maximum(edge[:-1], end - beats), 0, None) / np.diff(edge)      # share of each look inside
-        steps = (w * n).sum()
-        s = (w[:, None, None] * r).sum(0) / steps
+        s = self.sums(d, beats, end, since)
         return s[:, 3:6], s[:, 9], s[:-1, 0], s[:-1, 1]
 
-    def places(self, d, shell=0, beats=1.0):
-        """[look, n1, n2, 3] of a sheet over the last beats."""
+    def sums(self, d, beats=1.0, end=None, since=0):
+        """Every reading [part, 16] a step, over the last ``beats`` (`span`)."""
+        _, n, r = self.series(d)
+        t0, t1 = self.span(d, beats, end, since)
+        edge = np.concatenate([[0], np.array(self.at, float)])
+        w = np.clip(np.minimum(edge[1:], t1) - np.maximum(edge[:-1], t0), 0, None) / np.diff(edge)      # share of each look inside: all or none where the span's ends were marks
+        return (w[:, None, None] * r).sum(0) / (w * n).sum()
+
+    def solver(self, d, beats=1.0, end=None, since=0):
+        """Steps of the sheets' solver a step of the flow, a sheet, over the last ``beats`` (`span`); it stops at `machine3.Sheet`'s ``iters``."""
+        return float(self.sums(d, beats, end, since)[:-1, 10].mean())
+
+    def looks_in(self, d, beats=1.0, end=None, since=0):
+        """Which looks stand in machine ``d``'s last ``beats`` (`span`), the one at its start with them."""
+        t0, t1 = self.span(d, beats, end, since)
+        t = np.array(self.at, float)
+        return np.where((t > t0 - 1e-9 * self.T[d]) & (t < t1 + 1e-9 * self.T[d]))[0]
+
+    def places(self, d, shell=0, beats=1.0, end=None, since=0):
+        """[look, n1, n2, 3] of a sheet over the last beats (`span`)."""
         sh = self.M[d]["sheets"][shell]
-        t = np.array(self.at) / self.T[d]
-        keep = np.where(t > t[-1] - beats - 1e-9)[0]
-        return np.array([self.shape[k][self.B.K * d + shell, :, :sh.n1 * sh.n2].T.reshape(sh.n1, sh.n2, 3) for k in keep])
+        return np.array([self.shape[k][self.B.K * d + shell, :, :sh.n1 * sh.n2].T.reshape(sh.n1, sh.n2, 3) for k in self.looks_in(d, beats, end, since)])
 
-
-    def reading(self, d, beats=1.0, end=None):
-        """The whole machine over its last beats, in physical units: ``force`` on it (N), ``flow`` the power its sheets and body give the fluid,
-        ``muscle`` what the muscles spend (positive parts), ``net`` what they spend less what they take back (W)."""
+    def reading(self, d, beats=1.0, end=None, since=0):
+        """The whole machine over its last beats (`span`), in physical units: ``force`` on it (N), ``flow`` the power its sheets and body give the
+        fluid, ``muscle`` what the muscles spend (positive parts), ``net`` what they spend less what they take back (W)."""
         D, medium = self.jobs[d]
-        J, W, pos, net = self.mean(d, beats, end)
+        J, W, pos, net = self.mean(d, beats, end, since)
         dx, dt, rho = d3.units(D, medium, self.cells, self.T[d])
         n, f = f3.copies(D.kind), -J.sum(0)
         f = f * dict(y=[1, "mirror-y" not in D.kind and "half" not in D.kind, 1])["y"]

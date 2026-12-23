@@ -263,8 +263,8 @@ def as_capped(sheet, capped, free):
     """Take off ``sheet``'s bending stiffness the share that the cap takes off the same sheet at `CAPPED` cells a wing length (``capped`` and
     ``free``: that sheet there, with its cap and without).  A point's bending stiffness is the sheet's own over the fourth power of the points'
     spacing, so one number for the cap cuts a finer sheet down to a softer wing: the best DelFly of the first search lifted 2.15 of its weight
-    at 48 cells and 1.46 at 96 for this alone (2026-12-23).  A cap so high that it cuts nothing is no way out: the work of the drives of a
-    sheet a hundred times stiffer is not read to 5 % (`tests/test_flow3.py`, the jellyfish folded and unfolded)."""
+    at 48 cells and 1.46 at 96 for this alone (2026-12-23).  A cap so high that it cuts nothing is no way out yet: the sheets' solver does not
+    finish its step on a sheet that stiff, and books 8 % more work to its drives than when it is let finish (`machine3.Sheet`)."""
     n2, m2 = sheet.P.shape[2], capped.P.shape[2]
     for key, between in ((m3.K11, False), (m3.K22, False), (m3.K12, True)):
         left = np.where(free.P[key] > 0, capped.P[key] / np.maximum(free.P[key], 1e-30), 1.0)

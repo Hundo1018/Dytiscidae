@@ -70,51 +70,58 @@ def fly(designs, b, medium, cells=48.0, tip=0.1, beats=20.0, still=True, flow=2.
     box = t3.reach(jobs, medium, b, cells)
     L, o, ax = e3.nest(box[:, 0].min(0) - room * cells, box[:, 1].max(0) + room * cells, "open", grow=[tuple(np.asarray(v) * cells / 48.0 for v in g) for g in ((16, 16), (72, 72))])
     R = e3.Run([(D, medium) for D in jobs], cells, L, o, ax, backend=b, tip=tip, looks=looks, **k)
-    R.go(HELD)
-    F = np.array([R.reading(d % len(E), READ)["force"] for d in range(len(jobs))])                   # (a still one falls the way the beating one does)
-    W = np.array([t3.weight(D) for D in jobs])
-    up = F / np.linalg.norm(F, axis=1, keepdims=True)
-    if medium == "air":
-        mass, pull = W / t3.G - d3.RHO["air"] * 4 / 3 * np.pi * np.array([np.prod(D.body) * D.size ** 3 for D in jobs]), -up * W[:, None]
-    else:
-        mass, pull = [t3.wings(D) for D in jobs], None
-    held = [R.reading(d, READ) for d in range(len(jobs))]
-    R.free(mass, axes=(1, 1, 1), pull=pull)
-    free = R.B.fl.steps
-    R.go(beats - flow)
-    arrays = {}
-    if flow:
-        import look3
-        n = max(1, int(round(R.T.min() / looks / R.every)))
-        pic = {d: ([], []) for d in range(len(E))}
-        for _ in range(int(np.ceil(flow * R.T.max() / (n * R.every)))):
-            R.B.advance(n)
-            R.log.append(R.B.read()); R.at.append(R.B.fl.steps); R.gone.append(R.B.going()); R.shape.append(R.b.get(R.B.S[R.B.cur][:, :3]).copy())
+    # Every machine is held for its own beats, read over its own, let go after them and read again over the last of its own in flight: what one
+    # does is then the same whatever flies beside it.  (Until 2026-12-23 all were read and let go at the slowest's beats; the dragonfly's held
+    # lift read 1.63 of its weight beside four others and 1.77 beside one.)
+    n, W, last = len(jobs), np.array([t3.weight(D) for D in jobs]), min(LAST, 0.8 * beats)
+    let = [R.own(d, HELD) for d in range(n)]
+    held, up, then = [None] * n, np.zeros((n, 3)), {}
+
+    def release(d):
+        F = R.reading(d % len(E), READ, HELD)["force"]              # (a still one falls the way the beating one does)
+        up[d], held[d] = F / np.linalg.norm(F), R.reading(d, READ, HELD)
+        mass, pull = np.zeros(n), np.zeros((n, 3))
+        if medium == "air":
+            mass[d], pull[d] = W[d] / t3.G - d3.RHO["air"] * 4 / 3 * np.pi * np.prod(jobs[d].body) * jobs[d].size ** 3, -up[d] * W[d]
+        else:
+            mass[d] = t3.wings(jobs[d])
+        R.free(mass, axes=(1, 1, 1), pull=pull if medium == "air" else None, only=(d,))
+    for d in range(n):
+        then.setdefault(let[d], []).append(lambda d=d: release(d))
+    marks = [m for d in range(n) for m in (*R.span(d, READ, HELD), *R.span(d, last, beats, let[d]))]
+    until = max(let[d] + R.own(d, beats) for d in range(n))
+    arrays, pic = {}, {d: ([], []) for d in range(len(E))} if flow else {}
+
+    def snap():
+        if R.at[-1] > until - flow * R.T.max():
             for d in pic:
                 side, nose = look3.slices(R.B, d, int(round(o[1] + cut * cells)), cells / tip)
                 pic[d][0].append(side); pic[d][1].append(nose)
-        for d in pic:
-            arrays[f"{medium}|{d}|side"], arrays[f"{medium}|{d}|nose"] = np.array(pic[d][0]), np.array(pic[d][1])
-    out, last = [], min(LAST, 0.8 * beats)
+    if flow:
+        import look3
+    R.to(until, marks, then, each=snap if flow else None)
+    for d in pic:
+        arrays[f"{medium}|{d}|side"], arrays[f"{medium}|{d}|nose"] = np.array(pic[d][0]), np.array(pic[d][1])
+    out = []
     at = np.array(R.at)
     for d, D in enumerate(jobs):
         dx, dt, rho = d3.units(D, medium, cells, R.T[d])
         T = R.T[d]
-        r = R.reading(d, last)
+        s0, s1 = R.span(d, last, beats, let[d])
+        r = R.reading(d, last, beats, let[d])
         way = np.array([q[d, 3:6] for q in R.gone]) * dx
-        J = R.log
-        w = [k for k in range(1, len(at)) if at[k] > at[-1] - last * T]
-        turn = sum(J[k][d, :, 6:9].sum(0) for k in w) / (at[-1] - at[w[0] - 1]) * rho * dx ** 5 / dt ** 2
-        v = R.pace(d, last)
+        end = int(np.searchsorted(at, s1))                          # the look at which it has flown its own beats
+        turn = sum(R.log[k][d, :, 6:9].sum(0) for k in range(len(at)) if s0 < at[k] <= s1) / (s1 - s0) * rho * dx ** 5 / dt ** 2
+        v = R.pace(d, last, beats, let[d])
         q = dict(name=D.name, medium=medium, cells=cells, beat=1 / (T * dt), weight=float(W[d]), held=float(np.linalg.norm(held[d]["force"]) / W[d]), side=float(abs(held[d]["force"][1]) / W[d]), up=up[d].tolist(), watt=r["muscle"], held_watt=held[d]["muscle"],
-                 beats=float((at[-1] - free) / T), pace=v.tolist(), climbs=float(v @ up[d]), speed=float(np.linalg.norm(v)), gone=(way[-1]).tolist(), rises=float(way[-1] @ up[d]), aside=float(way[-1][1]), turns=(turn / (W[d] * D.size)).tolist(),
-                 metre=float(r["muscle"] / max(np.linalg.norm(v), 1e-3)), outside=float(sum(q[d, :, 2].sum() for q in R.log)) / (at[-1] * sum(len(s.mk) for s in R.M[d]["sheets"])), fine=bool(np.isfinite(v).all() and np.isfinite(r["muscle"])), wing=D.size,
+                 beats=float((s1 - let[d]) / T), pace=v.tolist(), climbs=float(v @ up[d]), speed=float(np.linalg.norm(v)), gone=(way[end]).tolist(), rises=float(way[end] @ up[d]), aside=float(way[end][1]), turns=(turn / (W[d] * D.size)).tolist(),
+                 metre=float(r["muscle"] / max(np.linalg.norm(v), 1e-3)), outside=float(sum(R.log[k][d, :, 2].sum() for k in range(end + 1))) / (s1 * sum(len(s.mk) for s in R.M[d]["sheets"])), fine=bool(np.isfinite(v).all() and np.isfinite(r["muscle"])), wing=D.size,
                  cells_a_step=float(np.linalg.norm(v) * dt / dx))
         out.append(q)
         for k, s in enumerate(R.M[d]["sheets"]):
             arrays[f"{medium}|{d}|X{k}"] = np.array([S[R.B.K * d + k, :, :s.n1 * s.n2].T.reshape(s.n1, s.n2, 3) for S in R.shape]).astype(np.float32)
             arrays[f"{medium}|{d}|near{k}"] = s.near.astype(np.float32)
-        arrays.update({f"{medium}|{d}|t": (at - free) * dt, f"{medium}|{d}|way": way, f"{medium}|{d}|at": np.asarray(o), f"{medium}|{d}|body": np.array(D.body) * cells, f"{medium}|{d}|lean": D.lean, f"{medium}|{d}|dx": dx, f"{medium}|{d}|up": up[d], f"{medium}|{d}|y": cut * cells})
+        arrays.update({f"{medium}|{d}|t": (at - let[d]) * dt, f"{medium}|{d}|way": way, f"{medium}|{d}|at": np.asarray(o), f"{medium}|{d}|body": np.array(D.body) * cells, f"{medium}|{d}|lean": D.lean, f"{medium}|{d}|dx": dx, f"{medium}|{d}|up": up[d], f"{medium}|{d}|y": cut * cells})
     return out, arrays
 
 

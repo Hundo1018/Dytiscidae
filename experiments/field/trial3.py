@@ -31,8 +31,10 @@ import machine3 as m3                                               # noqa: E402
 
 VOLUME, G = 1.0e-5, 9.81                                            # m3 of body (10 g in water's density), m/s2
 CELLS, TIP = 48.0, 0.1                                              # cells a wing length; the tip's mean speed, cells a step
-BEATS = dict(air=(4.0, 2.0), held=(3.0, 1.0), swim=(4.0, 2.0))      # beats of each part, and how many at its end are read (`steady`: within a tenth of eight)
+BEATS = dict(air=(4.0, 2.0), held=(3.0, 1.0), swim=(4.0, 2.0))      # beats of each part, every machine's own, and how many at their end are read (`steady`: within a tenth of eight)
+SURE = dict(air=(8.0, 2.0))                                         # for a design that is to count as confirmed: its lift is read over beats 7 and 8, where it has all but stopped falling (a dragonfly held in air, beat by beat: 1.52 1.40 1.40 1.39 1.36 1.34 1.33 of its weight; beats 3 and 4 read 5 % more than 7 and 8).  The user, 2026-12-23: rather a lift that is too low than one that is too high
 FIVE = ("lift_weight", "lift_watt", "speed", "metre", "pull_weight")
+SETTLED = 0.10                                                      # by how much each number of a design may differ between two grids, for the design to count as confirmed (`settled`): a tenth, the plan's bar for a reading that has settled
 # each number counts half where it reaches this: the weight carried; what hovering animals of 0.3 to 1.5 g lift a watt (Zheng et al. 2013,
 # 0.28 N/W; Nakata & Liu 2012, 0.3); half a metre a second and 0.05 J a metre, one body weight carried as far; the weight pulled out
 HALF = dict(lift_weight=1.0, lift_watt=0.3, speed=0.5, metre=0.05, pull_weight=1.0)
@@ -207,39 +209,45 @@ def spent(r):
     return r["muscle"]
 
 
-def beating(R, d):
-    """The way the machine beats: the unit vector along which its sheets' points, with their images, go to and fro most over the last beat."""
+def beating(R, d, end=None, since=0):
+    """The way the machine beats: the unit vector along which its sheets' points, with their images, go to and fro most over its last beat
+    (`Run.span`).  From the velocities between looks, each for as long as it lasts, so that it does not matter where the looks fall."""
     C = np.zeros((3, 3))
     for k, sh in enumerate(R.M[d]["sheets"]):
-        X = R.places(d, k)
-        V = (np.roll(X, -1, 0) - X)[:-1]
-        V = V - V.mean(0)
+        X, t = R.places(d, k, 1.0, end, since), np.array(R.at, float)[R.looks_in(d, 1.0, end, since)]
+        dt = np.diff(t)
+        V = (X[1:] - X[:-1]) / dt[:, None, None, None] - (X[-1] - X[0]) / dt.sum()
         if R.jobs[d][0].turn:                                       # round it goes anyway: only up and down is its beat
             V = V * np.array([0.0, 0.0, 1.0])
-        C += np.einsum("tijk,tijl,ij->kl", V, V, sh.near * sh.H.share)
+        C += np.einsum("tijk,tijl,ij,t->kl", V, V, sh.near * sh.H.share, dt)
     for word, S in (("mirror-y", (1, -1, 1)), ("mirror-z", (1, 1, -1)), ("half-turn", (-1, -1, 1))):
         if word in R.jobs[d][0].kind:
             C = C + C * np.outer(S, S)
     return np.linalg.eigh(C)[1][:, -1].tolist()
 
 
-def read(R, d, beats, end=None):
-    r = R.reading(d, beats, end)
+def read(R, d, beats, end=None, since=0):
+    """Machine ``d`` over its last ``beats`` before it has done ``end`` of its own from step ``since`` on (`Run.span`): what it would read alone."""
+    r = R.reading(d, beats, end, since)
     r["watt"] = spent(r)
-    s = R.log[-1][d, :, 2]
-    J, W, *_ = R.mean(d, beats, end)
+    last = R.span(d, beats, end, since)[1]
+    seen = [q for q, t in zip(R.log, R.at) if t <= last + 1e-6]
+    s = seen[-1][d, :, 2]
+    J, W, *_ = R.mean(d, beats, end, since)
     r["sheets"] = W[:-1].tolist()                                    # work a step that each sheet hands the fluid
-    r["way"] = beating(R, d)
-    r["outside"] = float(sum(q[d, :, 2].sum() for q in R.log)) / (R.at[-1] * sum(len(q.mk) for q in R.M[d]["sheets"]))        # share of the markers that found no fluid
+    r["solver"] = R.solver(d, beats, end, since)                     # steps of the sheets' solver a step: at its limit it has stopped before it was done
+    r["way"] = beating(R, d, end, since)
+    r["outside"] = float(sum(q[d, :, 2].sum() for q in seen)) / (last * sum(len(q.mk) for q in R.M[d]["sheets"]))        # share of the markers that found no fluid
     r["fine"] = bool(np.isfinite(r["force"]).all() and np.isfinite(r["watt"]) and np.isfinite(s).all() and r["outside"] < 0.002)
     return r
 
 
-def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), beats=None, room=0.08, grow=((16, 16), (72, 72)), keep=False, say=False, bar=None, slow=True):
+def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), beats=None, room=0.08, grow=((16, 16), (72, 72)), keep=False, say=False, bar=None, slow=True, sheet=None):
     """A list of dicts, a design each: the five numbers and what they come from.  A number that could not be had is None.
     ``bar``: for each design None or (what the three numbers of the water are likely to count together at best, a worth): one that would not
     reach that worth even so, by what it did in air, is not taken to the water, and gets ``at_most`` instead of a worth.  A machine that swims
-    faster than a fifth of a cell a step is let swim once more with shorter steps (``slow``), as the lattice's error goes with the square of that."""
+    faster than a fifth of a cell a step is let swim once more with shorter steps (``slow``), as the lattice's error goes with the square of that.
+    ``sheet``: for the sheets as they are built (`design3.sheets`: ``cap``, ``iters``, ``tol``); the boxes are laid round the sheets as they usually are."""
     T, beats = [dict(weight=weight(D), wings=wings(D)) for D in designs], dict(BEATS, **(beats or {}))
     runs = {}
     for medium in parts:
@@ -258,20 +266,27 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), bea
             at, lo, hi = group
             t0 = time.time()
             L, o, ax = e3.nest(lo - room * cells, hi + room * cells, designs[at[0]].kind, grow=[tuple(np.asarray(v) * cells / 48.0 for v in g) for g in grow])
-            R = e3.Run([(designs[i], medium) for i in at], cells, L, o, ax, backend=b, tip=tip)
+            R = e3.Run([(designs[i], medium) for i in at], cells, L, o, ax, backend=b, tip=tip, **(sheet or {}))
+            # every machine is read on its own beats, and let go after its own: what it reads does not turn on what else is in the batch
+            # (until 2026-12-23 all were read before the batch's end, the slowest's: a quicker one some beats later than it would be alone)
+            every = range(len(at))
             if medium == "air":
-                R.go(beats["air"][0])
+                total, last = beats["air"]
+                R.to(max(R.own(d, total) for d in every), [m for d in every for m in R.span(d, last, total)])
                 for d, i in enumerate(at):
-                    T[i]["air"] = read(R, d, beats["air"][1])
+                    T[i]["air"] = read(R, d, last, total)
             else:
-                R.go(beats["held"][0])
+                (total, last), (swim, tail) = beats["held"], beats["swim"]
+                let = [R.own(d, total) for d in every]
+                marks = [m for d in every for m in R.span(d, last, total)] + [m for d in every for q in (tail, 1.0) for m in R.span(d, q, swim, let[d]) if swim]
+                wings, then = [T[i]["wings"] for i in at], {}
+                for d in every:
+                    then.setdefault(let[d], []).append(lambda d=d: R.free(wings, only=(d,)))
+                R.to(max(let[d] + R.own(d, swim) for d in every), marks, then if swim else None)
                 for d, i in enumerate(at):
-                    T[i]["held"] = read(R, d, beats["held"][1])
-                if beats["swim"][0]:
-                    R.free([T[i]["wings"] for i in at])
-                    R.go(beats["swim"][0])
-                    for d, i in enumerate(at):
-                        T[i]["swim"] = dict(read(R, d, beats["swim"][1]), pace=R.pace(d, beats["swim"][1]).tolist(), before=R.pace(d, 1.0).tolist())
+                    T[i]["held"] = read(R, d, last, total)
+                    if swim:
+                        T[i]["swim"] = dict(read(R, d, tail, swim, let[d]), pace=R.pace(d, tail, swim, let[d]).tolist(), before=R.pace(d, 1.0, swim, let[d]).tolist())
                         five(T[i])
                         if T[i]["speed"] is not None:               # how far from the speed of sound the lattice was asked to go
                             dx, dt, _ = d3.units(designs[i], "water", cells, R.T[d])
@@ -284,7 +299,7 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), bea
             fast = [i for i in at if T[i].get("cells_a_step", 0.0) > 0.2] if slow and not keep else []
             if fast:
                 del R
-                for i, q in zip(fast, trial([designs[i] for i in fast], b, cells, tip * 0.4, most, ("water",), beats, room, grow, say=say, slow=False)):
+                for i, q in zip(fast, trial([designs[i] for i in fast], b, cells, tip * 0.4, most, ("water",), beats, room, grow, say=say, slow=False, sheet=sheet)):
                     T[i].update(held=q["held"], swim=q["swim"], cells_a_step=q.get("cells_a_step"), again=True)
                     if T[i]["cells_a_step"] is None or T[i]["cells_a_step"] > 0.2:                  # still too fast to tell how fast
                         T[i]["too_fast"] = True
@@ -376,6 +391,23 @@ def five(q):
         q["metre"] = q["swim"]["watt"] / max(q["speed"], 1e-3)
     q["worth"] = worth(q)
     return q
+
+
+def settled(coarse, fine, bar=SETTLED):
+    """Whether a design reads the same on two grids: dict(ok, off, lacking, lift).  ``off``: of each of the five numbers and the worth, the finer
+    grid's over the coarser one's less one, None where a grid has none; ``lacking``: the numbers that one grid gave and the other could not;
+    ``lift``: its lift over its weight on the grid where that is lower, the one to quote (None unless both grids give one).
+    Such a number is a difference and not an agreement (a design that swims on one grid and is too fast to follow on the other has not
+    settled); a number that neither grid gives is left out; a design with no number at all is not confirmed."""
+    off, lacking = {}, []
+    for k in (*FIVE, "worth"):
+        a, c = coarse.get(k), fine.get(k)
+        if (a is None) != (c is None):
+            lacking.append(k)
+        off[k] = None if a is None or c is None else float(c / a - 1) if a > 0 else (0.0 if c == a else float("inf"))
+    has = [v for v in off.values() if v is not None]
+    lift = [q["lift_weight"] for q in (coarse, fine) if q.get("lift_weight") is not None]
+    return dict(ok=bool(has and not lacking and all(v > -1 and abs(np.log1p(v)) <= np.log1p(bar) for v in has)), off=off, lacking=lacking, lift=min(lift) if len(lift) == 2 else None)
 
 
 def worth(q):

@@ -165,7 +165,7 @@ def camber(b, c=32.0, U=0.08, re=1.0e4, aspect=4.0, angles=(4.0, 8.0), camber_=0
 
 
 # ---------------------------------------------------------------- hovering hawkmoth
-MOTH_HARD = 1.8284e-3                                               # the scale of its stiffness that `design3.tune` finds for 86 a second (tests/test_flow3.py)
+MOTH_HARD = 1.9832e-3                                               # the scale of its stiffness that `design3.tune` finds for 86 a second (tests/test_flow3.py); 1.8284e-3 until 2026-12-23, when the elastic force was made the slope of an energy (with that the wing now rings at 82.6)
 
 
 def moth_design():

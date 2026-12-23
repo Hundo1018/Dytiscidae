@@ -94,7 +94,11 @@ class Sheet:
     third between 48 and 96 cells for this alone).  `design3.sheets` therefore gives these numbers only at the grid they were set on (48 cells)
     and takes from each point of another grid the share that they take there (`design3.as_capped`): the same wing on every grid.  A cap 10 to
     100 times higher was tried and dropped: the work booked to the drives of a sheet that stiff changed by 5 to 19 % with the solver's
-    tolerance and with folding the sheet at the mirror (jellyfish, 16 cells), where at 500 it changes by under 1 %."""
+    tolerance and with folding the sheet at the mirror (jellyfish, 16 cells), where at 500 it changes by under 1 %.  Most of that was the
+    elastic force, which until later that day was no energy's slope and shook a stiff sheet (`carry` of flow3.h): since then the jellyfish
+    without the cap gives the fluid what its drives spend, within 1 %, as it does with it.  What is left is the solver: without the cap it
+    stops at ``iters`` on nearly every step (149 of 150 on average at 10, 12 and 16 cells; 113 to 141 with the cap) and books 8 % more work
+    to the drives than when it is let finish.  The cap stays until the solver ends by itself (`PREREG_MEASURE3.md`, 5)."""
 
     def __init__(self, X0, q, cover, mass, D, fixed=None, bend=None, camber=None, twist=None, thick=3.0, ersatz=0.03, cap=(500.0, 800.0), share=1.0, period=1800.0, ramp=None, gap=0.0, push=0.0, wall=(0, 0, 0), damp=0.0, iters=150, tol=1e-2, closed=(True, False, False, False), inside=False, flap=None, lead=None, axis=0.25):
         X0 = np.asarray(X0, float)
@@ -199,13 +203,44 @@ class Sheet:
         S[:3, :N] = X.reshape(N, 3).T
         return P, S
 
-    def force(self, X, lib):
+    def force(self, X, lib, act=None):
+        """The elastic force at the places X; ``act`` [3, n1, n2]: what the muscles add to the rest curvature."""
         N = self.n1 * self.n2
         P, _ = self.arrays()
         x, a, F = np.zeros((3, SN), np.float32), np.zeros((3, SN), np.float32), np.zeros((3, SN), np.float32)
         x[:, :N] = np.asarray(X).reshape(N, 3).T
+        if act is not None:
+            a[:, :N] = np.asarray(act).reshape(3, N)
         lib.call("elastic", self.H, P, x, a, F)
         return F[:, :N].T.reshape(self.n1, self.n2, 3)
+
+    def energy(self, X, act=None):
+        """The elastic energy at the places X, which `force` is minus the slope of: half of K |second difference - rest shape|^2 over the
+        points, each rest shape laid in its frame as that stands now (`differences`), and half of k (length - rest length)^2 over the springs.
+        In double precision, from the numbers the solver is given."""
+        n1, n2 = self.n1, self.n2
+        X, P = np.asarray(X, float).reshape(n1, n2, 3), self.P.astype(np.float32).astype(float)
+        a = np.zeros((3, n1, n2)) if act is None else np.asarray(act, float).reshape(3, n1, n2)
+        i, j = np.meshgrid(np.arange(n1), np.arange(n2), indexing="ij")
+        there = ((i > 0) & (i < n1 - 1), (j > 0) & (j < n2 - 1), (i < n1 - 1) & (j < n2 - 1))
+        u = 0.0
+        for q, (c, k, r) in enumerate(zip(differences(X), (K11, K22, K12), (R11, R22, R12))):
+            rest = np.moveaxis(P[r:r + 3], 0, -1).copy()
+            rest[..., 2] += a[q]
+            u += 0.5 * (P[k] * there[q] * ((c - rest) ** 2).sum(-1)).sum()
+        norm = lambda d: np.linalg.norm(d, axis=-1)
+        u += 0.5 * (P[KL1, :-1] * (norm(X[1:] - X[:-1]) - P[L1, :-1]) ** 2).sum() + 0.5 * (P[KL2, :, :-1] * (norm(X[:, 1:] - X[:, :-1]) - P[L2, :, :-1]) ** 2).sum()
+        u += 0.5 * (P[KD, :-1, :-1] * ((norm(X[1:, 1:] - X[:-1, :-1]) - P[LD, :-1, :-1]) ** 2 + (norm(X[:-1, 1:] - X[1:, :-1]) - P[LE, :-1, :-1]) ** 2)).sum()
+        return float(u)
+
+    def times(self, v, lib, X=None):
+        """The step's matrix of the elastic force (`stiff` of flow3.h) times the move v, at the places X (the rest shape if none)."""
+        N = self.n1 * self.n2
+        P, _ = self.arrays()
+        x, a, w, K = (np.zeros((3, SN), np.float32) for _ in range(4))
+        x[:, :N], w[:, :N] = np.asarray(self.X0 if X is None else X).reshape(N, 3).T, np.asarray(v).reshape(N, 3).T
+        lib.call("stiff", self.H, P, x, a, w, K)
+        return K[:, :N].T.reshape(self.n1, self.n2, 3)
 
     def stiffness(self, lib, eps=2e-2):
         """The matrix of the elastic force about the rest shape, points by coordinates, by central differences."""
