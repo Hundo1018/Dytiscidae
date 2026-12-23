@@ -4,8 +4,8 @@
     python experiments/field/measure3.py settle DIR BESTS.json OUT.json [cells=96] [names=alcid,hawkmoth]  # the gate of two grids on some of them (`evolve3.settle`)
     python experiments/field/measure3.py cap OUT.json [names=jellyfish,delfly] [cells=48,96] [which=capped,free]   # stiff starts with the cap of 500 on a point's bending stiffness, and held only where single precision asks
     python experiments/field/measure3.py room DIR AGAIN.json OUT.json [cells=72] [below=0.4]                 # of each start the best, held in air, with more of the finest box below it
-    python experiments/field/measure3.py clock DIR AGAIN.json OUT.json [cells=72] [names=alcid,jellyfish] [beats=2]   # where a step's time goes on the card, with the sheets' solver as it is and as it was
-    python experiments/field/measure3.py tell [bests=BESTS.json] [settle=SETTLE.json] [cap=CAP.json+MORE.json]   # the bars, from what was written
+    python experiments/field/measure3.py clock DIR AGAIN.json OUT.json [cells=72] [names=alcid,jellyfish] [beats=2] [parts=air,held,swim] [solvers=chosen,inverse,own,old]   # where a step's time goes on the card, and what each way of solving the sheets' step reads
+    python experiments/field/measure3.py tell [bests=BESTS.json] [settle=SETTLE.json] [cap=CAP.json+MORE.json] [clock=CLOCK.json]   # the bars, from what was written
 
 Three things were repaired on 2026-12-23: the sheets' elastic force is the slope of an energy (`flow3.h`, `carry`), every machine is read on
 its own beats (`evaluate3.Run.span`), and a design counts as confirmed only if two grids agree (`trial3.settled`).  Later that day the
@@ -23,12 +23,13 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evolve3 as v3                                                # noqa: E402
 import first3 as s3                                                 # noqa: E402
+import machine3 as m3                                               # noqa: E402
 import trial3 as t3                                                 # noqa: E402
 
 BALANCE = (0.90, 1.15)                                              # what the drives spend, net, over what the fluid gets: below, energy comes from nowhere; above, the step loses much
 ALONE = 0.01                                                        # by how much a machine may read otherwise in a box of its own than in its batch's
 HELD = (2.0e5, 2.0e5, 2.0e5, 800.0)                                 # a point's bending stiffness held only where single precision would show in the booked work (`machine3.Sheet`); along the sheet as ever
-SOLVED = 6.0                                                        # steps a step, a sheet, within which the sheets' solver is to end (it stops at 150, done or not)
+SOLVED = m3.ENDS * 150                                              # steps a step, a sheet, within which the sheets' solver is to end: two thirds of the 150 it may take, done or not (a sheet takes the inverse of its matrix where its points' own parts would not surely end within them, `machine3.Sheet.choose`; 6 while every sheet had the inverse, 2026-12-23)
 
 
 def balance(q):
@@ -68,13 +69,19 @@ def room(S, b, old, cells=72.0, below=0.4):
     return [dict(name=q["name"], index=q["index"], cells=cells, below=below, **short(t3.five(dict(x))), more=short(t3.five(dict(y)))) for q, x, y in zip(R, a, c)]
 
 
-CLOCKED = (("as it is", {}), ("each point's own part, to 1e-2", dict(pre=False, tol=1e-2)), ("each point's own part, to 1e-4", dict(pre=False, tol=1e-4)))
+CLOCKED = dict(chosen=("as it is", {}), inverse=("the inverse for every sheet", dict(pre=True)), own=("each point's own part, to 1e-4", dict(pre=False)),
+               old=("each point's own part, to 1e-2", dict(pre=False, tol=1e-2)))
+CLOCK_PARTS = dict(air=("air", ("air",), lambda n: dict(air=(n, 1.0))), held=("held", ("water",), lambda n: dict(held=(n, 1.0), swim=(0.0, 0.0))),
+                   swim=("held a beat, then swimming", ("water",), lambda n: dict(held=(1.0, 1.0), swim=(n, 1.0))))
+SAME = 0.003                                                        # by how much a design's force and power may differ between the preconditioners its sheets choose and the inverse for every sheet, in the same batch over the same beats
 
 
-def clock(S, b, old, cells=72.0, names=("alcid", "hawkmoth", "butterfly", "manta", "bat", "jellyfish", "delfly", "dragonfly"), beats=2.0):
-    """Where a step's time goes on the card, with the sheets' solver as it is (the inverse of its matrix at rest, to 1e-4), as it was until
-    2026-12-23 (each point's own 3 x 3 part, to 1e-2) and with that part to 1e-4: the best of these starts, held in air, held in water, and let
-    swim, ``beats`` beats each, one batch after the other so that a kernel's time is its own.
+def clock(S, b, old, cells=72.0, names=("alcid", "hawkmoth", "butterfly", "manta", "bat", "jellyfish", "delfly", "dragonfly"), beats=2.0, parts=("air", "held", "swim"), solvers=("chosen", "inverse", "own", "old")):
+    """Where a step's time goes on the card, and what each way of solving the sheets' step reads: the best of these starts, held in air
+    (``air``), held in water (``held``) and let swim (``swim``), ``beats`` beats each, one batch after the other so that a kernel's time is
+    its own.  ``solvers``: ``chosen``, as it is (each sheet its own choice, `machine3.Sheet.choose`); ``inverse``, the inverse of the matrix
+    at rest for every sheet (all of them from 2026-12-23 evening until that night); ``own``, each point's own 3 x 3 part to 1e-4; ``old``,
+    that part to 1e-2 (until 2026-12-23).
     [dict(part, solver, wall, kernels={name: dict(launches, ms)}, designs=[dict(name, index, air | held | swim: force, watt, net, flow, solver, fine)])].
     On the processor there is no clock: the kernels stay empty."""
     R = [q for q in v3.bests(old) if q["name"] in names]
@@ -82,19 +89,19 @@ def clock(S, b, old, cells=72.0, names=("alcid", "hawkmoth", "butterfly", "manta
     lanes, t3.LANES = t3.LANES, 1
     out = []
     try:
-        for part, parts, bt, which in (("air", ("air",), dict(air=(beats, 1.0)), CLOCKED), ("held", ("water",), dict(held=(beats, 1.0), swim=(0.0, 0.0)), CLOCKED),
-                                       ("held a beat, then swimming", ("water",), dict(held=(1.0, 1.0), swim=(beats, 1.0)), CLOCKED[:2])):
-            for label, sheet in which:
+        for part in parts:
+            label, media, bt = CLOCK_PARTS[part]
+            for how in solvers:
                 if hasattr(b, "timed"):
                     b.clock, b.clock_every = [], 7                  # (a prime: the kernels of a step come in a fixed order)
                 t = time.time()
-                T = t3.trial(D, b, cells=cells, most=24, parts=parts, beats=bt, sheet=sheet or None, slow=False)
+                T = t3.trial(D, b, cells=cells, most=24, parts=media, beats=bt(beats), sheet=CLOCKED[how][1] or None, slow=False)
                 wall = time.time() - t
                 by = b.timed() if hasattr(b, "timed") else {}
                 if hasattr(b, "timed"):
                     b.clock, b.clock_every = None, 1
                 keep = lambda f: {p: {k: f[p].get(k) for k in ("force", "watt", "net", "flow", "solver", "fine")} for p in ("air", "held", "swim") if f.get(p)}
-                out.append(dict(part=part, solver=label, cells=cells, beats=beats, wall=wall, kernels={k: dict(launches=n, ms=ms) for k, (n, ms) in by.items()},
+                out.append(dict(part=label, solver=CLOCKED[how][0], cells=cells, beats=beats, wall=wall, kernels={k: dict(launches=n, ms=ms) for k, (n, ms) in by.items()},
                                 designs=[dict(name=q["name"], index=q["index"], **keep(f)) for q, f in zip(R, T)]))
                 tell_clock(out[-1:])
     finally:
@@ -113,6 +120,27 @@ def tell_clock(r):
         print(f"{q['part']:27s} | {q['solver']:30s} | wall {q['wall']:6.1f} s | card {all_ms / 1e3:6.1f} s" + (f", {steps} steps, ms a step: " + ", ".join(f"{n[2:]} {v['ms'] / steps:.3f}" for n, v in sorted(k.items(), key=lambda x: -x[1]["ms"])) if steps else "")
               + (f" | solver {min(s):.1f} .. {max(s):.1f}" if s else ""), flush=True)
     return 0
+
+
+def tell_chosen(r):
+    """Bar 17: what a design reads with the preconditioners its sheets choose is what it reads with the inverse for every sheet, within `SAME`,
+    held in air and held in water.  The jellyfish's force in air is told and not judged: its flow does not come back to itself from beat to
+    beat, and each point's own part to 1e-4 read 1.1 % otherwise than the inverse there (2026-12-23).  Returns how many parts miss."""
+    missed, key = 0, {CLOCK_PARTS[p][0]: p for p in CLOCK_PARTS}
+    for label in dict.fromkeys(q["part"] for q in r):
+        a, c = (next((q for q in r if q["part"] == label and q["solver"] == CLOCKED[how][0]), None) for how in ("chosen", "inverse"))
+        if a is None or c is None:
+            continue
+        p = key[label]
+        off = [(x["name"], float(np.linalg.norm(x[p]["force"]) / np.linalg.norm(y[p]["force"]) - 1), x[p]["watt"] / y[p]["watt"] - 1) for x, y in zip(a["designs"], c["designs"]) if x.get(p) and y.get(p)]
+        bad = [f"{n} force {f:+.2%}" for n, f, _ in off if abs(f) > SAME and not (n == "jellyfish" and p == "air")] + [f"{n} power {w:+.2%}" for n, _, w in off if abs(w) > SAME]
+        told = ", ".join(f"{n} {f:+.2%} {w:+.2%}" for n, f, w in off)
+        if p == "swim":
+            print(f"       {label} (no bar; force and power, what the sheets choose against the inverse for all): {told}")
+            continue
+        missed += bool(bad)
+        print(f"bar 17, {label}: force and power as the sheets choose, against the inverse for every sheet, within {SAME:.1%}: {'MISSED by ' + ', '.join(bad) if bad else 'met'} ({told})")
+    return missed
 
 
 ROOMY = 0.03                                                        # by how much the lift of a design whose flow repeats may change with the room its finest box has
@@ -216,7 +244,7 @@ if __name__ == "__main__":
     arg = [a for a in arg if "=" not in a]
     load = lambda p: sum((json.loads(Path(f).read_text()) for f in p.split("+")), [])
     if what == "tell":
-        sys.exit(tell(*[load(k[w]) if w in k else None for w in ("bests", "settle", "cap")]))
+        sys.exit(tell(*[load(k[w]) if w in k else None for w in ("bests", "settle", "cap")]) + (tell_clock(load(k["clock"])) + tell_chosen(load(k["clock"])) if "clock" in k else 0))
     b = t3.ready()
     if what == "cap":
         r = cap(b, tuple(k.get("names", "jellyfish,delfly").split(",")), tuple(float(c) for c in k.get("cells", "48,96").split(",")), tuple(k.get("which", "capped,free").split(",")))
@@ -232,9 +260,11 @@ if __name__ == "__main__":
         Path(arg[2]).write_text(json.dumps(r, default=s3.plain))
         sys.exit(tell_room(r))
     if what == "clock":
-        r = clock(S, b, load(arg[1]), float(k.get("cells", 72)), tuple(k["names"].split(",")) if "names" in k else clock.__defaults__[1], float(k.get("beats", 2)))
+        d = clock.__defaults__
+        r = clock(S, b, load(arg[1]), float(k.get("cells", 72)), tuple(k["names"].split(",")) if "names" in k else d[1], float(k.get("beats", 2)),
+                  tuple(k["parts"].split(",")) if "parts" in k else d[3], tuple(k["solvers"].split(",")) if "solvers" in k else d[4])
         Path(arg[2]).write_text(json.dumps(r, default=s3.plain))
-        sys.exit(0)
+        sys.exit(tell_chosen(r))
     if what == "settle":
         R = [q for q in load(arg[1]) if not q.get("alone") and q["name"] in k.get("names", "alcid,hawkmoth,dragonfly,butterfly,delfly").split(",")]
         r = v3.settle(S, b, R, float(k.get("cells", 96)))

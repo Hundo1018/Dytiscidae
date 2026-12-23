@@ -325,25 +325,34 @@ def test_a_stiff_sheets_step_is_solved_and_in_a_few_steps():
     With the matrix's inverse at rest, turned with the sheet (`rested` of flow3.h), one or two steps give what thousands gave before."""
     T = 300
 
-    def beat(D=(1.2e6, 3e5, 2.5e5), **k):
-        sh = fb.sheet(Rl=14.0, W=6.0, n=(8, 4), at=(13.0, 3.0, 16.3), mass=0.03, D=D, cap=(1e30, 800.0), amp=0.0, twist=0.0, T=T, fixed=2, flap=[0, 0.3, 0, 0, 0], lead=[0, 0, 0.4, 0, 0], **k)
+    def beat(D=(1.2e6, 3e5, 2.5e5), mass=0.03, **k):
+        sh = fb.sheet(Rl=14.0, W=6.0, n=(8, 4), at=(13.0, 3.0, 16.3), mass=mass, D=D, cap=(1e30, 800.0), amp=0.0, twist=0.0, T=T, fixed=2, flap=[0, 0.3, 0, 0, 0], lead=[0, 0, 0.4, 0, 0], **k)
         B = m3.Batch([dict(tiles=(4, 4, 8))], [dict(sheets=[sh], kind="open")], nu=0.02, sponge=4)
         B.advance(T)
         B.read()
         B.advance(T)
-        return B.read()[0, 0], max(float(sh.P[q].max()) for q in (m3.K11, m3.K22, m3.K12))
+        return B.read()[0, 0], max(float(sh.P[q].max()) for q in (m3.K11, m3.K22, m3.K12)), sh
 
-    (r, stiffest), (ref, _) = beat(), beat(pre=False, iters=6000, tol=1e-6)
-    check("with the rest inverse the solver ends in two steps a step at most", r[10] / T <= 2.0, f"{r[10] / T:.2f} steps a step (each point's own part, let run to the end: {ref[10] / T:.0f}); stiffest point {stiffest:.3g}")
+    (r, stiffest, sh), (ref, _, _) = beat(), beat(pre=False, iters=6000, tol=1e-6)
+    check("a sheet this stiff, left to choose, takes the inverse of its matrix at rest", sh.choose() and sh.spread() > sh.most(), f"spread {sh.spread():.3g}; a point's own part is kept up to {sh.most():.0f}")
+    check("with it the solver ends in two steps a step at most", r[10] / T <= 2.0, f"{r[10] / T:.2f} steps a step (each point's own part, let run to the end: {ref[10] / T:.0f}); stiffest point {stiffest:.3g}")
     off = max(abs(r[k] / ref[k] - 1) for k in (0, 1, 9))
     check("  the work put in, its net and what the fluid gets are those of the step solved to the end, within 0.3 %", off < 3e-3, f"{r[0]:.4f} {r[1]:.4f} {r[9]:.4f} against {ref[0]:.4f} {ref[1]:.4f} {ref[9]:.4f} ({off:.1e})")
     off = float(np.abs(r[3:6] - ref[3:6]).max() / np.abs(ref[3:6]).max())
     check("  and so is the impulse on the fluid", off < 1e-3, f"{off:.1e}")
     check("  what the root's drives spend on a sheet this stiff the fluid gets, within 3 %", abs(r[1] / r[9] - 1) < 0.03, f"{r[1]:.4f} spent, {r[9]:.4f} handed over ({r[1] / r[9] - 1:+.1%})")
     # a soft one, 20,000 times softer: what it weighs across itself is the fluid it carries, and an inverse without those layers is of another matrix
-    r, stiffest = beat(D=(56.0, 11.0, 9.0))
-    check("a soft light sheet's step ends in four steps a step at most", r[10] / T <= 4.0, f"{r[10] / T:.2f} steps a step; stiffest point {stiffest:.3g}")
+    r, stiffest, _ = beat(D=(56.0, 11.0, 9.0), pre=True)
+    check("a soft light sheet's step with its inverse ends in four steps a step at most", r[10] / T <= 4.0, f"{r[10] / T:.2f} steps a step; stiffest point {stiffest:.3g}")
     check("  and what its root's drives spend the fluid gets, within 3 %", abs(r[1] / r[9] - 1) < 0.03, f"{r[1]:.4f} spent, {r[9]:.4f} handed over ({r[1] / r[9] - 1:+.1%})")
+    # left to choose, a soft sheet ten times as heavy keeps each point's own part: on the card a use of the inverse costs what 30 to 60 such steps
+    # cost (2026-12-23).  (The light one above takes the inverse: across itself it weighs next to nothing beside the fluid it carries.)
+    (own, _, sh), (r, _, _) = beat(D=(56.0, 11.0, 9.0), mass=0.3), beat(D=(56.0, 11.0, 9.0), mass=0.3, pre=True)
+    check("left to choose, a soft sheet that is not so light keeps each point's own part", not sh.choose() and sh.spread() <= sh.most(), f"spread {sh.spread():.3g}; kept up to {sh.most():.0f}")
+    check("  which is kept up to a spread of 408, for 150 steps and 1e-4", abs(sh.most() - 407.83) < 0.01 and sh.H.iters == 150 and abs(sh.H.tol - 1e-4) < 1e-9, f"{sh.most():.2f}")
+    check("  its step ends within two thirds of the steps it may take, and takes more of them than the inverse would", m3.ENDS * sh.H.iters >= own[10] / T > r[10] / T, f"{own[10] / T:.1f} steps a step of {sh.H.iters} (the inverse: {r[10] / T:.1f})")
+    off = max(abs(own[k] / r[k] - 1) for k in (0, 1, 9))
+    check("  and it reads what the inverse reads, within 0.3 %", off < 3e-3, f"{own[0]:.4f} {own[1]:.4f} {own[9]:.4f} against {r[0]:.4f} {r[1]:.4f} {r[9]:.4f} ({off:.1e})")
 
 
 def test_a_machine_that_holds_still_gives_nothing():

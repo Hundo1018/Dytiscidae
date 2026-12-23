@@ -356,7 +356,7 @@ def machine(D, medium, cells, at, T=None, tip=0.1, **k):
     sh = sheets(D, medium, cells, T, tip, **k)
     at = np.asarray(at, float)
     for q in sh:
-        if q.H.pre:
+        if q.choose():
             q.inverse()                                             # of its step's matrix, where it was made: kept, and built here beside the others' (`machines`)
         q.X0 = q.X0 + at
     dx, dt, _ = units(D, medium, cells, sh[0].period)

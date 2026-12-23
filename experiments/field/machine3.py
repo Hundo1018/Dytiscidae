@@ -19,6 +19,7 @@ SKIN = 1.4                                                        # times the fr
                                                                   # plate along the stream has the drag of Blasius (1.01 at Re 6,000, 0.93 at 1,600; with 1.0 it had 0.75 and 0.70)
 EDGE = 1.3                                                        # cells by which the fluid sees a sheet reach past its last markers' area (see `drawn_in`)
 _INVERSES, INVERSES_KEPT = {}, 1.0e9                                # `Sheet.inverse` of the sheets last asked for, and how many bytes of them are kept
+ENDS = 2.0 / 3.0                                                    # the share of the solver's steps within which a point's own part has to end for a sheet to be given no more (`Sheet.choose`)
 OUT, BN = 16, 16                                                  # numbers a shell adds up (see shell_step of flow3.h), and numbers of a body
 
 
@@ -104,10 +105,13 @@ class Sheet:
     matrix's inverse at rest (``pre``, `inverse`) it ends in one to three steps at any stiffness.  What bounds a point's stiffness now is single
     precision: the drives' booked work is right while stiffness x one unit in the last place of a point's place stays under about 6, is 2 %
     high at 57 and half as much again at 570 (a flapped plate of 8 x 4 points, 2026-12-23); at 72 to 96 cells that is a stiffness of some
-    200,000.  The cap of 500 stays until the card has read the starts without it (`PREREG_MEASURE3.md`).
-    ``pre``: give the solver the inverse of the step's matrix at rest (`inverse`); without it, each point's own 3 x 3 part."""
+    200,000.  The cap of 500 stays all the same: held at 200,000 alone, six starts kept their energy and the solver ended, but the DelFly and
+    the jellyfish read otherwise on 96 cells than on 72 (lift +10 % and +19 %, pull +20 % and -37 %; the card, 2026-12-23,
+    `RESULT_MEASURE3.md`, bar 11).
+    ``pre``: True gives the solver the inverse of the step's matrix at rest (`inverse`), False each point's own 3 x 3 part; left open, the
+    sheet takes the inverse only where that part would not surely end (`choose`)."""
 
-    def __init__(self, X0, q, cover, mass, D, fixed=None, bend=None, camber=None, twist=None, thick=3.0, ersatz=0.03, cap=(500.0, 800.0), share=1.0, period=1800.0, ramp=None, gap=0.0, push=0.0, wall=(0, 0, 0), damp=0.0, iters=150, tol=1e-4, closed=(True, False, False, False), inside=False, flap=None, lead=None, axis=0.25, pre=True):
+    def __init__(self, X0, q, cover, mass, D, fixed=None, bend=None, camber=None, twist=None, thick=3.0, ersatz=0.03, cap=(500.0, 800.0), share=1.0, period=1800.0, ramp=None, gap=0.0, push=0.0, wall=(0, 0, 0), damp=0.0, iters=150, tol=1e-4, closed=(True, False, False, False), inside=False, flap=None, lead=None, axis=0.25, pre=None):
         X0 = np.asarray(X0, float)
         n1, n2 = X0.shape[:2]
         assert n1 * n2 <= SN
@@ -169,7 +173,7 @@ class Sheet:
         for k in range(5):
             H.flap[k], H.lead[k] = 0.0 if flap is None else flap[k], 0.0 if lead is None else lead[k]
         H.held = int((fx == 1).any() and (flap is not None or lead is not None))
-        self.H, self.axis = H, axis
+        self.H, self.axis, self.pre = H, axis, pre
 
     def hinge(self):
         """(point, out along the span, back along the chord) about which the held rows move, where the sheet now stands."""
@@ -351,6 +355,42 @@ class Sheet:
         e1, nn = _unit(X[up] - X[dn]), _unit(np.cross(X[:, ri] - X[:, le], X[up] - X[dn]))
         return np.stack([e1, np.cross(nn, e1), nn], -1)
 
+    def spread(self, wet=True):
+        """The largest over the smallest eigenvalue of the step's matrix at rest once each free point's own 3 x 3 part is divided out of it:
+        what the conjugate gradients are up against when that part is all they are given (`shell_step` of flow3.h without ``pre``).
+        Infinite where a point's own part is no matrix to divide by."""
+        kept = self.__dict__.setdefault("_spread", {})
+        if wet not in kept:
+            at = np.where(self.fx.reshape(-1) < 0.5)[0]
+            A = self.matrix(wet)[at][:, :, at]                      # [F, 3, F, 3]
+            w, U = np.linalg.eigh(A[np.arange(len(at)), :, np.arange(len(at))]) if len(at) else (np.ones((0, 3)), np.zeros((0, 3, 3)))
+            if len(at) == 0:
+                kept[wet] = 1.0
+            elif not (np.isfinite(w).all() and (w > 0).all()):
+                kept[wet] = float("inf")
+            else:
+                half = np.einsum("fij,fj,fkj->fik", U, 1 / np.sqrt(w), U)
+                e = np.linalg.eigvalsh(np.einsum("fai,figj,gjb->fagb", half, A, half).reshape(3 * len(at), 3 * len(at)))
+                kept[wet] = float(e[-1] / e[0]) if e[0] > 0 else float("inf")
+        return kept[wet]
+
+    def most(self):
+        """The spread up to which a point's own part ends the solver's step within `ENDS` of the steps it may take: conjugate gradients bring
+        an error down to ``tol`` of itself within sqrt(spread) / 2 x ln(2 / tol) steps (408 for 150 steps and 1e-4)."""
+        return (ENDS * self.H.iters / (0.5 * np.log(2.0 / self.H.tol))) ** 2
+
+    def choose(self):
+        """Which preconditioner the solver gets, for a sheet that was not told (``pre``): the inverse of its matrix at rest where each point's
+        own part would not surely end within `ENDS` of the solver's steps (`spread` above `most`), and that part alone where it does.
+        Whether it is the inverse.
+        On the card a use of the inverse costs what 30 to 60 steps with a point's own part cost (0.2 ms for 255 points against 3 to 7
+        microseconds), and under the cap of 500 the two read the same (force and power within 0.3 %, eight designs at 72 cells, 2026-12-23,
+        `RESULT_MEASURE3.md`); with the point's own part the steps were 3.5 x sqrt(spread) there (22 at a spread of 42, 58 at 204, 89 at
+        684), and the jellyfish and the DelFly in water (12,500 and 3,700) stopped at the 150 they may take."""
+        if self.pre is None:
+            self.H.pre = int(self.spread() > self.most())
+        return bool(self.H.pre)
+
     def inverse(self, wet=True):
         """The inverse of the step's matrix at rest over the points that are free, each point's three numbers along its own frame:
         [3 N, 3 N] with index c N + n, or None if it has none.  The solver turns it into the frames the points carry at every step
@@ -442,7 +482,7 @@ class Batch:
                         getattr(self.H[self.K * d + s], name)[k] = v[k]
                 P[self.K * d + s], S[self.K * d + s] = sh.arrays()
                 mk[self.K * d + s, :len(sh.mk)] = sh.mk
-                Q = sh.inverse() if sh.H.pre else None              # of its step's matrix at rest (`rested` of flow3.h)
+                Q = sh.inverse() if sh.choose() else None           # of its step's matrix at rest (`rested` of flow3.h), where the sheet needs it
                 self.H[self.K * d + s].pre = int(Q is not None)
                 if Q is not None:
                     pre = np.zeros((self.K * self.D, 3 * SN, 3 * SN), np.float32) if pre is None else pre

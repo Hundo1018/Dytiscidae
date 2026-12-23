@@ -213,9 +213,23 @@ MUTATIONS: tuple = (
     Mutation(
         id="machine3-the-rest-inverse-leaves-out-the-fluids-layers",
         path="experiments/field/machine3.py",
-        find='Q = sh.inverse() if sh.H.pre else None',
-        replace='Q = sh.inverse(wet=False) if sh.H.pre else None',
+        find='Q = sh.inverse() if sh.choose() else None',
+        replace='Q = sh.inverse(wet=False) if sh.choose() else None',
         defect="the inverse the solver leans on is that of the sheet's own mass and stiffness, without the layers of fluid it carries: for a light sheet in water it is the inverse of a matrix a hundred times lighter across the sheet",
+        suites=("test_flow3::test_a_stiff_sheets_step_is_solved_and_in_a_few_steps",), item="3D search"),
+    Mutation(
+        id="machine3-no-sheet-is-given-the-inverse-it-needs",
+        path="experiments/field/machine3.py",
+        find="            self.H.pre = int(self.spread() > self.most())",
+        replace="            self.H.pre = 0",
+        defect="a sheet left to choose always keeps each point's own part, however stiff: on a stiff one the solver stops at its limit far from the answer and books the drives several times the work (2.7 times on the flapped plate of 2026-12-23)",
+        suites=("test_flow3::test_a_stiff_sheets_step_is_solved_and_in_a_few_steps",), item="3D search"),
+    Mutation(
+        id="machine3-every-sheet-is-given-the-inverse",
+        path="experiments/field/machine3.py",
+        find="            self.H.pre = int(self.spread() > self.most())",
+        replace="            self.H.pre = 1",
+        defect="a sheet left to choose always takes the inverse of its matrix at rest: the card spends 0.2 ms on every use where a few microseconds would do (a small batch ran 1.5 to 1.75 times as long, 2026-12-23)",
         suites=("test_flow3::test_a_stiff_sheets_step_is_solved_and_in_a_few_steps",), item="3D search"),
     Mutation(
         id="machine3-the-matrix-at-rest-holds-the-frames-still",
