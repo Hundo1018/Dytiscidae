@@ -119,6 +119,15 @@ def turned(a, up, k, w, h, centre):
     return cv2.warpAffine(pic, A, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT, borderValue=(248, 248, 248)), A
 
 
+def fit(q, M, cam, w, h, top=40):
+    """(pixels a cell, where the machine's own place goes in the panel) so that its sheets and body stay whole in a panel w x h through all the film,
+    below the line of words at the top."""
+    P = np.concatenate([(x[::4] - q.at)[:, n > 0.05].reshape(-1, 3) for x, n in zip(q.X, q.near)] + [ball(q.body, q.lean).reshape(-1, 3)]) @ M.T
+    a, b = P @ cam[0], P @ cam[1]
+    k = min(0.92 * w / (a.max() - a.min()), 0.92 * (h - top) / (b.max() - b.min()))
+    return k, w / 2 - k * (a.max() + a.min()) / 2, top + (h - top) / 2 + k * (b.max() + b.min()) / 2
+
+
 def _segment(job):
     """The frames of one machine: written to ``folder`` from number ``first`` on."""
     path, d, count, label, folder, first, every = job
@@ -144,7 +153,8 @@ def _segment(job):
     lo, hi = min(rise["still"].min(), -0.15), max(rise["go"].max(), 0.25)
     lo = max(lo, hi - 3.0)
     span = hi - lo + 0.25
-    px = left[3] / span                                             # pixels a metre
+    px = (left[3] - 96) / span                                      # pixels a metre; the three lines of words above stay clear
+    seen = {m: fit(q, M[m], cam, *mid[m][2:]) for m, q in (("air", A), ("water", B))}
     base = np.full((H, W, 3), 255, np.uint8)
     items = [((40, 26), label["title"], 34, INK), ((40, 80), label["note"], 22, SOFT), ((left[0], left[1] - 34), "空中：放開之後（同一台、驅動不動的在旁邊）", 20, INK),
              ((mid["air"][0], mid["air"][1] - 34), "空中，近看：背後的線相隔 10 公分，不動", 20, INK), ((mid["water"][0], mid["water"][1] - 34), "水中，近看：背後的線相隔 10 公分，不動", 20, INK),
@@ -171,8 +181,7 @@ def _segment(job):
         for m, q in (("air", A), ("water", B)):
             x0, y0, w, h = mid[m]
             p = np.full((h, w, 3), 252, np.uint8)
-            size = max(np.abs(x - q.at)[:, n_ > 0.05].max() for x, n_ in zip(q.X, q.near))
-            k = min(0.40 * w, 0.66 * h) / size
+            k, cx, cy = seen[m]
             way = M[m] @ q.way[i]
             step = 0.1 / q.dx * k
             sx, sy = way @ cam[0] / q.dx * k, way @ cam[1] / q.dx * k
@@ -180,7 +189,7 @@ def _segment(job):
                 cv2.line(p, (int(v), 0), (int(v), h), (226, 230, 236), 1, cv2.LINE_AA)
             for v in np.arange((h / 2 + sy) % step - step, h + step, step):
                 cv2.line(p, (0, int(v)), (w, int(v)), (226, 230, 236), 1, cv2.LINE_AA)
-            draw(p, q.parts(i), M[m], cam, (w / 2, h / 2), k)
+            draw(p, q.parts(i), M[m], cam, (cx, cy), k)
             img[y0:y0 + h, x0:x0 + w] = p
         # ---- right: the flow at the wing
         for m, q in (("air", A), ("water", B)):
