@@ -194,8 +194,10 @@ class Run:
         return (w[:, None, None] * r).sum(0) / (w * n).sum()
 
     def solver(self, d, beats=1.0, end=None, since=0):
-        """Steps of the sheets' solver a step of the flow, a sheet, over the last ``beats`` (`span`); it stops at `machine3.Sheet`'s ``iters``."""
-        return float(self.sums(d, beats, end, since)[:-1, 10].mean())
+        """Steps of the sheets' solver a step of the flow, a sheet the machine has, over the last ``beats`` (`span`); it stops at
+        `machine3.Sheet`'s ``iters``.  (Until 2026-12-23 the mean was over every sheet the solver has room for, four, so a machine of one
+        sheet at the limit of 150 read 37.)"""
+        return float(self.sums(d, beats, end, since)[:len(self.M[d]["sheets"]), 10].mean())
 
     def looks_in(self, d, beats=1.0, end=None, since=0):
         """Which looks stand in machine ``d``'s last ``beats`` (`span`), the one at its start with them."""

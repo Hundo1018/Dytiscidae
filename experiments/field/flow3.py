@@ -30,7 +30,7 @@ class Level(ct.Structure):
 
 
 class Shell(ct.Structure):
-    _fields_ = [("on", ct.c_int), ("held", ct.c_int), ("n1", ct.c_int), ("n2", ct.c_int), ("q1", ct.c_int), ("q2", ct.c_int), ("iters", ct.c_int), ("a1", ct.c_float), ("a2", ct.c_float), ("tol", ct.c_float),
+    _fields_ = [("on", ct.c_int), ("held", ct.c_int), ("n1", ct.c_int), ("n2", ct.c_int), ("q1", ct.c_int), ("q2", ct.c_int), ("iters", ct.c_int), ("pre", ct.c_int), ("a1", ct.c_float), ("a2", ct.c_float), ("tol", ct.c_float),
                 ("omega", ct.c_float), ("ramp", ct.c_float), ("cover", ct.c_float), ("damp", ct.c_float), ("gap", ct.c_float), ("push", ct.c_float), ("wall", ct.c_int * 3), ("skin", ct.c_float), ("share", ct.c_float),
                 ("root", ct.c_float * 3), ("e1", ct.c_float * 3), ("e2", ct.c_float * 3), ("flap", ct.c_float * 5), ("lead", ct.c_float * 5)]
 

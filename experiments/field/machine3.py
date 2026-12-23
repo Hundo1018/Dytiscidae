@@ -7,6 +7,7 @@ frequencies.  All lengths are in cells of the finest level, times in its steps, 
 from __future__ import annotations
 
 import ctypes as ct
+import hashlib
 
 import numpy as np
 
@@ -17,6 +18,7 @@ R11, R22, R12, K11, K22, K12, L1, KL1, L2, KL2, LD, LE, KD, MS, MA, ME, FIX, ACT
 SKIN = 1.4                                                        # times the friction of a laminar layer: the markers meet a fluid that the sheet has slowed already.  With it a
                                                                   # plate along the stream has the drag of Blasius (1.01 at Re 6,000, 0.93 at 1,600; with 1.0 it had 0.75 and 0.70)
 EDGE = 1.3                                                        # cells by which the fluid sees a sheet reach past its last markers' area (see `drawn_in`)
+_INVERSES, INVERSES_KEPT = {}, 1.0e9                                # `Sheet.inverse` of the sheets last asked for, and how many bytes of them are kept
 OUT, BN = 16, 16                                                  # numbers a shell adds up (see shell_step of flow3.h), and numbers of a body
 
 
@@ -96,11 +98,16 @@ class Sheet:
     100 times higher was tried and dropped: the work booked to the drives of a sheet that stiff changed by 5 to 19 % with the solver's
     tolerance and with folding the sheet at the mirror (jellyfish, 16 cells), where at 500 it changes by under 1 %.  Most of that was the
     elastic force, which until later that day was no energy's slope and shook a stiff sheet (`carry` of flow3.h): since then the jellyfish
-    without the cap gives the fluid what its drives spend, within 1 %, as it does with it.  What is left is the solver: without the cap it
-    stops at ``iters`` on nearly every step (149 of 150 on average at 10, 12 and 16 cells; 113 to 141 with the cap) and books 8 % more work
-    to the drives than when it is let finish.  The cap stays until the solver ends by itself (`PREREG_MEASURE3.md`, 5)."""
+    without the cap gives the fluid what its drives spend, within 1 %, as it does with it.  The solver was the other half: with each point's own
+    3 x 3 part for a preconditioner it stopped at ``iters`` on nearly every step of such a sheet (149 of 150 at 10, 12 and 16 cells; 113 to 141
+    with the cap) and booked the drives 8 % more work than when let finish, up to 2.7 times on a sheet a thousand times stiffer.  With the
+    matrix's inverse at rest (``pre``, `inverse`) it ends in one to three steps at any stiffness.  What bounds a point's stiffness now is single
+    precision: the drives' booked work is right while stiffness x one unit in the last place of a point's place stays under about 6, is 2 %
+    high at 57 and half as much again at 570 (a flapped plate of 8 x 4 points, 2026-12-23); at 72 to 96 cells that is a stiffness of some
+    200,000.  The cap of 500 stays until the card has read the starts without it (`PREREG_MEASURE3.md`).
+    ``pre``: give the solver the inverse of the step's matrix at rest (`inverse`); without it, each point's own 3 x 3 part."""
 
-    def __init__(self, X0, q, cover, mass, D, fixed=None, bend=None, camber=None, twist=None, thick=3.0, ersatz=0.03, cap=(500.0, 800.0), share=1.0, period=1800.0, ramp=None, gap=0.0, push=0.0, wall=(0, 0, 0), damp=0.0, iters=150, tol=1e-2, closed=(True, False, False, False), inside=False, flap=None, lead=None, axis=0.25):
+    def __init__(self, X0, q, cover, mass, D, fixed=None, bend=None, camber=None, twist=None, thick=3.0, ersatz=0.03, cap=(500.0, 800.0), share=1.0, period=1800.0, ramp=None, gap=0.0, push=0.0, wall=(0, 0, 0), damp=0.0, iters=150, tol=1e-4, closed=(True, False, False, False), inside=False, flap=None, lead=None, axis=0.25, pre=True):
         X0 = np.asarray(X0, float)
         n1, n2 = X0.shape[:2]
         assert n1 * n2 <= SN
@@ -156,7 +163,7 @@ class Sheet:
                 P[ACT + 5 * c:ACT + 5 * c + 5, :k.shape[0], :k.shape[1]] = np.asarray(v, float) * k
         self.fx, self.P, self.mk, self.cov, self.near = fx, P, (shown * area).reshape(-1), cov, there / full
         self.area, self.mass = float((cov * area).sum()), float(ms.sum())
-        H = f3.Shell(on=1, n1=n1, n2=n2, q1=q1, q2=q2, iters=iters, a1=float(s1.mean()), a2=float(s2.mean()), tol=tol, omega=2 * np.pi / period, ramp=period / 2 if ramp is None else ramp, cover=1.0, damp=damp, gap=gap, push=push, share=share)
+        H = f3.Shell(on=1, n1=n1, n2=n2, q1=q1, q2=q2, iters=iters, pre=int(bool(pre)), a1=float(s1.mean()), a2=float(s2.mean()), tol=tol, omega=2 * np.pi / period, ramp=period / 2 if ramp is None else ramp, cover=1.0, damp=damp, gap=gap, push=push, share=share)
         for k in range(3):
             H.wall[k] = wall[k]
         for k in range(5):
@@ -264,6 +271,121 @@ class Sheet:
         out[:, free] = (v / np.sqrt(m)[:, None]).T
         return np.sqrt(np.maximum(w, 0)), out.reshape(n, self.n1, self.n2, 3)
 
+    def matrix(self, wet=True):
+        """The matrix of the sheet's step at rest, [N, 3, N, 3] (point, coordinate): the points' own mass, the layers of fluid they carry
+        (``wet``: as `share_out` of flow3.h lays them, with a cell's normal for its markers' and no rub) and K as `stiff` of flow3.h forms
+        it, with no muscle at work.  In double precision, from the numbers the solver is given, and without the solver itself: the card
+        has no `stiff` to ask."""
+        n1, n2 = self.n1, self.n2
+        N = n1 * n2
+        P = self.arrays()[0][:, :N].astype(float).reshape(SF, n1, n2)
+        X = np.moveaxis(P[X00:X00 + 3], 0, -1)
+        dot = lambda a, b: (a * b).sum(-1)
+
+        def frame(A, B):                                            # `frame_of`
+            e1, nn = _unit(A), _unit(np.cross(B, A))
+            e2 = np.cross(nn, e1)
+            return e1, e2, nn, 1 / np.maximum(np.linalg.norm(A, axis=-1), 1e-10), dot(B, e1), 1 / np.where(np.abs(dot(B, e2)) > 1e-10, dot(B, e2), np.inf)
+
+        def turned(f, dA, dB):                                      # `turned`
+            e1, e2, nn, ia, b1, ib2 = f
+            t2, t3 = -ia * dot(nn, dA), ia * dot(e2, dA)
+            t1 = ib2 * (dot(nn, dB) + b1 * t2)
+            return t1[..., None] * e1 + t2[..., None] * e2 + t3[..., None] * nn
+
+        laid = lambda f, r: r[0][..., None] * f[0] + r[1][..., None] * f[1] + r[2][..., None] * f[2]
+        up, dn, ri, le = np.r_[1:n1, n1 - 1], np.r_[0, 0:n1 - 1], np.r_[1:n2, n2 - 1], np.r_[0, 0:n2 - 1]
+        V = np.eye(3 * N).reshape(3 * N, n1, n2, 3)                 # every unit move at once
+        f = frame(X[up] - X[dn], X[:, ri] - X[:, le])
+        th = turned(f, V[:, up] - V[:, dn], V[:, :, ri] - V[:, :, le])
+        J = np.zeros((3, 3 * N, n1, n2, 3))                         # how the three second differences, less their rest shapes as the frames turn, go with a move
+        J[0][:, 1:-1] = ((V[:, 2:] - V[:, 1:-1]) - (V[:, 1:-1] - V[:, :-2]) - np.cross(th, laid(f, P[R11:R11 + 3]))[:, 1:-1])
+        J[1][:, :, 1:-1] = ((V[:, :, 2:] - V[:, :, 1:-1]) - (V[:, :, 1:-1] - V[:, :, :-2]) - np.cross(th, laid(f, P[R22:R22 + 3]))[:, :, 1:-1])
+        x, xu, xr, xx = X[:-1, :-1], X[1:, :-1], X[:-1, 1:], X[1:, 1:]
+        y, yu, yr, yy = V[:, :-1, :-1], V[:, 1:, :-1], V[:, :-1, 1:], V[:, 1:, 1:]
+        g = frame(xu + xx - x - xr, xr + xx - x - xu)
+        J[2][:, :-1, :-1] = (yy - yu) - (yr - y) - np.cross(turned(g, yu + yy - y - yr, yr + yy - y - yu), laid(g, P[R12:R12 + 3, :-1, :-1]))
+        A = np.zeros((3 * N, 3 * N))
+        try:
+            from scipy.sparse import csr_matrix as sparse           # a point's row has fifteen numbers that are not nought
+        except ImportError:
+            sparse = np.asarray
+        for t, k in enumerate((K11, K22, K12)):
+            Jt = sparse(J[t].reshape(3 * N, 3 * N).T)
+            KJ = sparse(np.repeat(P[k].reshape(-1), 3)[:, None] * J[t].reshape(3 * N, 3 * N).T)
+            A += np.asarray((Jt.T @ KJ).todense() if hasattr(Jt, "todense") else Jt.T @ KJ)
+        A = A.reshape(N, 3, N, 3)
+        at = np.arange(N).reshape(n1, n2)
+
+        def between(a, b, k, d):                                    # springs from points a to points b: they pull along themselves
+            a, b, k = a.reshape(-1), b.reshape(-1), k.reshape(-1)
+            d = _unit(d.reshape(-1, 3))
+            B = k[:, None, None] * d[:, :, None] * d[:, None, :]
+            for p, q, sign in ((a, a, 1), (b, b, 1), (a, b, -1), (b, a, -1)):
+                np.add.at(A, (p, slice(None), q, slice(None)), sign * B)
+
+        between(at[:-1], at[1:], P[KL1, :-1], X[1:] - X[:-1])
+        between(at[:, :-1], at[:, 1:], P[KL2, :, :-1], X[:, 1:] - X[:, :-1])
+        between(at[:-1, :-1], at[1:, 1:], P[KD, :-1, :-1], X[1:, 1:] - X[:-1, :-1])
+        between(at[1:, :-1], at[:-1, 1:], P[KD, :-1, :-1], X[:-1, 1:] - X[1:, :-1])
+        heavy = ((P[MS] + P[ME]) * (1 + self.H.damp)).reshape(-1)
+        A[np.arange(N), :, np.arange(N), :] += heavy[:, None, None] * np.eye(3)
+        if wet:
+            q1, q2 = self.q
+            mk = self.mk.reshape(n1 - 1, q1, n2 - 1, q2) * self.H.cover * f3.OVER
+            fi, fj = (np.arange(q1) + 0.5) / q1, (np.arange(q2) + 0.5) / q2
+            w = np.stack([np.outer(1 - fi, 1 - fj), np.outer(1 - fi, fj), np.outer(fi, 1 - fj), np.outer(fi, fj)], -1)      # of a marker on its cell's four corners
+            W = np.einsum("iejh,ehx,ehy->ijxy", mk, w, w)
+            n = _unit(np.cross(xx - x, xu - xr))
+            B = n[..., :, None] * n[..., None, :]
+            corner = [at[:-1, :-1], at[:-1, 1:], at[1:, :-1], at[1:, 1:]]
+            for a in range(4):
+                for b in range(4):
+                    np.add.at(A, (corner[a].reshape(-1), slice(None), corner[b].reshape(-1), slice(None)), (W[..., a, b, None, None] * B).reshape(-1, 3, 3))
+        return A
+
+    def frames(self, X=None):
+        """[n1, n2, 3, 3]: along the span, along the chord and the normal at every point (`frame_at` of flow3.h), as the columns."""
+        X = (np.moveaxis(self.arrays()[0][X00:X00 + 3, :self.n1 * self.n2].astype(float).reshape(3, self.n1, self.n2), 0, -1) if X is None else np.asarray(X, float))
+        up, dn, ri, le = np.r_[1:self.n1, self.n1 - 1], np.r_[0, 0:self.n1 - 1], np.r_[1:self.n2, self.n2 - 1], np.r_[0, 0:self.n2 - 1]
+        e1, nn = _unit(X[up] - X[dn]), _unit(np.cross(X[:, ri] - X[:, le], X[up] - X[dn]))
+        return np.stack([e1, np.cross(nn, e1), nn], -1)
+
+    def inverse(self, wet=True):
+        """The inverse of the step's matrix at rest over the points that are free, each point's three numbers along its own frame:
+        [3 N, 3 N] with index c N + n, or None if it has none.  The solver turns it into the frames the points carry at every step
+        (`rested` of flow3.h): the sheet's matrix goes with the sheet as it turns and bends, so this stays close to the true inverse, and the
+        conjugate gradients end in a few steps however stiff the sheet is (the point's own 3 x 3 part, which they had until 2026-12-23,
+        took 250 to 1,000 steps on a stiff sheet in water at 72 cells and was cut off at 150).
+        A sheet keeps the first it is asked for: one that is moved afterwards (`design3.machine` sets it down in its box) is solved with the
+        inverse of where it was made, whatever else was built before it, so that a trial reads the same in any company."""
+        kept = self.__dict__.setdefault("_inverse", {})
+        if wet in kept:
+            return kept[wet]
+        N = self.n1 * self.n2
+        P = self.arrays()[0]
+        # all that the matrix is made of, to the last bit (the muscles are not in it): the same sheet built twice is inverted once
+        key = hashlib.blake2b(b"".join([np.array([wet, self.n1, self.n2, *self.q, self.H.damp, self.H.cover], np.float64).tobytes(), P[:ACT].tobytes(), P[X00:X00 + 3].tobytes(),
+                                        np.ascontiguousarray(self.mk, np.float32).tobytes()]), digest_size=16).digest()
+        if key in _INVERSES:
+            _INVERSES[key] = kept[wet] = _INVERSES.pop(key)         # the last asked for goes last
+            return kept[wet]
+        T = self.frames().reshape(N, 3, 3)
+        L = np.einsum("nai,naob,obj->nioj", T, self.matrix(wet), T).reshape(3 * N, 3 * N)
+        free = np.repeat(self.fx.reshape(-1) < 0.5, 3)
+        out = None
+        try:
+            Q = np.zeros((3 * N, 3 * N))
+            Q[np.ix_(free, free)] = np.linalg.inv(L[np.ix_(free, free)])
+            if np.isfinite(Q).all():
+                out = np.ascontiguousarray((0.5 * (Q + Q.T)).reshape(N, 3, N, 3).transpose(1, 0, 3, 2).reshape(3 * N, 3 * N), np.float32)
+        except np.linalg.LinAlgError:
+            pass
+        _INVERSES[key] = kept[wet] = out
+        while sum(0 if v is None else v.nbytes for v in _INVERSES.values()) > INVERSES_KEPT:
+            _INVERSES.pop(next(iter(_INVERSES)))
+        return out
+
 
 def ellipsoid_marks(r, at=(0, 0, 0), step=1.2, keep=None, nu=None, edge=0.5):
     """Markers on the skin of an ellipsoid of half-axes ``r`` (cells) about ``at``, the first the longest: [8, n] place, area, normal, friction.
@@ -309,6 +431,7 @@ class Batch:
         far[:, 6] = nu
         nb = max([m["body"].shape[1] for m in machines if m.get("body") is not None] + [1])
         bm, bn = np.zeros((self.D, 8, nb), np.float32), np.zeros(self.D, np.int32)
+        pre = None
         for d, m in enumerate(machines):
             for s, sh in enumerate(m["sheets"]):
                 self.H[self.K * d + s] = sh.H
@@ -319,6 +442,12 @@ class Batch:
                         getattr(self.H[self.K * d + s], name)[k] = v[k]
                 P[self.K * d + s], S[self.K * d + s] = sh.arrays()
                 mk[self.K * d + s, :len(sh.mk)] = sh.mk
+                Q = sh.inverse() if sh.H.pre else None              # of its step's matrix at rest (`rested` of flow3.h)
+                self.H[self.K * d + s].pre = int(Q is not None)
+                if Q is not None:
+                    pre = np.zeros((self.K * self.D, 3 * SN, 3 * SN), np.float32) if pre is None else pre
+                    at = (np.arange(3)[:, None] * SN + np.arange(sh.n1 * sh.n2)[None]).reshape(-1)
+                    pre[self.K * d + s][np.ix_(at, at)] = Q
             bodies[d, :3] = m.get("at", (0, 0, 0))
             far[d, :3] = m.get("far", (0, 0, 0))
             if m.get("body") is not None:
@@ -330,6 +459,10 @@ class Batch:
         self.ns, self.E = z((self.K * self.D, 4, self.stride), np.float32), z((self.K * self.D, SE, SN), np.float32)
         for a, v in ((self.P, P), (self.S[0], S), (self.S[1], S), (self.mk, mk), (self.bodies, bodies), (self.bm, bm), (self.bn, bn), (self.fl.far, far)):
             self.b.put(a, v)
+        self.pre = None
+        if pre is not None:
+            self.pre = z(pre.shape, np.float32)
+            self.b.put(self.pre, pre)
         self.fl.still(far[:, :3])
         self.driven, self.watch = {}, None
         self.loose, self.last, self.way, self.seen = np.zeros((self.D, 16), np.float32), z((self.D, 6), np.int64), z((self.D, 4), np.float32), 0
@@ -376,7 +509,7 @@ class Batch:
         if state is not None and self.loose[:, 0].any():
             self.b.call("ride", state, self.fl.L[0], self.fl.Y[0], self.D, self.q, self.bodies, self.bm, self.bn, self.nb, self.sn, self.out, self.bout, self.last, self.fl.far)
         self.b.call("shells", state, self.fl.L[0], self.fl.Y[0], self.D, self.H, self.P, self.S[self.cur], self.S[1 - self.cur], self.mk, self.stride, self.js, self.xs, self.ns, self.E, self.fl.far,
-                    self.bodies, self.bm, self.bn, self.nb, self.bj, self.t, self.out, self.bout, self.sn)
+                    self.bodies, self.bm, self.bn, self.nb, self.bj, self.t, self.out, self.bout, self.sn, self.pre)
         self.cur = 1 - self.cur
         self.t += 1.0
         if self.watch:

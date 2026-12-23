@@ -133,9 +133,9 @@ class Cuda:
             src, dst, L, Y, far, designs, r0, r1, w, n = a
             self.launch("g_step", designs * L.nt, 256, src, dst, L, self.up(Y), far, r0, r1, w, n)
         elif name == "shells":
-            buf, L, Y, designs, H, P, S0, S1, mk, stride, js, xs, ns, E, far, bodies, bm, bn, bstride, bj, t, out, bout, sn = a
+            buf, L, Y, designs, H, P, S0, S1, mk, stride, js, xs, ns, E, far, bodies, bm, bn, bstride, bj, t, out, bout, sn, pre = a
             Y, H = self.up(Y), self.up(H)
-            self.launch("g_shells", self.sheets * designs, 256, L, Y, buf, H, P, S0, S1, mk, stride, js, xs, ns, E, far, bodies, t, out, sn)
+            self.launch("g_shells", self.sheets * designs, 256, L, Y, buf, H, P, S0, S1, mk, stride, js, xs, ns, E, far, bodies, t, out, sn, pre)
             if buf is not None:
                 self.launch("g_give", self.sheets * designs * 12, 128, L, Y, buf, H, mk, stride, js, xs, out, 12)
                 self.launch("g_body", designs, 128, L, Y, buf, bodies, bm, bn, bstride, bj, bout, 0)
