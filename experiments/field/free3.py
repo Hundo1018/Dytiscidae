@@ -25,7 +25,8 @@ import design3 as d3                                                # noqa: E402
 import evaluate3 as e3                                              # noqa: E402
 import trial3 as t3                                                 # noqa: E402
 
-HELD, LAST = 3.0, 5.0                                               # beats before it is let go; the beats at the end that are read
+HELD, READ, LAST = 3.0, 2.0, 5.0                                    # beats before it is let go, and how many of them are read; the beats at the end that are read
+# (whole beats: read over one and a half, as until 2026-12-23, a fin that beats from side to side seemed to push 0.87 of the weight sideways)
 
 
 def choose(R, count=5):
@@ -70,14 +71,14 @@ def fly(designs, b, medium, cells=48.0, tip=0.1, beats=20.0, still=True, flow=2.
     L, o, ax = e3.nest(box[:, 0].min(0) - room * cells, box[:, 1].max(0) + room * cells, "open", grow=[tuple(np.asarray(v) * cells / 48.0 for v in g) for g in ((16, 16), (72, 72))])
     R = e3.Run([(D, medium) for D in jobs], cells, L, o, ax, backend=b, tip=tip, looks=looks)
     R.go(HELD)
-    F = np.array([R.reading(d % len(E), 1.5)["force"] for d in range(len(jobs))])                    # (a still one falls the way the beating one does)
+    F = np.array([R.reading(d % len(E), READ)["force"] for d in range(len(jobs))])                   # (a still one falls the way the beating one does)
     W = np.array([t3.weight(D) for D in jobs])
     up = F / np.linalg.norm(F, axis=1, keepdims=True)
     if medium == "air":
         mass, pull = W / t3.G - d3.RHO["air"] * 4 / 3 * np.pi * np.array([np.prod(D.body) * D.size ** 3 for D in jobs]), -up * W[:, None]
     else:
         mass, pull = [t3.wings(D) for D in jobs], None
-    held = [R.reading(d, 1.5) for d in range(len(jobs))]
+    held = [R.reading(d, READ) for d in range(len(jobs))]
     R.free(mass, axes=(1, 1, 1), pull=pull)
     free = R.B.fl.steps
     R.go(beats - flow)
