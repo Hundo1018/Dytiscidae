@@ -1,6 +1,6 @@
 """Step 7 of the search in 3D: the best machines without their mirror, let go in air and in water, beside the same machines with their drives still.
 
-    python experiments/field/free3.py fly DIR AGAIN.json OUT [cells=48] [beats=20] [still=1] [flow=2] [media=air,water] [picks=name:index,...]    # on the card
+    python experiments/field/free3.py fly DIR AGAIN.json OUT [cells=48] [beats=20] [still=1] [flow=2] [media=air,water] [cap=1] [thick=3] [picks=name:index,...]    # on the card
     python experiments/field/free3.py tell OUT
     python experiments/field/free3.py tails DIR OUT picks=name:index,... [cells=48] [beats=20]    # a fin across the mirror, flat and upright
     python experiments/field/free3.py calm DIR OUT.json picks=name:index,... [cells=24] [beats=16] [holds=1,0.5,...]    # how to let a light body go
@@ -63,13 +63,13 @@ def upright(D):
     return E
 
 
-def fly(designs, b, medium, cells=48.0, tip=0.1, beats=20.0, still=True, flow=2.0, looks=24, room=0.10, cut=0.6):
-    """(what each did [dict], arrays for the films {key: array})."""
+def fly(designs, b, medium, cells=48.0, tip=0.1, beats=20.0, still=True, flow=2.0, looks=24, room=0.10, cut=0.6, **k):
+    """(what each did [dict], arrays for the films {key: array}).  ``k``: for the sheets as they are built (`design3.sheets`: ``cap``, ``thick``)."""
     E = [d3.unfold(D) for D in designs]
     jobs = E + ([stilled(D) for D in E] if still else [])
     box = t3.reach(jobs, medium, b, cells)
     L, o, ax = e3.nest(box[:, 0].min(0) - room * cells, box[:, 1].max(0) + room * cells, "open", grow=[tuple(np.asarray(v) * cells / 48.0 for v in g) for g in ((16, 16), (72, 72))])
-    R = e3.Run([(D, medium) for D in jobs], cells, L, o, ax, backend=b, tip=tip, looks=looks)
+    R = e3.Run([(D, medium) for D in jobs], cells, L, o, ax, backend=b, tip=tip, looks=looks, **k)
     R.go(HELD)
     F = np.array([R.reading(d % len(E), READ)["force"] for d in range(len(jobs))])                   # (a still one falls the way the beating one does)
     W = np.array([t3.weight(D) for D in jobs])
@@ -194,9 +194,14 @@ if __name__ == "__main__":
     print("machines:", picks, flush=True)
     Path(out).mkdir(parents=True, exist_ok=True)
     rows, arrays = [], {}
+    how = {}                                                        # the sheets built otherwise than the search builds them: to see what a setting of the solver does
+    if "cap" in k:
+        how["cap"] = (500.0 * float(k["cap"]), 800.0 * float(k["cap"]))
+    if "thick" in k:
+        how["thick"] = float(k["thick"])
     for medium in k.get("media", ",".join(d3.MEDIA)).split(","):
         t = time.time()
-        r, a = fly(D, b, medium, cells=float(k.get("cells", 48)), beats=float(k.get("beats", 20)), still=k.get("still", "1") == "1", flow=float(k.get("flow", 2)))
+        r, a = fly(D, b, medium, cells=float(k.get("cells", 48)), beats=float(k.get("beats", 20)), still=k.get("still", "1") == "1", flow=float(k.get("flow", 2)), **how)
         rows += r
         arrays.update(a)
         print(medium, round(time.time() - t), "s", flush=True)

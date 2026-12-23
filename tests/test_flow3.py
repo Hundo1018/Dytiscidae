@@ -302,6 +302,23 @@ def test_a_still_twin_is_still_in_every_drive_and_an_upright_fin_beats_sideways(
           f"its tip goes {tip['flat'][1]:.1f} sideways and {tip['flat'][2]:.1f} up and down, upright {tip['upright'][1]:.1f} and {tip['upright'][2]:.1f} cells")
 
 
+def test_a_points_stiffness_cap_cuts_the_same_wing_on_every_grid():
+    D = d3.unfold(t3.begin("delfly", best=True))                    # a stiff start: an eighth of its points stand at the cap
+    none = (1e30, 1e30, 1e30, 800.0)
+    keys = dict(along=m3.K11, across=m3.K22, twist=m3.K12)
+    cut = {}
+    for cells in (48.0, 96.0):
+        capped, free = d3.sheets(D, "air", cells)[0], d3.sheets(D, "air", cells, cap=none)[0]
+        there = capped.near > 0.5
+        cut[cells] = {w: float((free.P[k][there] / np.maximum(capped.P[k][there], 1e-12)).max()) for w, k in keys.items()}
+    check("at 48 cells the sheet is the one it always was", np.array_equal(d3.sheets(D, "air", 48.0)[0].P, d3.sheets(D, "air", 48.0, cap=(500.0, 500.0, 500.0, 800.0), thick=3.0)[0].P))
+    check("the cap takes off the stiffest point's bending at 96 cells the share that it takes at 48, along the span, across it and in twist (one number for both grids took four times as much across)",
+          all(cut[48.0][w] > 2 and 0.8 < cut[96.0][w] / cut[48.0][w] < 1.25 for w in keys), "; ".join(f"{w} by {cut[48.0][w]:.1f} and {cut[96.0][w]:.1f} times" for w in keys))
+    own, six, three = (d3.sheets(D, "air", 96.0, cap=(1e30, 1e30, 1e30, 1e30), **k)[0].P[m3.KL1] for k in ({}, dict(thick=6.0), dict(thick=3.0)))
+    check("along itself the sheet is as stiff as a solid a sixteenth of the wing thick, on every grid: 6 cells at 96, where 3 would make it four times as hard to stretch",
+          np.allclose(own, six) and np.allclose(three[own > 0], 4 * own[own > 0]), f"largest {own.max():.3g}, with 3 cells {three.max():.3g}")
+
+
 def test_a_machine_whose_images_are_sheets_of_their_own_pushes_as_before():
     b = f3.Cpu(1, sheets=4)
     for name in ("hawkmoth", "flyingfish", "jellyfish"):

@@ -256,9 +256,35 @@ def _axis(q, v, there):
     return float(on.min() + q.axis * (on.max() - on.min()))
 
 
-def sheets(D, medium, cells, T=None, tip=0.1, n1=17, gap=2.5, push=0.15, coarse=3.1, hard=None, damp=0.0, cap=(500.0, 800.0)):
-    """The design's `machine3.Sheet`s at ``cells`` cells a wing length.  Units: cells, steps, the medium's density."""
+CAPPED = 48.0                                                       # cells a wing length at which a point's stiffness cap is the number given
+
+
+def as_capped(sheet, capped, free):
+    """Take off ``sheet``'s bending stiffness the share that the cap takes off the same sheet at `CAPPED` cells a wing length (``capped`` and
+    ``free``: that sheet there, with its cap and without).  A point's bending stiffness is the sheet's own over the fourth power of the points'
+    spacing, so one number for the cap cuts a finer sheet down to a softer wing: the best DelFly of the first search lifted 2.15 of its weight
+    at 48 cells and 1.46 at 96 for this alone (2026-12-23).  A cap so high that it cuts nothing is no way out: the work of the drives of a
+    sheet a hundred times stiffer is not read to 5 % (`tests/test_flow3.py`, the jellyfish folded and unfolded)."""
+    n2, m2 = sheet.P.shape[2], capped.P.shape[2]
+    for key, between in ((m3.K11, False), (m3.K22, False), (m3.K12, True)):
+        left = np.where(free.P[key] > 0, capped.P[key] / np.maximum(free.P[key], 1e-30), 1.0)
+        # each point takes the share of the point at `CAPPED` whose strip of the sheet it lies in (not a mean of two: a stiff rib that is one
+        # point wide there is to be as stiff here, whichever points carry it)
+        if between:                                                 # the twist stands between the points
+            at = np.clip(((np.arange(n2 - 1) + 0.5) / (n2 - 1) * (m2 - 1)).astype(int), 0, m2 - 2)
+            sheet.P[key][:, :-1] *= left[:, at]
+        else:
+            sheet.P[key] *= left[:, np.clip(np.rint(np.linspace(0, 1, n2) * (m2 - 1)).astype(int), 0, m2 - 1)]
+
+
+def sheets(D, medium, cells, T=None, tip=0.1, n1=17, gap=2.5, push=0.15, coarse=3.1, hard=None, damp=0.0, cap=(500.0, 800.0), thick=None, **solve):
+    """The design's `machine3.Sheet`s at ``cells`` cells a wing length.  Units: cells, steps, the medium's density.  ``cap``: of a point's
+    bending and in-plane stiffness at `CAPPED` cells; on another grid the bending is cut by the share it is cut there (`as_capped`), so that the
+    sheet is the same wing on every grid; all four numbers as `machine3.Sheet` takes them are used as they are.  ``thick``: cells; the sheet is
+    as stiff along itself as a solid so thick with its bending stiffness would be: unless given, a sixteenth of the wing's length on every grid
+    (3 cells at `CAPPED`), so that a finer grid does not make the same sheet harder to stretch."""
     T = T or period(D, medium, cells, tip)
+    same = len(cap) == 4 or abs(cells - CAPPED) < 1e-9
     dx, dt, rho = units(D, medium, cells, T)
     hard = D.hard if hard is None else hard
     out = []
@@ -298,11 +324,15 @@ def sheets(D, medium, cells, T=None, tip=0.1, n1=17, gap=2.5, push=0.15, coarse=
         fixed = np.zeros((n1, n2), bool)
         fixed[:held] = True
         scale = (hard if hard is not None else 1.0) * dt ** 2 / (rho * dx ** 5)
-        sheet = m3.Sheet(X0, (q1, q2), cover, mass, np.moveaxis(stiff, -1, 0) * scale, fixed=fixed, bend=bend, twist=twist, camber=camber, period=T, ramp=T, damp=damp * 2 * np.pi / T, gap=gap, push=push, cap=cap, share=half(D, q), inside=inside, closed=(not q.whole, False, False, False),
+        sheet = m3.Sheet(X0, (q1, q2), cover, mass, np.moveaxis(stiff, -1, 0) * scale, fixed=fixed, bend=bend, twist=twist, camber=camber, period=T, ramp=T, damp=damp * 2 * np.pi / T, gap=gap, push=push, cap=cap if same else (1e30, 1e30, 1e30, cap[1]), thick=3.0 * cells / CAPPED if thick is None else thick, share=half(D, q), **solve, inside=inside, closed=(not q.whole, False, False, False),
                          flap=D.root[medium][k, 0], lead=D.root[medium][k, 1], axis=_axis(q, v, there),
                          wall=(0, 0, 0) if q.whole else (0, "mirror-y" in D.kind, "mirror-z" in D.kind))
         sheet.whole, sheet.drawn, sheet.at = q.whole, whole, (um, vm)
         out.append(sheet)
+    if not same:
+        k = dict(T=max(2, int(round(T * CAPPED / cells))), tip=tip, n1=n1, gap=gap, push=push, coarse=coarse, hard=hard, damp=damp, **solve)
+        for sheet, capped, free in zip(out, sheets(D, medium, CAPPED, cap=cap, **k), sheets(D, medium, CAPPED, cap=(1e30, 1e30, 1e30, cap[1]), **k)):
+            as_capped(sheet, capped, free)
     return out
 
 

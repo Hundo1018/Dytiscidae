@@ -87,9 +87,14 @@ class Sheet:
     ``share``: 1/2 for a sheet that stands on both sides of the box's mirror.
     ``closed``: the sides (root, tip, first and last of the chord) behind which a body or a mirror stands, so that no fluid goes round them;
     ``inside``: the markers that stand in the body (no cover, and no hole either).
-    ``cap``: the bending and the in-plane stiffness of a point go no higher than this.  At a tip speed of 0.1 the flow and the wing's own
-    inertia load a point by about 0.3, which bends a point of stiffness 500 by less than a thousandth of a cell: stiffer is not told from it,
-    and only costs the solver steps."""
+    ``cap``: the bending and the in-plane stiffness of a point go no higher than this: (bending, in the sheet), or (bending along the span,
+    across it, twist, in the sheet).  At a tip speed of 0.1 the flow and the wing's own inertia load a point by about 0.3, which bends a point
+    of stiffness 500 by less than a thousandth of a cell.  That says nothing of the whole wing: a point's stiffness is the sheet's own over
+    the fourth power of the points' spacing, so one number cuts a finer sheet down to a softer wing (2026-12-23: a wing whose lift fell by a
+    third between 48 and 96 cells for this alone).  `design3.sheets` therefore gives these numbers only at the grid they were set on (48 cells)
+    and takes from each point of another grid the share that they take there (`design3.as_capped`): the same wing on every grid.  A cap 10 to
+    100 times higher was tried and dropped: the work booked to the drives of a sheet that stiff changed by 5 to 19 % with the solver's
+    tolerance and with folding the sheet at the mirror (jellyfish, 16 cells), where at 500 it changes by under 1 %."""
 
     def __init__(self, X0, q, cover, mass, D, fixed=None, bend=None, camber=None, twist=None, thick=3.0, ersatz=0.03, cap=(500.0, 800.0), share=1.0, period=1800.0, ramp=None, gap=0.0, push=0.0, wall=(0, 0, 0), damp=0.0, iters=150, tol=1e-2, closed=(True, False, False, False), inside=False, flap=None, lead=None, axis=0.25):
         X0 = np.asarray(X0, float)
@@ -133,10 +138,10 @@ class Sheet:
         P[KL1, :-1], P[KL2, :, :-1] = h * (B11[1:] + B11[:-1]) / 2 / s1 ** 2, h * (B22[:, 1:] + B22[:, :-1]) / 2 / s2 ** 2
         P[LD, :-1, :-1], P[LE, :-1, :-1] = norm(X0[1:, 1:] - X0[:-1, :-1]), norm(X0[:-1, 1:] - X0[1:, :-1])
         P[KD, :-1, :-1] = h * C66 * (b1 ** 2 + b2 ** 2) / (2 * (b1 * b2) ** 2)
-        for k in (K11, K22, K12):
-            P[k] = np.minimum(P[k], cap[0])
+        for k, c in zip((K11, K22, K12), cap[:3] if len(cap) == 4 else (cap[0],) * 3):
+            P[k] = np.minimum(P[k], c)
         for k in (KL1, KL2, KD):
-            P[k] = np.minimum(P[k], cap[1])
+            P[k] = np.minimum(P[k], cap[-1])
         ms, ma = lump(area * cov * mass), f3.OVER * lump(area * shown)
         ref = float(np.median((mass + f3.OVER)[cov > 0.5]))
         P[MS], P[MA], P[ME] = ms, ma, np.where(gone > 1e-3, ersatz * ref * gone * full, 0.0)
