@@ -2,11 +2,13 @@
 
     python experiments/field/measure3.py bests DIR AGAIN.json OUT.json [cells=72] [alone=dragonfly]       # of each start the best, through the whole trial; one of them once more alone
     python experiments/field/measure3.py settle DIR BESTS.json OUT.json [cells=96] [names=alcid,hawkmoth]  # the gate of two grids on some of them (`evolve3.settle`)
-    python experiments/field/measure3.py cap OUT.json [names=jellyfish,delfly] [cells=48,96]              # two stiff starts with the cap on a point's bending stiffness and without
-    python experiments/field/measure3.py tell [bests=BESTS.json] [settle=SETTLE.json] [cap=CAP.json]      # the bars, from what was written
+    python experiments/field/measure3.py cap OUT.json [names=jellyfish,delfly] [cells=48,96] [which=capped,free]   # stiff starts with the cap of 500 on a point's bending stiffness, and held only where single precision asks
+    python experiments/field/measure3.py room DIR AGAIN.json OUT.json [cells=72] [below=0.4]                 # of each start the best, held in air, with more of the finest box below it
+    python experiments/field/measure3.py tell [bests=BESTS.json] [settle=SETTLE.json] [cap=CAP.json+MORE.json]   # the bars, from what was written
 
 Three things were repaired on 2026-12-23: the sheets' elastic force is the slope of an energy (`flow3.h`, `carry`), every machine is read on
-its own beats (`evaluate3.Run.span`), and a design counts as confirmed only if two grids agree (`trial3.settled`).
+its own beats (`evaluate3.Run.span`), and a design counts as confirmed only if two grids agree (`trial3.settled`).  Later that day the
+sheets' solver was given the inverse of its matrix at rest (`machine3.Sheet.inverse`), so that it ends its step however stiff a point is.
 """
 from __future__ import annotations
 
@@ -23,8 +25,8 @@ import trial3 as t3                                                 # noqa: E402
 
 BALANCE = (0.90, 1.15)                                              # what the drives spend, net, over what the fluid gets: below, energy comes from nowhere; above, the step loses much
 ALONE = 0.01                                                        # by how much a machine may read otherwise in a box of its own than in its batch's
-FREE = (1e30, 1e30, 1e30, 800.0)                                    # no cap on a point's bending stiffness; along the sheet as ever
-LIMIT = 150                                                         # steps of the sheets' solver at which it stops, done or not (`machine3.Sheet`)
+HELD = (2.0e5, 2.0e5, 2.0e5, 800.0)                                 # a point's bending stiffness held only where single precision would show in the booked work (`machine3.Sheet`); along the sheet as ever
+SOLVED = 6.0                                                        # steps a step, a sheet, within which the sheets' solver is to end (it stops at 150, done or not)
 
 
 def balance(q):
@@ -52,13 +54,47 @@ def bests(S, b, old, cells=72.0, alone="dragonfly"):
     return out
 
 
-def cap(b, names=("jellyfish", "delfly"), cells=(48.0, 96.0)):
-    """Each start as the search takes it up, with the cap on a point's bending stiffness and without, on each grid: [dict(name, cells, cap, ...)]."""
+def room(S, b, old, cells=72.0, below=0.4):
+    """Of each start the best design of ``old``, held in air, in its finest box as the trial lays it and with ``below`` of a wing length more of
+    it under the machine, where what it throws down goes: [dict(name, index, lift_weight, lift_watt, more=dict(the same))].  The jellyfish's lift
+    changed by a quarter with the company it was computed in (2026-12-23), and by an eighth with this room at 24 cells."""
+    R = v3.bests(old)
+    D = [S.kinds[q["name"]].G.make(S.kinds[q["name"]].X[q["index"]]) for q in R]
+    short = lambda q: {k: q.get(k) for k in ("lift_weight", "lift_watt", "repeats")}
+    a = t3.trial(D, b, cells=cells, most=24, say=True, beats=t3.SURE, parts=("air",))
+    c = t3.trial(D, b, cells=cells, most=24, say=True, beats=t3.SURE, parts=("air",), room=((0.08, 0.08, 0.08 + below), (0.08, 0.08, 0.08)))
+    return [dict(name=q["name"], index=q["index"], cells=cells, below=below, **short(t3.five(dict(x))), more=short(t3.five(dict(y)))) for q, x, y in zip(R, a, c)]
+
+
+ROOMY = 0.03                                                        # by how much the lift of a design whose flow repeats may change with the room its finest box has
+
+
+def tell_room(r):
+    """Bar 12: a design whose lift repeats from one pair of beats to the next (`trial3.five`) reads the same in a larger finest box."""
+    yes = lambda q: {True: "repeats", False: "does NOT repeat", None: "?"}[q.get("repeats")]
+    bad, n = [], 0
+    for q in r:
+        off = None if not q["lift_weight"] or not q["more"]["lift_weight"] else q["more"]["lift_weight"] / q["lift_weight"] - 1
+        both = q.get("repeats") is True and q["more"].get("repeats") is True
+        n += both
+        if both and (off is None or abs(off) > ROOMY):
+            bad.append(q["name"])
+        print(f"  {q['name']:11s} #{q['index']:<4d} lift over weight {q['lift_weight']:.4g} ({yes(q)}) -> {q['more']['lift_weight']:.4g} ({yes(q['more'])}) with {q['below']} of a wing more box below" + ("" if off is None else f" ({off:+.1%})"), flush=True)
+    v = [abs(q["more"]["lift_weight"] / q["lift_weight"] - 1) for q in r if q["lift_weight"] and q["more"]["lift_weight"]]
+    print(f"bar 12, a lift that repeats does not turn on the finest box's room (within {ROOMY:.0%}): {'MISSED by ' + ', '.join(bad) if bad else 'met'} ({n} of {len(r)} designs repeat in both boxes; of all, lift changes by {np.median(v):.1%} at the median, {max(v):.1%} at most)")
+    return len(bad)
+
+
+def cap(b, names=("jellyfish", "delfly"), cells=(48.0, 96.0), which=("capped", "free")):
+    """Each start as the search takes it up, with the cap of 500 on a point's bending stiffness (``capped``) and held at `HELD` alone (``free``),
+    on each grid: [dict(name, cells, cap, ...)]."""
     D = [t3.begin(n, best=True) for n in names]
     out = []
     for c in cells:
-        for label, sheet in (("capped", None), ("free", dict(cap=FREE))):
-            for n, q in zip(names, t3.trial(D, b, cells=c, sheet=sheet, say=True)):
+        for label, sheet in (("capped", None), ("free", dict(cap=HELD))):
+            if label not in which:
+                continue
+            for n, q in zip(names, t3.trial(D, b, cells=c, sheet=sheet, say=True, beats=t3.SURE)):
                 out.append(dict(name=n, cells=c, cap=label, **q))
     return out
 
@@ -80,6 +116,10 @@ def told(R, pc, nu):
     v = [balance(q)["swim"] for q in batch if q.get("swim", {}).get("fine") and balance(q)["swim"] is not None]
     if v:
         print(f"       swimming (no bar): {min(v):.2f} .. {max(v):.2f}, median {np.median(v):.2f}")
+    v = [(q["name"], p, q[p]["solver"]) for q in batch for p in ("air", "held", "swim") if q.get(p) and q[p].get("solver") is not None]
+    bad = [f"{n} {p} {x:.0f}" for n, p, x in v if x > SOLVED]
+    missed += bool(bad)
+    print(f"bar 6, the sheets' solver ends within {SOLVED:.0f} steps a step: {'MISSED by ' + ', '.join(bad) if bad else 'met'} ({len(v)} readings, {min(x for *_, x in v):.1f} .. {max(x for *_, x in v):.1f}, median {np.median([x for *_, x in v]):.1f})")
     for a in (q for q in R if q.get("alone")):
         m = next(q for q in batch if q["name"] == a["name"])
         off = {k: (None if a.get(k) is None or m.get(k) is None else a[k] / m[k] - 1) for k in ("lift_weight", "pull_weight", "speed")}
@@ -100,7 +140,7 @@ def tell(R=None, G=None, C=None):
         v3.tell_settle(G)
         print(f"bar 4 (a first measurement, no number of designs asked for): {sum(q['ok'] for q in G)} of {len(G)} confirmed")
     if C:
-        print("bar 5, the cap on a point's bending stiffness: each start capped and free on each grid")
+        print(f"bar 5, the cap on a point's bending stiffness: each start capped at 500 and held at {HELD[0]:.0f} alone (free), on each grid")
         for q in C:
             s = short(q)
             print(f"  {q['name']:10s} {q['cells']:3.0f} cells {q['cap']:6s} " + " ".join(f"{k} {nu(q.get(k), '.4g')}" for k in (*t3.FIVE, "worth")) + " | net " + " ".join(nu(s["balance"][p], "5.2f") for p in s["balance"])
@@ -109,9 +149,13 @@ def tell(R=None, G=None, C=None):
             free = sorted((q for q in C if q["name"] == n and q["cap"] == "free"), key=lambda q: q["cells"])
             a = all(balance(q)[p] is not None and BALANCE[0] <= balance(q)[p] <= BALANCE[1] for q in free for p in ("air", "held"))
             g = t3.settled({k: free[0].get(k) for k in ("lift_weight", "pull_weight")}, {k: free[-1].get(k) for k in ("lift_weight", "pull_weight")})
-            c = all((q[p].get("solver") or LIMIT) < 0.9 * LIMIT for q in free for p in ("air", "held") if q.get(p))
-            print(f"  {n} without the cap: (a) energy {'kept' if a else 'NOT kept'}; (b) {free[0]['cells']:.0f} against {free[-1]['cells']:.0f} cells {'agree' if g['ok'] else 'DIFFER'} (lift {pc(g['off']['lift_weight'])}, pull {pc(g['off']['pull_weight'])}); "
-                  f"(c) the solver {'ends by itself' if c else 'STOPS AT ITS LIMIT'} -> the cap {'can go' if a and g['ok'] and c else 'stays'}")
+            c = all(q[p].get("solver") is not None and q[p]["solver"] <= SOLVED for q in free for p in ("air", "held") if q.get(p))
+            both = len(free) > 1
+            capped = {q["cells"]: q for q in C if q["name"] == n and q["cap"] == "capped"}
+            moved = ", ".join(f"{k} {pc(None if q.get(k) is None or capped[q['cells']].get(k) is None else q[k] / capped[q['cells']][k] - 1)}" for q in free[:1] if q["cells"] in capped for k in t3.FIVE)
+            print(f"  {n} without the cap of 500: (a) energy {'kept' if a else 'NOT kept'}; (b) " + (f"{free[0]['cells']:.0f} against {free[-1]['cells']:.0f} cells {'agree' if g['ok'] else 'DIFFER'} (lift {pc(g['off']['lift_weight'])}, pull {pc(g['off']['pull_weight'])})" if both else "one grid only")
+                  + f"; (c) the solver {'ends by itself' if c else 'DOES NOT END'} -> the cap {'can go' if a and (g['ok'] or not both) and c else 'stays'}; against capped at {free[0]['cells']:.0f} cells: {moved}")
+            missed += not (a and (g["ok"] or not both) and c)
     return missed
 
 
@@ -119,12 +163,12 @@ if __name__ == "__main__":
     what, *arg = sys.argv[1:]
     k = dict(a.split("=") for a in arg if "=" in a)
     arg = [a for a in arg if "=" not in a]
-    load = lambda p: json.loads(Path(p).read_text())
+    load = lambda p: sum((json.loads(Path(f).read_text()) for f in p.split("+")), [])
     if what == "tell":
         sys.exit(tell(*[load(k[w]) if w in k else None for w in ("bests", "settle", "cap")]))
     b = t3.ready()
     if what == "cap":
-        r = cap(b, tuple(k.get("names", "jellyfish,delfly").split(",")), tuple(float(c) for c in k.get("cells", "48,96").split(",")))
+        r = cap(b, tuple(k.get("names", "jellyfish,delfly").split(",")), tuple(float(c) for c in k.get("cells", "48,96").split(",")), tuple(k.get("which", "capped,free").split(",")))
         Path(arg[0]).write_text(json.dumps(r, default=s3.plain))
         sys.exit(tell(C=r))
     S = v3.Search(arg[0])
@@ -132,6 +176,10 @@ if __name__ == "__main__":
         r = bests(S, b, load(arg[1]), float(k.get("cells", 72)), k.get("alone", "dragonfly"))
         Path(arg[2]).write_text(json.dumps(r, default=s3.plain))
         sys.exit(tell(r))
+    if what == "room":
+        r = room(S, b, load(arg[1]), float(k.get("cells", 72)), float(k.get("below", 0.4)))
+        Path(arg[2]).write_text(json.dumps(r, default=s3.plain))
+        sys.exit(tell_room(r))
     if what == "settle":
         R = [q for q in load(arg[1]) if not q.get("alone") and q["name"] in k.get("names", "alcid,hawkmoth,dragonfly,butterfly,delfly").split(",")]
         r = v3.settle(S, b, R, float(k.get("cells", 96)))

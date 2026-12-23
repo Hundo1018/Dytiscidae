@@ -2,7 +2,7 @@
 
     python experiments/field/flow3_bench.py fluid [designs] [tiles x] [tiles y] [tiles z]
     python experiments/field/flow3_bench.py coupled [designs ...]      # wings that flap in nested boxes
-    python experiments/field/flow3_bench.py same OUT.npz               # a flapping sheet's course, to be laid beside the other machine's
+    python experiments/field/flow3_bench.py same OUT.npz [OTHER.npz]   # a flapping sheet's course, to be laid beside the other machine's (and is, if that is given)
 
 Prints node updates a second, the share of the memory's own speed (measured first) that they take, the time by kernel, and the
 decay of a Taylor-Green vortex against its known rate.
@@ -88,6 +88,23 @@ def same(backend, steps=300):
     return dict(free=np.array(out), nested=np.concatenate([N.places(1)[0].reshape(-1), r[0, 3:10], r[-1, 3:10]]), fine=N.fl.state(0, 1)[::4, ::4, ::4], coarse=N.fl.state(1, 1)[::4, ::4, ::4])
 
 
+def tell_same(a, b, places=1e-3, others=1e-3):
+    """`same` on two machines, side by side: how far the sheets' points stand apart at most (cells), and by how much of the largest what they
+    gave the fluid and the fluid itself differ.  Returns how many of the two bars are missed."""
+    n = dict(free=11 * 6 * 3, nested=17 * 7 * 3)                    # numbers of a sheet's places; seven readings follow each
+    far, rel = 0.0, 0.0
+    for k in ("free", "nested"):
+        x, y = np.asarray(a[k], float).reshape(-1), np.asarray(b[k], float).reshape(-1)
+        at = np.arange(len(x)) % (n[k] + 7) < n[k] if k == "free" else np.arange(len(x)) < n[k]
+        far = max(far, float(np.abs(x - y)[at].max()))
+        rel = max(rel, float(np.abs(x - y)[~at].max() / np.abs(x)[~at].max()))
+    for k in ("fine", "coarse"):
+        x, y = np.asarray(a[k], float), np.asarray(b[k], float)
+        rel = max(rel, float(np.abs(x - y).max() / np.abs(x).max()))
+    print(f"the two machines side by side: the sheets' points stand {far:.1e} cells apart at most ({'met' if far <= places else 'MISSED'}: {places:.0e}); what they gave the fluid and the fluid itself differ by {rel:.1e} of the largest ({'met' if rel <= others else 'MISSED'}: {others:.0e})")
+    return int(far > places) + int(rel > others)
+
+
 def machines(designs, R=48.0):
     """A pair of wings (one and its mirror image) in two nested boxes, as many times as asked."""
     c = 0.36 * R
@@ -122,9 +139,10 @@ if __name__ == "__main__":
     what, *arg = sys.argv[1:] or ["fluid"]
     if what == "same":
         b = f.backend(1)
-        np.savez(arg[0], **same(b))
+        r = same(b)
+        np.savez(arg[0], **r)
         print(b.name, arg[0])
-        sys.exit()
+        sys.exit(tell_same(np.load(arg[1]), r) if len(arg) > 1 else 0)
     import torch
     from flow3_cuda import Cuda
     mem = memory_speed()

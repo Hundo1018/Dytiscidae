@@ -302,6 +302,20 @@ MUTATIONS: tuple = (
         defect="of a design read on two grids the higher lift is the one quoted: the number that is told is the hopeful one (the user, 2026-12-23: rather too low than too high)",
         suites=("test_evolve3::test_a_design_is_confirmed_only_if_two_grids_agree",), item="3D search"),
     Mutation(
+        id="trial3-the-higher-lift-of-the-last-beats-is-told",
+        path="experiments/field/trial3.py",
+        find='            lift = min(lift, before)',
+        replace='            lift = max(lift, before)',
+        defect="of the last beats in air and the beats before them the higher lift is the one told: a flow that does not repeat is read at its best moment (the user, 2026-12-23: rather too low than too high)",
+        suites=("test_evolve3::test_the_lift_that_is_told_is_the_lower_of_the_last_beats_and_those_before",), item="3D search"),
+    Mutation(
+        id="trial3-a-lift-that-does-not-repeat-is-said-to",
+        path="experiments/field/trial3.py",
+        find='q["repeats"] = bool(abs(lift - before) <= REPEATS * max(lift, before))',
+        replace='q["repeats"] = bool(abs(lift - before) <= 1.0 * max(lift, before))',
+        defect="every lift is said to repeat from one pair of beats to the next, whatever it does: a design whose flow never settles is listed like one whose flow does",
+        suites=("test_evolve3::test_the_lift_that_is_told_is_the_lower_of_the_last_beats_and_those_before",), item="3D search"),
+    Mutation(
         id="evolve3-the-weight-counts-gently",
         path="experiments/field/trial3.py",
         find='STEEP = dict(lift_weight=4.0,',

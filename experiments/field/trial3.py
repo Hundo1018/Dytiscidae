@@ -247,7 +247,8 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), bea
     ``bar``: for each design None or (what the three numbers of the water are likely to count together at best, a worth): one that would not
     reach that worth even so, by what it did in air, is not taken to the water, and gets ``at_most`` instead of a worth.  A machine that swims
     faster than a fifth of a cell a step is let swim once more with shorter steps (``slow``), as the lattice's error goes with the square of that.
-    ``sheet``: for the sheets as they are built (`design3.sheets`: ``cap``, ``iters``, ``tol``); the boxes are laid round the sheets as they usually are."""
+    ``sheet``: for the sheets as they are built (`design3.sheets`: ``cap``, ``iters``, ``tol``); the boxes are laid round the sheets as they usually are.
+    ``room``: how far the finest box reaches beyond what the machines sweep, in wing lengths: a number, or one for each side ((below x, y, z), (above x, y, z))."""
     T, beats = [dict(weight=weight(D), wings=wings(D)) for D in designs], dict(BEATS, **(beats or {}))
     runs = {}
     for medium in parts:
@@ -265,16 +266,20 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), bea
         def one(group):
             at, lo, hi = group
             t0 = time.time()
-            L, o, ax = e3.nest(lo - room * cells, hi + room * cells, designs[at[0]].kind, grow=[tuple(np.asarray(v) * cells / 48.0 for v in g) for g in grow])
+            r = np.broadcast_to(np.asarray(room, float), (2, 3))
+            L, o, ax = e3.nest(lo - r[0] * cells, hi + r[1] * cells, designs[at[0]].kind, grow=[tuple(np.asarray(v) * cells / 48.0 for v in g) for g in grow])
             R = e3.Run([(designs[i], medium) for i in at], cells, L, o, ax, backend=b, tip=tip, **(sheet or {}))
             # every machine is read on its own beats, and let go after its own: what it reads does not turn on what else is in the batch
             # (until 2026-12-23 all were read before the batch's end, the slowest's: a quicker one some beats later than it would be alone)
             every = range(len(at))
             if medium == "air":
                 total, last = beats["air"]
-                R.to(max(R.own(d, total) for d in every), [m for d in every for m in R.span(d, last, total)])
+                ends = [total, total - last] if total - last >= last + 1 else [total]            # the beats before the last ones too, where the wait leaves room for them
+                R.to(max(R.own(d, total) for d in every), [m for d in every for e in ends for m in R.span(d, last, e)])
                 for d, i in enumerate(at):
                     T[i]["air"] = read(R, d, last, total)
+                    if len(ends) > 1:
+                        T[i]["air"]["before"] = read(R, d, last, ends[1])["force"]              # for `five`: does the lift repeat?
             else:
                 (total, last), (swim, tail) = beats["held"], beats["swim"]
                 let = [R.own(d, total) for d in every]
@@ -378,11 +383,21 @@ def side_by_side(f, jobs, b):
         return list(P.map(g, jobs))
 
 
+REPEATS = 0.05                                                      # by how much the lift of the last beats may differ from that of the beats before and still be said to repeat
+
+
 def five(q):
-    """The five numbers of one trial, from its parts."""
+    """The five numbers of one trial, from its parts.  The lift is that of the last beats in air or of the beats before them (`trial`), whichever
+    is lower, and ``repeats`` says whether the two agree within `REPEATS`: a flow that does not come back to itself from beat to beat has no
+    lift of two beats to tell (the jellyfish start at 24 cells, beats 7-8 against 5-6 in four finest boxes: +4 %, -12 %, -13 %, +23 %; 2026-12-23),
+    and the user would rather have a lift that is too low than one that is too high."""
     q.update({k: None for k in FIVE})
     if q.get("air", {}).get("fine"):
         lift = float(np.linalg.norm(q["air"]["force"]))
+        if q["air"].get("before") is not None:                      # the beats before the last ones were read as well: the lower lift is the one told
+            before = float(np.linalg.norm(q["air"]["before"]))
+            q["repeats"] = bool(abs(lift - before) <= REPEATS * max(lift, before))
+            lift = min(lift, before)
         q["lift_weight"], q["lift_watt"] = lift / q["weight"], lift / max(q["air"]["watt"], 1e-9)
     if q.get("held", {}).get("fine"):
         q["pull_weight"] = float(np.linalg.norm(q["held"]["force"])) / q["weight"]
