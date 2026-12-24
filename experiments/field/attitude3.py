@@ -108,15 +108,21 @@ def held(designs, ups, b, cells=16.0, tip=t3.TIP, beats=BEATS, room=0.08, say=Fa
         L, o, ax = e3.nest(lo - room * cells, hi + room * cells, E[0].kind, grow=[tuple(np.asarray(v) * cells / 48.0 for v in g) for g in ((16, 16), (72, 72))])
         R = e3.Run([(q, "air") for q in E], cells, L, o, ax, backend=b, tip=tip, far=np.array([w * tip for _, _, w in V]))
         total, last = beats
-        R.to(max(R.own(d, total) for d in range(len(V))), [m for d in range(len(V)) for m in R.span(d, last, total)], shapes=False)
+        ends = [total, total - last] if total - last >= last else [total]      # the beats before the last ones too: does the reading repeat?
+        R.to(max(R.own(d, total) for d in range(len(V))), [m for d in range(len(V)) for e in ends for m in R.span(d, last, e)], shapes=False)
         got = {}
         for d, (name, _, w) in enumerate(V):
-            r = R.reading(d, last, total)
             dx, dt, rho = d3.units(E[d], "air", cells, R.T[d])
-            M = -R.sums(d, last, total)[:, 6:9].sum(0) * rho * dx ** 5 / dt ** 2
             n = f3.copies(E[d].kind)                                # with a mirror across y the two sides pitch alike, and roll and yaw against each other
-            M = M * ((0.0, n, 0.0) if n > 1 else (1.0, 1.0, 1.0))
-            got[name] = dict(force=np.asarray(r["force"], float), moment=M, wind=w * tip * dx / dt, watt=r["muscle"], beat=r["beat"], fine=bool(np.isfinite(r["force"]).all() and np.isfinite(M).all()))
+
+            def over(end):
+                r = R.reading(d, last, end)
+                M = -R.sums(d, last, end)[:, 6:9].sum(0) * rho * dx ** 5 / dt ** 2 * ((0.0, n, 0.0) if n > 1 else (1.0, 1.0, 1.0))
+                return r, np.asarray(r["force"], float), M
+            r, F, M = over(total)
+            got[name] = dict(force=F, moment=M, wind=w * tip * dx / dt, watt=r["muscle"], beat=r["beat"], fine=bool(np.isfinite(F).all() and np.isfinite(M).all()))
+            if len(ends) > 1:
+                _, got[name]["force_before"], got[name]["moment_before"] = over(ends[1])
         out.append(got)
         if say:
             print(f"  {D.name}: held five ways at {cells:.0f} cells, {R.B.fl.steps} steps", flush=True)
