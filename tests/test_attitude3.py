@@ -96,9 +96,14 @@ def test_a_designs_numbers_come_out_of_its_seven_runs():
     check("a design that lifts four times its weight hovers at half the beat: its line of lift is where it was, what a wind does to it is half, and its upset takes fewer beats to double by less than it takes more seconds",
           abs(strong["hover_beat"] - 20.0) < 1e-9 and abs(strong["arm"] - 0.03) < 1e-9 and abs(strong["slopes"]["Mu"] - 1e-4) < 1e-12 and abs(strong["double"] / (np.log(2) / (a3.G * 1e-4 / I) ** (1 / 3) * 20.0) - 1.0) < 1e-6,
           f"{strong['hover_beat']:.0f} Hz, Mu {strong['slopes']['Mu']:.1e}, {strong['double']:.2f} beats")
+    bent = a3.read(D, up, _runs(D, up, lift=1.0, arm=0.03, Mu=2e-4, turn=-0.2, bend=2e-5))
+    check("a moment that also goes a little with the wind's square, alike from ahead and astern, leaves the slope as it was, and is told beside it: here a tenth of the slope's own part",
+          abs(bent["slopes"]["Mu"] - 2e-4) < 1e-12 and abs(bent["bent"]["u"] - 0.1) < 1e-9 and r["bent"]["u"] < 1e-9 and bent["straight"] and abs(bent["double"] - r["double"]) < 1e-9, f"Mu {bent['slopes']['Mu']:.1e}, bent {bent['bent']['u']:.2f}")
     bent = a3.read(D, up, _runs(D, up, lift=1.0, arm=0.03, Mu=2e-4, turn=-0.2, bend=1e-4))
-    check("a moment that also goes with the wind's square, alike from ahead and astern, leaves the slope as it was, and is told beside it: here half of the slope's own part",
-          abs(bent["slopes"]["Mu"] - 2e-4) < 1e-12 and abs(bent["bent"]["u"] - 0.5) < 1e-9 and r["bent"]["u"] < 1e-9, f"Mu {bent['slopes']['Mu']:.1e}, bent {bent['bent']['u']:.2f}")
+    check("  where that part is half of the slope's own, the moment is no straight line in the wind: how fast an upset grows is not read, nor what a gust does, and that is not the same as dying away",
+          bent["straight"] is False and bent["double"] is None and bent["gust"] is None and bent["dies_away"] is False and abs(bent["arm"] - 0.03) < 1e-9 and r["straight"] and not r["dies_away"], f"bent {bent['bent']['u']:.2f}")
+    calm = a3.read(D, up, _runs(D, up, lift=1.0, arm=0.03, Mu=0.0, turn=-0.2))
+    check("  a design on which no wind does anything is not read either: no slope, no straight line", calm["double"] is None and calm["dies_away"] is False)
     bad = _runs(D, up, 1.0, 0.03)
     bad["down"]["fine"] = False
     none = a3.read(D, up, bad)

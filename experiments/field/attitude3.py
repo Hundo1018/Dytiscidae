@@ -9,7 +9,8 @@ of hover: Taylor and Thomas 2003, Sun and Xiong 2005): about the hover it would 
 
   arm      how far the line of its lift passes from its centre of mass, in wing lengths (0: it is in trim);
   shift    how far the middle of its stroke has to be moved to bring that to 0, radians (`TRIM` at most counts as in reach);
-  double   how many beats a small upset takes to double, with nothing done about it (None: it dies away);
+  double   how many beats a small upset takes to double, with nothing done about it (``dies_away`` if it does; None also where the
+           pitching moment was not a straight line in the wind, `BENT`: not read is not stable);
   gust     the moment a gust of a tenth of its tip's speed makes, over the moment `TRIM` of shift can make: under 1, the drives can hold it.
 
 They come from seven held runs of each design: as it hovers; with a little wind from ahead and from astern, from above and from
@@ -40,6 +41,7 @@ WIND = 0.05                                                         # of the tip
 GUST = 0.1                                                          # of the tip's mean speed: the gust the drives' reach is held against (typed)
 SHIFT = 0.1                                                         # radians the middle of its stroke is shifted by (typed)
 MORE = 0.1                                                          # the share its stroke is made larger by (typed)
+BENT = 0.2                                                          # how far from a straight line through the hover the moments in the two winds may be, for their slope to count (typed; alcid at 12 cells read 0.04 and 0.01, at 16 cells 1.05)
 TRIM = 0.3                                                          # radians of shift that count as within a design's reach (typed: a sixth of a stroke of 100 degrees)
 BEATS = (8.0, 2.0)                                                  # as `trial3.BEATS` has for air
 
@@ -160,12 +162,15 @@ def read(D, up, got):
     arm = float(M0 @ y) / (lift * R)
     turn = (float(about(got["shift"]["moment"], got["shift"]["force"], c) @ y) / (float(got["shift"]["force"] @ up) * R) - arm) / SHIFT
     rates = modes(m, I, Xu, Xw, Zu, Zw, Mu, Mw)
+    b = bent("ahead", "astern")                                     # the slope the upset turns on: read only where the moment is a straight line in the wind
+    straight = bool(b is not None and b <= BENT)
     gust = abs(Mu) * (GUST / WIND) * v * np.sqrt(k)                 # N m: a gust of a tenth of its tip's speed at the hover, by the slope (at that speed the moment is no longer a straight line: alcid, 12 cells)
     reach = abs(turn) * TRIM * W * R
     return dict(name=D.name, fine=True, lift_weight=lift / W, hover_beat=float(beat), mass=m, inertia=I, centre=c.tolist(), arm=arm, arm_a_radian=float(turn),
                 shift=None if abs(turn) < 1e-9 else float(-arm / turn), in_trim_reach=bool(abs(turn) > 1e-9 and abs(arm / turn) <= TRIM),
                 slopes=dict(Xu=float(Xu), Xw=float(Xw), Zu=float(Zu), Zw=float(Zw), Mu=float(Mu), Mw=float(Mw)),
-                rates=[[float(x.real), float(x.imag)] for x in rates], double=doubles(rates, beat), gust=None if reach <= 0 else float(gust / reach),
+                rates=[[float(x.real), float(x.imag)] for x in rates], straight=straight, double=doubles(rates, beat) if straight else None, dies_away=bool(straight and doubles(rates, beat) is None),
+                gust=None if reach <= 0 or not straight else float(gust / reach),
                 more_lift=float(got["more"]["force"] @ up / lift - 1.0), side=float(F0 @ fwd) / lift, bent=dict(u=bent("ahead", "astern"), w=bent("up", "down")))
 
 
@@ -174,7 +179,7 @@ def tell(rows):
         if not r["fine"]:
             print(f"  {r['name']:11s} not measured")
             continue
-        d = "dies away" if r["double"] is None else f"doubles in {r['double']:5.1f} beats"
+        d = "dies away" if r["dies_away"] else "is not read (its moment is no straight line in the wind)" if r["double"] is None else f"doubles in {r['double']:5.1f} beats"
         s = "  -  " if r["shift"] is None else f"{r['shift']:+.2f}"
         print(f"  {r['name']:11s} lift/weight {r['lift_weight']:5.2f}  hovers at {r['hover_beat']:5.1f} Hz  lift passes {r['arm']:+.3f} wing lengths from its centre of mass, {r['arm_a_radian']:+.3f} a radian of shift"
               f" (to trim: {s} rad, {'in' if r['in_trim_reach'] else 'out of'} reach)  an upset {d}  gust over what {TRIM} rad can hold {r['gust'] if r['gust'] is None else round(r['gust'], 2)}")

@@ -435,6 +435,13 @@ MUTATIONS: tuple = (
         defect="the pitching moment's slope with speed is read against the hover alone: what goes with the wind's square is taken for slope (alcid, 12 cells: it differed 36 times between two winds)",
         suites=('test_attitude3::test_a_designs_numbers_come_out_of_its_seven_runs',), item="attitude"),
     Mutation(
+        id='attitude3-a-bent-moment-is-read-as-a-slope',
+        path='experiments/field/attitude3.py',
+        find='straight = bool(b is not None and b <= BENT)',
+        replace='straight = True',
+        defect="how fast an upset grows is told from a pitching moment that is no straight line in the wind: at 16 cells the alcid's slope had the other sign from 12 cells, with the two winds' moments nowhere near each other's mirror",
+        suites=('test_attitude3::test_a_designs_numbers_come_out_of_its_seven_runs',), item="attitude"),
+    Mutation(
         id='cross3-a-machine-on-its-way-out-is-not-settled',
         path='experiments/field/cross3.py',
         find='self.settled = bool(held and settled and all(way == "out" for _, way in jobs))',
