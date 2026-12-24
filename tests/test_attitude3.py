@@ -80,7 +80,7 @@ def _runs(D, up, lift, arm, Mu=0.0, turn=0.0, speed=1.0, bend=0.0):
                 shift=q(F, at(arm + turn * a3.SHIFT)), more=q(1.1 * F, 1.1 * at(arm)))
 
 
-def test_a_designs_numbers_come_out_of_its_five_runs():
+def test_a_designs_numbers_come_out_of_its_seven_runs():
     D = t3.begin("alcid")
     up = np.array([-0.6, 0.0, 0.8])
     m, c, I = a3.mass(D)
@@ -89,7 +89,7 @@ def test_a_designs_numbers_come_out_of_its_five_runs():
     check("  a shift that moves that line 0.2 back a radian trims it at 0.15 radians, which is in its reach", abs(r["arm_a_radian"] + 0.2) < 1e-9 and abs(r["shift"] - 0.15) < 1e-9 and r["in_trim_reach"])
     want = np.log(2) / (a3.G * 2e-4 / I) ** (1 / 3) * 40.0
     check("  and an upset doubles in the beats the closed form has for its pitching moment from going forward", abs(r["double"] / want - 1.0) < 1e-6 and abs(r["slopes"]["Mu"] - 2e-4) < 1e-12, f"{r['double']:.2f} beats")
-    check("  a gust of a tenth of its tip's speed is held against what 0.3 radians of shift can do", abs(r["gust"] - 2e-4 * 1.0 / (0.2 * a3.TRIM * m * a3.G * D.size)) < 1e-9, f"{r['gust']:.3f}")
+    check("  a gust of a tenth of its tip's speed is held against what 0.3 radians of shift can do", abs(r["gust"] - 2e-4 * a3.GUST / a3.WIND * 1.0 / (0.2 * a3.TRIM * m * a3.G * D.size)) < 1e-9 and a3.GUST == 0.1, f"{r['gust']:.3f}")
     far = a3.read(D, up, _runs(D, up, lift=1.0, arm=0.1, Mu=2e-4, turn=-0.2))
     check("one that would need half a radian is out of reach, and one whose shift moves nothing has no such number", not far["in_trim_reach"] and abs(far["shift"] - 0.5) < 1e-9 and a3.read(D, up, _runs(D, up, 1.0, 0.03))["shift"] is None)
     strong = a3.read(D, up, _runs(D, up, lift=4.0, arm=0.03, Mu=2e-4, turn=-0.2))
@@ -108,7 +108,7 @@ def test_a_designs_numbers_come_out_of_its_five_runs():
 
 
 def main() -> int:
-    for t in (test_a_machines_mass_is_its_bodys_and_its_sheets, test_an_upset_of_a_hover_grows_as_the_closed_form_has_it, test_the_seven_machines_that_are_held, test_a_designs_numbers_come_out_of_its_five_runs):
+    for t in (test_a_machines_mass_is_its_bodys_and_its_sheets, test_an_upset_of_a_hover_grows_as_the_closed_form_has_it, test_the_seven_machines_that_are_held, test_a_designs_numbers_come_out_of_its_seven_runs):
         print("\n" + t.__name__[5:].replace("_", " "), flush=True)
         t()
     if FAILURES:

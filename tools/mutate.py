@@ -405,7 +405,7 @@ MUTATIONS: tuple = (
         find='    if lift <= 0.0:\n',
         replace='    if False:\n',
         defect='a design whose mean force points down is brought to a hover by a negative square of the beat: its numbers are of no machine, and read as measured',
-        suites=('test_attitude3::test_a_designs_numbers_come_out_of_its_five_runs',), item="attitude"),
+        suites=('test_attitude3::test_a_designs_numbers_come_out_of_its_seven_runs',), item="attitude"),
     Mutation(
         id='attitude3-an-upset-that-dies-away-doubles',
         path='experiments/field/attitude3.py',
@@ -423,10 +423,17 @@ MUTATIONS: tuple = (
     Mutation(
         id='attitude3-what-a-wind-does-is-not-brought-to-the-hover',
         path='experiments/field/attitude3.py',
-        find='return np.sqrt(k) * np.array([dF @ fwd, dF @ up, dM @ y]) / speed',
-        replace='return np.array([dF @ fwd, dF @ up, dM @ y]) / speed',
+        find='return np.sqrt(k) * np.array([dF @ fwd, dF @ up, dM @ y]) / (2.0 * speed)',
+        replace='return np.array([dF @ fwd, dF @ up, dM @ y]) / (2.0 * speed)',
         defect="a design that lifts several times its weight keeps the wind's forces of its full beat at the slower beat it would hover at: its upset is said to grow faster than it would",
-        suites=('test_attitude3::test_a_designs_numbers_come_out_of_its_five_runs',), item="attitude"),
+        suites=('test_attitude3::test_a_designs_numbers_come_out_of_its_seven_runs',), item="attitude"),
+    Mutation(
+        id='attitude3-a-slope-is-read-from-one-side-of-the-wind',
+        path='experiments/field/attitude3.py',
+        find='dM = about(got[one]["moment"], got[one]["force"], c) - about(got[other]["moment"], got[other]["force"], c)\n        return np.sqrt(k) * np.array([dF @ fwd, dF @ up, dM @ y]) / (2.0 * speed)',
+        replace='dM = 2.0 * (about(got[one]["moment"], got[one]["force"], c) - M0)\n        return np.sqrt(k) * np.array([dF @ fwd, dF @ up, dM @ y]) / (2.0 * speed)',
+        defect="the pitching moment's slope with speed is read against the hover alone: what goes with the wind's square is taken for slope (alcid, 12 cells: it differed 36 times between two winds)",
+        suites=('test_attitude3::test_a_designs_numbers_come_out_of_its_seven_runs',), item="attitude"),
     Mutation(
         id='cross3-a-machine-on-its-way-out-is-not-settled',
         path='experiments/field/cross3.py',

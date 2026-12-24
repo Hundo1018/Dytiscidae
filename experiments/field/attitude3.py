@@ -36,7 +36,8 @@ import flow3 as f3                                                  # noqa: E402
 import trial3 as t3                                                 # noqa: E402
 
 G = 9.81
-WIND = 0.05                                                         # of the tip's mean speed: the wind a design is held in (typed)
+WIND = 0.05                                                         # of the tip's mean speed: the wind a design is held in (at 0.1 the pitching moment was bent, at 0.05 and 0.025 its slope agreed within 3 %: alcid, 12 cells, 2026-12-24)
+GUST = 0.1                                                          # of the tip's mean speed: the gust the drives' reach is held against (typed)
 SHIFT = 0.1                                                         # radians the middle of its stroke is shifted by (typed)
 MORE = 0.1                                                          # the share its stroke is made larger by (typed)
 TRIM = 0.3                                                          # radians of shift that count as within a design's reach (typed: a sixth of a stroke of 100 degrees)
@@ -159,7 +160,7 @@ def read(D, up, got):
     arm = float(M0 @ y) / (lift * R)
     turn = (float(about(got["shift"]["moment"], got["shift"]["force"], c) @ y) / (float(got["shift"]["force"] @ up) * R) - arm) / SHIFT
     rates = modes(m, I, Xu, Xw, Zu, Zw, Mu, Mw)
-    gust = abs(Mu) * WIND * (v / WIND) * np.sqrt(k)                 # N m: a gust of a tenth of its tip's speed at the hover
+    gust = abs(Mu) * (GUST / WIND) * v * np.sqrt(k)                 # N m: a gust of a tenth of its tip's speed at the hover, by the slope (at that speed the moment is no longer a straight line: alcid, 12 cells)
     reach = abs(turn) * TRIM * W * R
     return dict(name=D.name, fine=True, lift_weight=lift / W, hover_beat=float(beat), mass=m, inertia=I, centre=c.tolist(), arm=arm, arm_a_radian=float(turn),
                 shift=None if abs(turn) < 1e-9 else float(-arm / turn), in_trim_reach=bool(abs(turn) > 1e-9 and abs(arm / turn) <= TRIM),
