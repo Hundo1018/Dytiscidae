@@ -525,11 +525,12 @@ class Search:
         return out
 
 
-def shore_bars(S, b, coarse=t3.SURFACE, fine=48.0, most=8):
+def shore_bars(S, b, coarse=t3.SURFACE, fine=48.0, most=8, keep=None):
     """PREREG_CROSS3.md's S1, S2, S5 and S6, on a search whose best have been to the water's surface: of every start the design ranked first
     there with its drives held still (S1); these and the next best, ``most`` at least, on a finer grid (S2), without what holds a machine back
     at the surface (S5), and with the ceiling on what its muscles may spend (S6).  With them what each grid reads of a design's power under
-    water and in air, against what the trial read of its swimming and its hovering."""
+    water and in air, against what the trial read of its swimming and its hovering.  ``keep``: a file; what each of the four runs read is
+    written there as it ends (the fine grid, which costs most, is run last: a run cut short has lost the least)."""
     import cross3 as c3
     from scipy.stats import spearmanr
     been = sorted(((n, i) for n, k in S.kinds.items() for i, q in enumerate(k.Q) if q.get("leave") is not None), key=lambda v: -ranked(S.kinds[v[0]].Q[v[1]]))
@@ -538,10 +539,17 @@ def shore_bars(S, b, coarse=t3.SURFACE, fine=48.0, most=8):
     D, Q = (lambda v: S.kinds[v[0]].G.make(S.kinds[v[0]].X[v[1]])), (lambda v: S.kinds[v[0]].Q[v[1]])
     pick = lambda r: {k: r.get(k) for k in ("leave", "why", "z_start", "z_end", "s_end", "w_end", "fine", "steps", "watt_beat", "watt_under", "watt_air", "hard_watt", "burst", "ease_least")}
     over = lambda a, b_: None if a is None or not b_ else a / b_
-    still = t3.ashore([c3.quiet(D(v)) for v in first], [Q(v) for v in first], b, coarse, say=True)
-    finer = t3.ashore([D(v) for v in some], [Q(v) for v in some], b, fine, say=True, most=4)       # (a node takes some 330 bytes: four boxes of the fine grid at a time are 9 to 26 GB)
-    plain = t3.ashore([D(v) for v in some], [Q(v) for v in some], b, coarse, say=True, harsh=False)
-    held = t3.ashore([D(v) for v in some], [Q(v) for v in some], b, coarse, say=True, ceiling=True)
+    part = dict(first=first, some=some)
+
+    def run(name, *a, **k):
+        part[name] = t3.ashore(*a, say=True, **k)
+        if keep:
+            Path(keep).write_text(json.dumps(part, default=s3.plain))
+        return part[name]
+    still = run("still", [c3.quiet(D(v)) for v in first], [Q(v) for v in first], b, coarse)
+    held = run("held", [D(v) for v in some], [Q(v) for v in some], b, coarse, ceiling=True)
+    plain = run("plain", [D(v) for v in some], [Q(v) for v in some], b, coarse, harsh=False)
+    finer = run("finer", [D(v) for v in some], [Q(v) for v in some], b, fine, most=4)       # (a node takes some 330 bytes: four boxes of the fine grid at a time are 9 to 26 GB)
     r = dict(coarse=coarse, fine=fine, burst=c3.BURST,
              still=[dict(name=n, index=i, **pick(q)) for (n, i), q in zip(first, still)],
              designs=[dict(name=n, index=i, leave=Q((n, i))["leave"], hover_watt=(Q((n, i)).get("air") or {}).get("watt"), swim_watt=(Q((n, i)).get("swim") or {}).get("watt"), coarse=pick(Q((n, i))["cross"]), finer=pick(f), plain=pick(p), held=pick(h))
@@ -839,7 +847,7 @@ if __name__ == "__main__":
             print(f"  {n:11s} #{i:<4d} worth {q['worth']:.3f}  leave {'none' if q['leave'] is None else format(q['leave'], '.2f')}  all six {'none' if q['all'] is None else format(q['all'], '.3f')}  ({q['cross']['why']})")
         sys.exit()
     if what == "shore":                                             # evolve3.py shore FOLDER OUT.json [most=8] [cells=32] [fine=48]: the bars of the surface part
-        r = shore_bars(S, b, float(k.get("cells", t3.SURFACE)), float(k.get("fine", 48)), int(k.get("most", 8)))
+        r = shore_bars(S, b, float(k.get("cells", t3.SURFACE)), float(k.get("fine", 48)), int(k.get("most", 8)), keep=arg[1] + ".part")
         Path(arg[1]).write_text(json.dumps(r, default=s3.plain))
         sys.exit(tell_shore(r))
     if what == "run":                                               # .. [surface=3]: with so many designs of a start a round taken to the water's surface
