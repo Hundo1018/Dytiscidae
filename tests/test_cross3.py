@@ -397,6 +397,28 @@ def test_a_design_is_turned_to_push_up_or_down():
     check("stilled in air it keeps the mean of its drives there and all of its drives in water", float(np.abs(Q.root["air"][..., 1:]).max()) == 0 and np.array_equal(Q.root["air"][..., 0], D.root["air"][..., 0]) and np.array_equal(Q.root["water"], D.root["water"]))
 
 
+def test_the_trials_part_at_the_surface_reads_the_burst_and_keeps_what_a_film_needs():
+    """`trial3.ashore`, small: the alcid's start under water for a twentieth of a second.  What its muscles spent at their most is held
+    against the harder of its hovering and its swimming, and with a folder given what a film of the run needs is kept there."""
+    import json
+    import tempfile
+    import trial3 as t3
+    out = tempfile.mkdtemp()
+    half, c3.UNDER = c3.UNDER, 0.05
+    try:
+        r = t3.ashore([t3.begin("alcid")], [dict(air=dict(force=[-1.0, 0.0, -0.08], watt=1.6), swim=dict(watt=2.0), speed=0.4)], None, cells=8.0, film=out)[0]
+    finally:
+        c3.UNDER = half
+    check("the row has the number for leaving the water, and what its muscles spent at their most over a beat as a multiple of the harder of hovering (1.6 W) and swimming (2 W)",
+          r["leave"] is not None and r["hard_watt"] == 2.0 and abs(r["burst"] - r["watt_beat"] / 2.0) < 1e-12, f"leave {r['leave']:+.4f}; {r['watt_beat']:.3f} W over a beat, {r['burst']:.3f} times")
+    name, d = r["film"]
+    F, J = np.load(Path(out) / f"{name}.npz"), json.loads((Path(out) / f"{name}.json").read_text())
+    check("what a film needs is kept: at every third look the water in two upright planes, the sheets' points and the body; and the run's numbers beside them",
+          len(F["steps"]) >= 5 and F["water"].shape[:3] == (len(F["steps"]), 1, 2) and F["water"].max() > 200 and np.isfinite(F["X"]).all() and len(F["B"]) == len(F["steps"]) and len(J["rows"]) == 1 and d == 0
+          and np.array(J["near"][0][0]).shape == tuple(J["points"][0][0]) and J["kind"] == ["mirror-y"] and J["way"] == ["out"] and J["planes"][0] == 0 and J["planes"][1] == 4,
+          f"{len(F['steps'])} frames of {F['water'].shape[3]} by {F['water'].shape[4]} nodes, {len(J['log'])} looks")
+
+
 def test_the_boxs_own_arithmetic_runs_on_arrays_as_the_card_holds_them():
     """Between the kernels the box reckons in the backend's arrays: how wet the sheets are, where the drives stand, what the muscles spent
     and how fast their clock may run.  On the processor those are numpy's; on a card they are torch tensors, which numpy cannot read by
@@ -491,7 +513,8 @@ def main() -> int:
              test_a_body_that_leans_lies_where_archimedes_has_it, test_the_drives_stand_between_their_two_sets_by_how_wet_the_sheets_are, test_a_design_is_turned_to_push_up_or_down,
              test_what_counts_as_out_of_the_water_and_as_in_it, test_what_holds_a_machine_back_at_the_surface_is_put_in_at_its_most,
              test_a_slow_clock_is_a_slow_beat, test_the_muscles_have_only_so_much_power, test_a_machine_that_holds_its_drives_still_does_not_leave_the_water,
-             test_the_boxs_own_arithmetic_runs_on_arrays_as_the_card_holds_them, test_the_cards_compiler_takes_the_kernels]
+             test_the_trials_part_at_the_surface_reads_the_burst_and_keeps_what_a_film_needs, test_the_boxs_own_arithmetic_runs_on_arrays_as_the_card_holds_them,
+             test_the_cards_compiler_takes_the_kernels]
     only = sys.argv[1:]
     for t in tests:
         if only and not any(o in t.__name__ for o in only):

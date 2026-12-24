@@ -357,7 +357,7 @@ def taken(names, worths, shore=None, beach=None):
     return some
 
 
-def ashore(designs, T, b, cells=SURFACE, tip=TIP, most=12, say=False, ceiling=False, **k):
+def ashore(designs, T, b, cells=SURFACE, tip=TIP, most=12, say=False, ceiling=False, film=None, **k):
     """Designs that have been through air and water (``T``: what `trial` has of each), from rest under the water's surface into the air: what
     `cross3.summed` reads of each.  Each is set so that what it pushed with when held in air points up, and carries out the film of a plate
     pulled out at its own swimming speed.  With each row ``hard_watt``, what its muscles spend hovering or swimming, whichever is more, and
@@ -366,7 +366,9 @@ def ashore(designs, T, b, cells=SURFACE, tip=TIP, most=12, say=False, ceiling=Fa
     is whether the ceiling holds).  Side by side by the images of their boxes, ``most`` at a time (a box with water and air in it takes
     some three times the memory of one with a single fluid; how many a card holds has not been measured).  (``b``, the trial's backend, holds
     flow3.h's kernels; the surface has its own: `cross3.backend`.)  ``k``: for `cross3.leave` (``harsh``).  A design that turns about its
-    axis is not run and has no sixth number: not measured, which is not 0."""
+    axis is not run and has no sixth number: not measured, which is not 0.  ``film``: a folder; what a film of every run needs is kept there
+    (`cross3.keep`: the water in two upright planes, the sheets' points and the body, every third look), each row saying in which file and
+    as which machine of it (``film``)."""
     import cross3 as c3
     out, kinds = [None] * len(designs), {}
     for i, D in enumerate(designs):
@@ -378,9 +380,14 @@ def ashore(designs, T, b, cells=SURFACE, tip=TIP, most=12, say=False, ceiling=Fa
         t0 = time.time()
         ups = [np.asarray(T[i]["air"]["force"], float) / np.linalg.norm(T[i]["air"]["force"]) for i in at]
         hard = [max(T[i]["air"].get("watt") or 0.0, (T[i].get("swim") or {}).get("watt") or 0.0) or None for i in at]      # what its muscles spend hovering or swimming, whichever is more
-        rows, C = c3.leave([designs[i] for i in at], ups, None, cells, tip, speeds=[T[i].get("speed") for i in at], watts=hard if ceiling else None, shots=0, **k)
+        rows, C = c3.leave([designs[i] for i in at], ups, None, cells, tip, speeds=[T[i].get("speed") for i in at], watts=hard if ceiling else None, shots=3 if film else 0, **k)
         for r, w in zip(rows, hard):
             r["hard_watt"], r["burst"] = w, (r["watt_beat"] / w if w else None)                   # the most its muscles spent over a beat in air, over its hardest steady work
+        if film:
+            name = f"{designs[at[0]].kind}_{cells:.0f}_{len(list(Path(film).glob('*.npz'))) if Path(film).exists() else 0}"
+            for d, r in enumerate(rows):
+                r["film"] = (name, d)
+            c3.keep(C, rows, film, name)
         for i, r in zip(at, rows):
             out[i] = r
         if say:

@@ -481,7 +481,7 @@ class Search:
         self.save()
         self.say(time.time() - t, thought)
 
-    def ashore(self, b, most=6, try_=None, cells=t3.SURFACE, names=None):
+    def ashore(self, b, most=6, try_=None, cells=t3.SURFACE, names=None, film=None):
         """Of every start the ``most`` designs that are worth most and have not been to the water's surface are taken there, and what is known of
         them is written back: the first time, so that a start's best are not ranked behind the first new design that has been."""
         ready = lambda q: q.get("worth") is not None and q.get("leave") is None and t3.flies(q) and (try_ is not None or q.get("air", {}).get("force") is not None)
@@ -489,7 +489,7 @@ class Search:
         if not jobs:
             return []
         Q = [self.kinds[n].Q[i] for n, i in jobs]
-        rows = try_(jobs, Q) if try_ else t3.ashore([self.kinds[n].G.make(self.kinds[n].X[i]) for n, i in jobs], Q, b, cells, say=True)
+        rows = try_(jobs, Q) if try_ else t3.ashore([self.kinds[n].G.make(self.kinds[n].X[i]) for n, i in jobs], Q, b, cells, say=True, film=film)
         new = {}
         for (n, i), q, r in zip(jobs, Q, rows):
             q["cross"], q["leave"] = r, r["leave"]
@@ -832,8 +832,8 @@ if __name__ == "__main__":
         r = settle(S, b, bests(R) if k.get("of", "best") == "best" else R, float(k.get("cells", 96)))
         Path(arg[2]).write_text(json.dumps(r, default=s3.plain))
         sys.exit(tell_settle(r))
-    if what == "ashore":                                            # evolve3.py ashore FOLDER [most=6] [cells=32] [names=..]: every start's best to the water's surface, the first time
-        jobs = S.ashore(b, int(k.get("most", 6)), cells=float(k.get("cells", t3.SURFACE)), names=names)
+    if what == "ashore":                                            # evolve3.py ashore FOLDER [most=6] [cells=32] [names=..] [film=DIR]: every start's best to the water's surface, the first time
+        jobs = S.ashore(b, int(k.get("most", 6)), cells=float(k.get("cells", t3.SURFACE)), names=names, film=k.get("film"))
         for n, i in jobs:
             q = S.kinds[n].Q[i]
             print(f"  {n:11s} #{i:<4d} worth {q['worth']:.3f}  leave {'none' if q['leave'] is None else format(q['leave'], '.2f')}  all six {'none' if q['all'] is None else format(q['all'], '.3f')}  ({q['cross']['why']})")

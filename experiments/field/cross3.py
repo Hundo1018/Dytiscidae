@@ -505,7 +505,7 @@ class Cross:
         j = min(N[1] - 1, int(round(0.5 * cells)))
         kk, ii = np.meshgrid(np.arange(N[2]), np.arange(N[0]), indexing="ij")
         at = lambda jj: ((kk >> 2) * S.L.ny + (jj >> 3)) * S.L.nx * 256 + (ii >> 3) * 256 + (((kk & 3) << 6) | ((jj & 7) << 3) | (ii & 7))
-        self.planes = [S._dev(np.ascontiguousarray(at(np.full_like(kk, jj)).reshape(-1), np.int64)) for jj in (0, j)]
+        self.planes, self.filmed = [S._dev(np.ascontiguousarray(at(np.full_like(kk, jj)).reshape(-1), np.int64)) for jj in (0, j)], (0, j)
         high = np.zeros((len(jobs), N[2], N[1], N[0]), np.float32)
         for d, (E, _) in enumerate(jobs):
             w = np.ones(N[1], np.float32)
@@ -971,12 +971,16 @@ def same(steps=400, cells=8.0, reference=None):
 BARS = {"1": bar1, "2": bar2, "3": bar3, "4": bar4, "5": bar5, "6": bar6, "7": bar7, "8": bar8, "9": bar9}
 
 def keep(C, rows, out, name):
-    """A run's numbers and what its films are made of, under ``out``."""
+    """A run's numbers and what its films are made of, under ``out``: NAME.json (the rows, every look, the box, each machine's body, the
+    points of its sheets and which of them are sheet (``near``), its symmetry and its way, the two planes that were filmed, by their node
+    across) and NAME.npz (at every frame the step, the water in the two planes [frame, machine, 2, NZ, NX], the sheets' points, the body)."""
     import json
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{name}.json").write_text(json.dumps(dict(rows=rows, log=C.log, N=C.N, top=C.top.tolist(), cells=C.cells, at=[l[1].tolist() for l in C.lays], units=C.U, body=[(np.array(E.body) * C.cells).tolist() for E, _ in C.jobs],
-                                                      lean=[E.lean for E, _ in C.jobs], points=[[(sh.n1, sh.n2) for sh in m["sheets"]] for m in C.M]), default=float))
+                                                      lean=[E.lean for E, _ in C.jobs], points=[[(sh.n1, sh.n2) for sh in m["sheets"]] for m in C.M],
+                                                      near=[[np.asarray(sh.near, float).round(3).tolist() for sh in m["sheets"]] for m in C.M], kind=[E.kind for E, _ in C.jobs], way=[w for _, w in C.jobs],
+                                                      planes=list(C.filmed)), default=float))
     np.savez_compressed(out / f"{name}.npz", steps=np.array([f[0] for f in C.frames]), water=np.array([f[1] for f in C.frames]), X=np.array([f[2] for f in C.frames]).astype(np.float32), B=np.array([f[3] for f in C.frames]))
 
 

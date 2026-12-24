@@ -92,6 +92,13 @@ class Result:
 
 MUTATIONS: tuple = (
     Mutation(
+        id='trial3-the-burst-is-held-against-the-lesser-of-hovering-and-swimming',
+        path='experiments/field/trial3.py',
+        find='hard = [max(T[i]["air"].get("watt") or 0.0, (T[i].get("swim") or {}).get("watt") or 0.0) or None for i in at]',
+        replace='hard = [min(T[i]["air"].get("watt") or 0.0, (T[i].get("swim") or {}).get("watt") or 0.0) or None for i in at]',
+        defect="what a machine's muscles spend at the surface is told as a multiple of the easier of its two steady works: a design that swims cheaply is said to burst, and its ceiling stands lower than was meant",
+        suites=('test_cross3::test_the_trials_part_at_the_surface_reads_the_burst_and_keeps_what_a_film_needs',), item="3D search"),
+    Mutation(
         id='cross3-how-wet-the-sheets-are-is-reckoned-in-32-bits-on-a-card',
         path='experiments/field/cross3.py',
         find='w = (self.wet * self.one).reshape(self.D, self.K, 2).sum(1)',
