@@ -12,8 +12,8 @@ of hover: Taylor and Thomas 2003, Sun and Xiong 2005): about the hover it would 
   double   how many beats a small upset takes to double, with nothing done about it (None: it dies away);
   gust     the moment a gust of a tenth of its tip's speed makes, over the moment `TRIM` of shift can make: under 1, the drives can hold it.
 
-They come from five held runs of each design: as it hovers; with a little wind from ahead and from above (what going forward and
-down does to it); with the middle of its stroke shifted; and with a larger stroke.  The machine is taken at the stroke the search gave
+They come from seven held runs of each design: as it hovers; with a little wind from ahead and from astern, from above and from
+below (what going forward and up does to it, read between the two sides); with the middle of its stroke shifted; and with a larger stroke.  The machine is taken at the stroke the search gave
 it, and its numbers are brought to the hover by the square of the beat (forces go with it squared, and a force's change with a wind
 with it): a design that lifts 2.3 times its weight would hover at 0.66 of that beat.
 
@@ -81,7 +81,7 @@ def doubles(rates, beat):
 
 
 def variants(D, up):
-    """The five machines that are held, each with the wind it is held in as a share of its tip's speed [3]: (name, design, wind).  Each is
+    """The seven machines that are held, each with the wind it is held in as a share of its tip's speed [3]: (name, design, wind).  Each is
     the design with its mirror across y, if it has one, and every other image a sheet of its own; the middle of every sheet's stroke is
     shifted the same way round (images in a mirror across z or by half a turn would else be shifted against each other, and pitch nothing)."""
     fwd = np.array([up[2], 0.0, -up[0]])                            # y x up: what a pitch about +y leans the lift towards
@@ -93,7 +93,7 @@ def variants(D, up):
         more.root[m], more.act[m] = np.array(more.root[m], float), np.array(more.act[m], float)
         more.root[m][:, 0, 1:] *= 1.0 + MORE
         more.act[m][:, 0, ..., 1:] *= 1.0 + MORE
-    return [("hover", E, np.zeros(3)), ("ahead", E, -WIND * fwd), ("down", E, WIND * up), ("shift", shifted, np.zeros(3)), ("more", more, np.zeros(3))]
+    return [("hover", E, np.zeros(3)), ("ahead", E, -WIND * fwd), ("astern", E, WIND * fwd), ("down", E, WIND * up), ("up", E, -WIND * up), ("shift", shifted, np.zeros(3)), ("more", more, np.zeros(3))]
 
 
 def held(designs, ups, b, cells=16.0, tip=t3.TIP, beats=BEATS, room=0.08, say=False):
@@ -130,7 +130,7 @@ def held(designs, ups, b, cells=16.0, tip=t3.TIP, beats=BEATS, room=0.08, say=Fa
 
 
 def read(D, up, got):
-    """A design's numbers from its five held runs (`held`).  A number that could not be had is None, which is not 0."""
+    """A design's numbers from its seven held runs (`held`).  A number that could not be had is None, which is not 0."""
     if not all(q["fine"] for q in got.values()):
         return dict(name=D.name, fine=False)
     up = np.asarray(up, float)
@@ -144,14 +144,18 @@ def read(D, up, got):
     k = W / lift                                                    # forces at the hover over forces at the stroke it was given: the beat's square
     beat = got["hover"]["beat"] * np.sqrt(k)
 
-    def slope(name, speed):                                         # what a speed of the machine (against the wind it was held in) does, at the hover's beat
-        dF = got[name]["force"] - F0
-        dM = about(got[name]["moment"], got[name]["force"], c) - M0
-        return np.sqrt(k) * np.array([dF @ fwd, dF @ up, dM @ y]) / speed
+    def slope(one, other, speed):                                   # what a speed of the machine does, at the hover's beat: between the wind from one side and from the other,
+        dF = got[one]["force"] - got[other]["force"]                # so that what goes with the wind's square, and what the two runs have not yet settled alike, falls out
+        dM = about(got[one]["moment"], got[one]["force"], c) - about(got[other]["moment"], got[other]["force"], c)
+        return np.sqrt(k) * np.array([dF @ fwd, dF @ up, dM @ y]) / (2.0 * speed)
+
+    def bent(one, other):                                           # how far the two sides' moments are from being each other's mirror about the hover's, over their difference: 0 for a straight line
+        a, b = (float(about(got[n]["moment"], got[n]["force"], c) @ y) for n in (one, other))
+        return None if abs(a - b) < 1e-30 else abs(a + b - 2.0 * float(M0 @ y)) / abs(a - b)
 
     v = float(np.linalg.norm(got["ahead"]["wind"]))
-    Xu, Zu, Mu = slope("ahead", v)
-    Xw, Zw, Mw = slope("down", -v)                                  # a wind from above is the machine going up
+    Xu, Zu, Mu = slope("ahead", "astern", v)                        # a wind from ahead is the machine going forward
+    Xw, Zw, Mw = slope("up", "down", v)                             # and one from below, the machine going down: so "up" (a wind from above, going up) less "down"
     arm = float(M0 @ y) / (lift * R)
     turn = (float(about(got["shift"]["moment"], got["shift"]["force"], c) @ y) / (float(got["shift"]["force"] @ up) * R) - arm) / SHIFT
     rates = modes(m, I, Xu, Xw, Zu, Zw, Mu, Mw)
@@ -161,7 +165,7 @@ def read(D, up, got):
                 shift=None if abs(turn) < 1e-9 else float(-arm / turn), in_trim_reach=bool(abs(turn) > 1e-9 and abs(arm / turn) <= TRIM),
                 slopes=dict(Xu=float(Xu), Xw=float(Xw), Zu=float(Zu), Zw=float(Zw), Mu=float(Mu), Mw=float(Mw)),
                 rates=[[float(x.real), float(x.imag)] for x in rates], double=doubles(rates, beat), gust=None if reach <= 0 else float(gust / reach),
-                more_lift=float(got["more"]["force"] @ up / lift - 1.0), side=float(F0 @ fwd) / lift)
+                more_lift=float(got["more"]["force"] @ up / lift - 1.0), side=float(F0 @ fwd) / lift, bent=dict(u=bent("ahead", "astern"), w=bent("up", "down")))
 
 
 def tell(rows):

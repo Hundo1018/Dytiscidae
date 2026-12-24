@@ -2,8 +2,8 @@
 the reading.  Needs numpy; no GPU, no solver: the held runs themselves are judged by PREREG_ATTITUDE3.md's bars.
 
 What is held: a body's mass, centre and pitch inertia are its body's and its sheets'; a moment is taken about the centre of mass; an
-upset of a hover grows as the closed form has it, and one that dies away has no time to double; the five machines that are held are
-the design, the design in two winds, and the design with its stroke shifted and enlarged; a design's numbers come out of its five runs
+upset of a hover grows as the closed form has it, and one that dies away has no time to double; the seven machines that are held are
+the design, the design in four winds, and the design with its stroke shifted and enlarged; a design's numbers come out of its seven runs
 as they were put in, brought to the hover by the square of the beat, and a run that could not be had gives no number.
 """
 from __future__ import annotations
@@ -53,28 +53,31 @@ def test_an_upset_of_a_hover_grows_as_the_closed_form_has_it():
     check("an upset that dies away has no time to double: none, not 0 and not a large number", a3.doubles(r, 40.0) is None and max(x.real for x in r) <= 1e-9)
 
 
-def test_the_five_machines_that_are_held():
+def test_the_seven_machines_that_are_held():
     D = t3.begin("alcid")
     up = np.array([-0.6, 0.0, 0.8])
     V = a3.variants(D, up)
     E = V[0][1]
-    check("the design as it is, in a wind from ahead and one from above, with its stroke shifted, and with a larger stroke", [n for n, _, _ in V] == ["hover", "ahead", "down", "shift", "more"] and V[1][1] is E and V[2][1] is E)
-    fwd = -V[1][2] / a3.WIND
-    check("  ahead is square to up, and where a pitch about +y leans the lift; the winds are a tenth of the tip's speed", abs(fwd @ up) < 1e-12 and np.allclose(np.cross([0, 1, 0], up), fwd) and np.allclose(V[2][2], a3.WIND * up) and not V[0][2].any() and not V[3][2].any())
-    s, m = V[3][1], V[4][1]
+    W = {n: w for n, _, w in V}
+    check("the design as it is, in winds from ahead and astern, from below and above, with its stroke shifted, and with a larger stroke", list(W) == ["hover", "ahead", "astern", "down", "up", "shift", "more"] and all(V[k][1] is E for k in range(5)))
+    fwd = -W["ahead"] / a3.WIND
+    check("  ahead is square to up, and where a pitch about +y leans the lift; the winds are a tenth of the tip's speed, each pair from opposite sides", abs(fwd @ up) < 1e-12 and np.allclose(np.cross([0, 1, 0], up), fwd)
+          and np.allclose(W["astern"], -W["ahead"]) and np.allclose(W["down"], a3.WIND * up) and np.allclose(W["up"], -W["down"]) and not W["hover"].any() and not W["shift"].any() and not W["more"].any())
+    s, m = V[5][1], V[6][1]
     check("  shifted, the middle of every sheet's flap is 0.1 radians on and nothing else is changed", all(np.allclose(s.root[k][:, 0, 0] - E.root[k][:, 0, 0], a3.SHIFT) and np.array_equal(s.root[k][:, 0, 1:], E.root[k][:, 0, 1:]) and np.array_equal(s.root[k][:, 1], E.root[k][:, 1]) and np.array_equal(s.act[k], E.act[k]) for k in d3.MEDIA))
     check("  larger, the swing of its flap is a tenth more and its middle where it was", all(np.allclose(m.root[k][:, 0, 1:], 1.1 * E.root[k][:, 0, 1:]) and np.array_equal(m.root[k][:, 0, 0], E.root[k][:, 0, 0]) and np.array_equal(m.root[k][:, 1], E.root[k][:, 1]) for k in d3.MEDIA))
 
 
-def _runs(D, up, lift, arm, Mu=0.0, turn=0.0, speed=1.0):
-    """Five held runs made up: it lifts ``lift`` weights along ``up`` on a line ``arm`` wing lengths ahead of its centre of mass."""
+def _runs(D, up, lift, arm, Mu=0.0, turn=0.0, speed=1.0, bend=0.0):
+    """Seven held runs made up: it lifts ``lift`` weights along ``up`` on a line ``arm`` wing lengths ahead of its centre of mass."""
     m, c, _ = a3.mass(D)
     W, y = m * a3.G, np.array([0.0, 1.0, 0.0])
     fwd = np.cross(y, up)
     F = lift * W * up
     at = lambda a: a * lift * W * D.size * y + np.cross(c, F)        # the moment about the body's centre that goes with that arm
     q = lambda F, M, w=np.zeros(3): dict(force=np.array(F, float), moment=np.array(M, float), wind=np.array(w, float), watt=1.0, beat=40.0, fine=True)
-    return dict(hover=q(F, at(arm)), ahead=q(F, at(arm) + Mu * speed * y, -speed * fwd), down=q(F, at(arm), speed * up), shift=q(F, at(arm + turn * a3.SHIFT)), more=q(1.1 * F, 1.1 * at(arm)))
+    return dict(hover=q(F, at(arm)), ahead=q(F, at(arm) + (Mu * speed + bend) * y, -speed * fwd), astern=q(F, at(arm) + (bend - Mu * speed) * y, speed * fwd), down=q(F, at(arm), speed * up), up=q(F, at(arm), -speed * up),
+                shift=q(F, at(arm + turn * a3.SHIFT)), more=q(1.1 * F, 1.1 * at(arm)))
 
 
 def test_a_designs_numbers_come_out_of_its_five_runs():
@@ -93,6 +96,9 @@ def test_a_designs_numbers_come_out_of_its_five_runs():
     check("a design that lifts four times its weight hovers at half the beat: its line of lift is where it was, what a wind does to it is half, and its upset takes fewer beats to double by less than it takes more seconds",
           abs(strong["hover_beat"] - 20.0) < 1e-9 and abs(strong["arm"] - 0.03) < 1e-9 and abs(strong["slopes"]["Mu"] - 1e-4) < 1e-12 and abs(strong["double"] / (np.log(2) / (a3.G * 1e-4 / I) ** (1 / 3) * 20.0) - 1.0) < 1e-6,
           f"{strong['hover_beat']:.0f} Hz, Mu {strong['slopes']['Mu']:.1e}, {strong['double']:.2f} beats")
+    bent = a3.read(D, up, _runs(D, up, lift=1.0, arm=0.03, Mu=2e-4, turn=-0.2, bend=1e-4))
+    check("a moment that also goes with the wind's square, alike from ahead and astern, leaves the slope as it was, and is told beside it: here half of the slope's own part",
+          abs(bent["slopes"]["Mu"] - 2e-4) < 1e-12 and abs(bent["bent"]["u"] - 0.5) < 1e-9 and r["bent"]["u"] < 1e-9, f"Mu {bent['slopes']['Mu']:.1e}, bent {bent['bent']['u']:.2f}")
     bad = _runs(D, up, 1.0, 0.03)
     bad["down"]["fine"] = False
     none = a3.read(D, up, bad)
@@ -102,7 +108,7 @@ def test_a_designs_numbers_come_out_of_its_five_runs():
 
 
 def main() -> int:
-    for t in (test_a_machines_mass_is_its_bodys_and_its_sheets, test_an_upset_of_a_hover_grows_as_the_closed_form_has_it, test_the_five_machines_that_are_held, test_a_designs_numbers_come_out_of_its_five_runs):
+    for t in (test_a_machines_mass_is_its_bodys_and_its_sheets, test_an_upset_of_a_hover_grows_as_the_closed_form_has_it, test_the_seven_machines_that_are_held, test_a_designs_numbers_come_out_of_its_five_runs):
         print("\n" + t.__name__[5:].replace("_", " "), flush=True)
         t()
     if FAILURES:
