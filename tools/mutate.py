@@ -435,10 +435,24 @@ MUTATIONS: tuple = (
         defect="the pitching moment's slope with speed is read against the hover alone: what goes with the wind's square is taken for slope (alcid, 12 cells: it differed 36 times between two winds)",
         suites=('test_attitude3::test_a_designs_numbers_come_out_of_its_seven_runs',), item="attitude"),
     Mutation(
+        id='attitude3-a-slope-that-is-another-in-half-the-wind-counts',
+        path='experiments/field/attitude3.py',
+        find='and (half is None or (agree is not None and agree <= AGREE)))',
+        replace=')',
+        defect="how fast an upset grows is told from a pitching slope that half the wind gives twice as steep: the check each design is held nine ways for",
+        suites=('test_attitude3::test_a_designs_numbers_come_out_of_its_seven_runs',), item="attitude"),
+    Mutation(
+        id='attitude3-a-reading-that-has-not-repeated-is-settled',
+        path='experiments/field/attitude3.py',
+        find='bool(abs(arm - before) <= REPEAT)',
+        replace='True',
+        defect="a design whose line of lift is still moving from one pair of beats to the next is told as settled (the butterfly at 16 cells: 0.020 wing lengths)",
+        suites=('test_attitude3::test_a_designs_numbers_come_out_of_its_seven_runs',), item="attitude"),
+    Mutation(
         id='attitude3-a-bent-moment-is-read-as-a-slope',
         path='experiments/field/attitude3.py',
-        find='straight = bool(b is not None and b <= BENT)',
-        replace='straight = True',
+        find='straight = bool(b is not None and b <= BENT and (',
+        replace='straight = bool((',
         defect="how fast an upset grows is told from a pitching moment that is no straight line in the wind: at 16 cells the alcid's slope had the other sign from 12 cells, with the two winds' moments nowhere near each other's mirror",
         suites=('test_attitude3::test_a_designs_numbers_come_out_of_its_seven_runs',), item="attitude"),
     Mutation(

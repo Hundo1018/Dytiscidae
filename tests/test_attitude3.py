@@ -63,6 +63,9 @@ def test_the_seven_machines_that_are_held():
     fwd = -W["ahead"] / a3.WIND
     check("  ahead is square to up, and where a pitch about +y leans the lift; the winds are a tenth of the tip's speed, each pair from opposite sides", abs(fwd @ up) < 1e-12 and np.allclose(np.cross([0, 1, 0], up), fwd)
           and np.allclose(W["astern"], -W["ahead"]) and np.allclose(W["down"], a3.WIND * up) and np.allclose(W["up"], -W["down"]) and not W["hover"].any() and not W["shift"].any() and not W["more"].any())
+    H = a3.variants(D, up, half=True)
+    check("  asked for, two more are held in half the wind from ahead and from astern, after the seven", [n for n, _, _ in H][:7] == list(W) and [n for n, _, _ in H][7:] == ["ahead_half", "astern_half"]
+          and np.allclose(H[7][2], 0.5 * W["ahead"]) and np.allclose(H[8][2], 0.5 * W["astern"]) and H[7][1] is H[0][1] and H[8][1] is H[0][1])
     s, m = V[5][1], V[6][1]
     check("  shifted, the middle of every sheet's flap is 0.1 radians on and nothing else is changed", all(np.allclose(s.root[k][:, 0, 0] - E.root[k][:, 0, 0], a3.SHIFT) and np.array_equal(s.root[k][:, 0, 1:], E.root[k][:, 0, 1:]) and np.array_equal(s.root[k][:, 1], E.root[k][:, 1]) and np.array_equal(s.act[k], E.act[k]) for k in d3.MEDIA))
     check("  larger, the swing of its flap is a tenth more and its middle where it was", all(np.allclose(m.root[k][:, 0, 1:], 1.1 * E.root[k][:, 0, 1:]) and np.array_equal(m.root[k][:, 0, 0], E.root[k][:, 0, 0]) and np.array_equal(m.root[k][:, 1], E.root[k][:, 1]) for k in d3.MEDIA))
@@ -104,6 +107,25 @@ def test_a_designs_numbers_come_out_of_its_seven_runs():
           bent["straight"] is False and bent["double"] is None and bent["gust"] is None and bent["dies_away"] is False and abs(bent["arm"] - 0.03) < 1e-9 and r["straight"] and not r["dies_away"], f"bent {bent['bent']['u']:.2f}")
     calm = a3.read(D, up, _runs(D, up, lift=1.0, arm=0.03, Mu=0.0, turn=-0.2))
     check("  a design on which no wind does anything is not read either: no slope, no straight line", calm["double"] is None and calm["dies_away"] is False)
+    def halved(Mu_half, **k):                                       # the same runs, and two in half the wind whose moments go with a slope of their own
+        g = _runs(D, up, lift=1.0, arm=0.03, Mu=2e-4, turn=-0.2, **k)
+        for n, sign in (("ahead_half", 1.0), ("astern_half", -1.0)):
+            g[n] = dict(g["hover"], moment=g["hover"]["moment"] + sign * Mu_half * 0.5 * np.array([0.0, 1.0, 0.0]), wind=0.5 * g["ahead" if sign > 0 else "astern"]["wind"])
+        return g
+    same, near, far = (a3.read(D, up, halved(x)) for x in (2e-4, 2.5e-4, 4e-4))
+    check("held in half the wind too, a slope that is the same there is read as before, and one a fifth off still is: both are told",
+          same["straight"] and abs(same["agree"]) < 1e-9 and abs(same["double"] - r["double"]) < 1e-9 and abs(same["Mu_half"] - 2e-4) < 1e-12 and near["straight"] and abs(near["agree"] - 0.2) < 1e-9 and r["agree"] is None and r["Mu_half"] is None, f"agree {near['agree']:.2f}")
+    check("  one that is twice as steep in half the wind is no slope: how fast an upset grows is not read, though the two whole winds mirror each other",
+          far["straight"] is False and far["double"] is None and far["gust"] is None and far["dies_away"] is False and abs(far["agree"] - 0.5) < 1e-9 and far["bent"]["u"] < 1e-9, f"agree {far['agree']:.2f}")
+    was = _runs(D, up, lift=1.0, arm=0.03, Mu=2e-4, turn=-0.2)
+    m_, c_, _ = a3.mass(D)
+    for arm_before, word in ((0.035, True), (0.045, False)):
+        was["hover"]["force_before"] = was["hover"]["force"]
+        was["hover"]["moment_before"] = arm_before * m_ * a3.G * D.size * np.array([0.0, 1.0, 0.0]) + np.cross(c_, was["hover"]["force"])
+        was["hover"]["windows"] = {"8": dict(force=was["hover"]["force"]), "6": dict(force=0.9 * was["hover"]["force"])}
+        q = a3.read(D, up, was)
+        check(f"{'the beats before the last had the lift`s line' if word else '  and'} {arm_before - 0.03:.3f} wing lengths off: {'settled' if word else 'not settled'}, and told with where it was",
+              q["settled"] is word and abs(q["arm_before"] - arm_before) < 1e-9 and abs(q["lift_weight_at"]["6"] - 0.9) < 1e-9 and abs(q["lift_weight_at"]["8"] - 1.0) < 1e-9 and r["settled"] is None and r["arm_before"] is None)
     bad = _runs(D, up, 1.0, 0.03)
     bad["down"]["fine"] = False
     none = a3.read(D, up, bad)
