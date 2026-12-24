@@ -36,7 +36,7 @@ import flow3 as f3                                                  # noqa: E402
 import trial3 as t3                                                 # noqa: E402
 
 G = 9.81
-WIND = 0.1                                                          # of the tip's mean speed: the wind a design is held in (typed)
+WIND = 0.05                                                         # of the tip's mean speed: the wind a design is held in (typed)
 SHIFT = 0.1                                                         # radians the middle of its stroke is shifted by (typed)
 MORE = 0.1                                                          # the share its stroke is made larger by (typed)
 TRIM = 0.3                                                          # radians of shift that count as within a design's reach (typed: a sixth of a stroke of 100 degrees)
