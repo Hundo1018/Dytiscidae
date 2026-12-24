@@ -70,6 +70,19 @@ def value(q):
     return q["worth"] if q.get("worth") is not None else (q.get("at_most") or 0.0) if "held" not in q else 0.0
 
 
+NOT_YET = t3.counts("leave", 0.0)                                   # what the sixth number counts for a design that has not been taken to the water's surface: what it counts for one that was, and left the water by nothing
+
+
+def ranked(q):
+    """What a design is ranked by among the designs of a start of which some have been taken to the water's surface: its worth with the way
+    out of the water as a sixth number (`trial3.six`).  One that has not been there is ranked as if it had left the water by nothing: it is not
+    said to have (its ``leave`` stays None), but it does not stand before one that was measured and made some of the way."""
+    if q.get("all") is not None:
+        return q["all"]
+    v = value(q)
+    return float((v ** 5 * NOT_YET) ** (1.0 / 6.0)) if v else 0.0
+
+
 def blocks(G):
     """[(the numbers of a block, both sheets' together)]; the machine's own numbers one by one."""
     out = [np.concatenate([np.arange(G.at[i, b].start, G.at[i, b].stop) for i in range(G.own)]) for b in g3.BLOCKS]
@@ -129,7 +142,8 @@ class Normal:
         return dict(m=self.m.tolist(), s=self.s, C=self.C.tolist(), ps=self.ps.tolist(), pc=self.pc.tolist())
 
     def load(self, r):
-        self.m, self.s, self.C, self.ps, self.pc = np.array(r["m"]), r["s"], np.array(r["C"]), np.array(r["ps"]), np.array(r["pc"])
+        more = lambda v, fill: np.concatenate([np.array(v, float), np.full(max(0, self.n - len(v)), fill)])       # (a state saved before the genome grew: the new numbers as a fresh search has them)
+        self.m, self.s, self.C, self.ps, self.pc = more(r["m"], 0.0), r["s"], more(r["C"], 1.0), more(r["ps"], 0.0), more(r["pc"], 0.0)
 
 
 # ---------------------------------------------------------------- the model
@@ -138,9 +152,10 @@ class Normal:
 SLOPE = np.zeros((5, g3.MACHINE))
 SLOPE[0, [0, 4]] = SLOPE[3, [1, 4]] = SLOPE[4, [1, 4]] = 2 * 0.15, 2 * 0.08
 SLOPE[1, 0], SLOPE[2, 1] = -0.15, 0.15
-_BLOCK = [*g3.BLOCKS, "air", "water", "hard", "mass", "size"]
-# and that what is done in water does not change what happens in air, nor the other way round: the blocks each of the five can depend on
-SEES = [[i for i, b in enumerate(_BLOCK) if not b.startswith("water" if c < 2 else "air")] for c in range(5)]
+_BLOCK = [*g3.BLOCKS, "air", "water", "hard", "mass", "size", "surface_delay", "surface_middle", "surface_sharp", "surface_phase"]
+# and that what is done in water does not change what happens in air, nor the other way round, and that how the drives change at the water's
+# surface changes neither: the blocks each of the five can depend on
+SEES = [[i for i, b in enumerate(_BLOCK) if not b.startswith(("water" if c < 2 else "air", "surface"))] for c in range(5)]
 
 
 def _d2(A, B):
@@ -302,8 +317,12 @@ class Kind:
                 x[a + 3] = r.uniform(3.0, 5.0)
         return x
 
+    def ashore(self):
+        """Whether any of its designs has been taken to the water's surface: from then on they are ranked with the sixth number (`ranked`)."""
+        return any(q.get("leave") is not None for q in self.Q)
+
     def good(self, k=6):
-        f = [q.get("worth") or 0.0 for q in self.Q]
+        f = [ranked(q) if q.get("worth") is not None else 0.0 for q in self.Q] if self.ashore() else [q.get("worth") or 0.0 for q in self.Q]
         return [int(i) for i in np.argsort(f)[::-1][:k] if f[int(i)] > 0]
 
     def known(self, c):
@@ -379,7 +398,7 @@ class Kind:
             self.X.append(np.asarray(x, float)); self.Q.append(q); self.how.append(h); self.round.append(r)
         use = [i for i, (h, _) in enumerate(asked) if not h.startswith("control") and h != "start"]
         if use:
-            f = [value(Q[i]) or -np.inf for i in use]
+            f = [(ranked(Q[i]) if self.ashore() else value(Q[i])) or -np.inf for i in use]
             if np.isfinite(f).sum() >= 2:
                 self.cma.learn(np.array([asked[i][1] for i in use]), np.array(f))
 
@@ -402,7 +421,8 @@ class Search:
         for q in rows:
             if q["round"] < self.round:
                 k = self.kinds[q["name"]]
-                k.X.append(np.array(q.pop("g"))); k.how.append(q["how"]); k.round.append(q["round"]); k.Q.append(q)
+                g = np.array(q.pop("g"), float)
+                k.X.append(np.pad(g, (0, max(0, k.G.n - len(g))))); k.how.append(q["how"]); k.round.append(q["round"]); k.Q.append(q)       # (zeros for numbers the genome did not have yet: `genome3.Genome.make`)
         self.models.p = [None if p is None or len(p) != 3 * len(SEES[c]) + 2 else np.array(p) for c, p in enumerate(done["models"])]
         for n, r in done["kinds"].items():
             self.kinds[n].cma.load(r["cma"])
@@ -428,7 +448,10 @@ class Search:
         t.write_text(json.dumps(dict(round=self.round, models=[None if p is None else np.asarray(p).tolist() for p in self.models.p], kinds={n: dict(cma=k.cma.state(), rng=k.rng.bit_generator.state) for n, k in self.kinds.items()})))
         t.replace(self.dir / "state.json")
 
-    def step(self, b, each=16, try_=None):
+    def step(self, b, each=16, try_=None, surface=0):
+        """A round: ``each`` designs of every start through the trial.  ``surface``: of every start so many of the round's designs, those worth
+        most among the ones that have all five numbers and a worth of at least what the start has hope for (`Kind.bar`), are then taken to the
+        water's surface (`trial3.ashore`)."""
         t = time.time()
         if self.round:
             self.models.learn(list(self.kinds.values()), self.rng)
@@ -441,7 +464,8 @@ class Search:
         D = [None if try_ else self.kinds[n].G.make(x) for n, _, x in jobs]
         bars = {n: k.bar() for n, k in self.kinds.items()}
         bar = [None if h.startswith("control") else bars[n] for n, h, _ in jobs]                   # (the control learns from nothing, so it pays for everything)
-        Q = try_(jobs, bar) if try_ else t3.trial(D, b, bar=bar, say=True, beats=s3.SHORT)
+        shore = [bars[n][1] if bars[n] else None for n, _, _ in jobs] if surface else None
+        Q = (try_(jobs, bar, shore, surface) if surface else try_(jobs, bar)) if try_ else t3.trial(D, b, bar=bar, say=True, beats=s3.SHORT, **(dict(parts=("air", "water", "cross"), shore=shore, beach=surface) if surface else {}))
         rows, k = [], 0
         for (n, h, x), d, q in zip(jobs, D, Q):
             if not try_:
@@ -456,6 +480,31 @@ class Search:
         self.round += 1
         self.save()
         self.say(time.time() - t, thought)
+
+    def ashore(self, b, most=6, try_=None):
+        """Of every start the ``most`` designs that are worth most and have not been to the water's surface are taken there, and what is known of
+        them is written back: the first time, so that a start's best are not ranked behind the first new design that has been."""
+        ready = lambda q: q.get("worth") is not None and q.get("leave") is None and (try_ is not None or q.get("air", {}).get("force") is not None)
+        jobs = [(n, i) for n, k in self.kinds.items() for i in sorted((i for i, q in enumerate(k.Q) if ready(q)), key=lambda i: -k.Q[i]["worth"])[:most]]
+        if not jobs:
+            return []
+        Q = [self.kinds[n].Q[i] for n, i in jobs]
+        rows = try_(jobs, Q) if try_ else t3.ashore([self.kinds[n].G.make(self.kinds[n].X[i]) for n, i in jobs], Q, b, say=True)
+        new = {}
+        for (n, i), q, r in zip(jobs, Q, rows):
+            q["cross"], q["leave"] = r, r["leave"]
+            t3.six(q)
+            new[n, i] = {k: q[k] for k in ("cross", "leave", "all")}
+        seen, out = {}, []
+        for v in self.log.read_text().splitlines():                 # the same rows in the same order, these with what is now known of them
+            if v:
+                r = json.loads(v)
+                i = seen[r["name"]] = seen.get(r["name"], -1) + 1
+                out.append(json.dumps(dict(r, **new[r["name"], i]), default=s3.plain) if (r["name"], i) in new else v)
+        t = self.dir / "designs.tmp"
+        t.write_text("".join(v + "\n" for v in out))
+        t.replace(self.log)
+        return jobs
 
     def say(self, s, thought=0.0):
         w = lambda how: [value(q) for k in self.kinds.values() for q, h, r in zip(k.Q, k.how, k.round) if h.startswith(how) and r == self.round - 1]
@@ -653,7 +702,12 @@ class Made:
 
     def __init__(self, kinds, seed, rough=0.35):
         r = np.random.default_rng(seed)
-        self.of, self.rng, self.rough = {}, r, rough
+        self.of, self.rng, self.rough, self.shore = {}, r, rough, {}
+        for n, k in kinds.items():                                  # the way out of the water: best at surface numbers of its own, and a little better with what swims and lifts well
+            m = k.G.at["machine"].start
+            best = np.zeros(k.G.n)
+            best[m + 5:m + 9] = r.choice([-1.0, 1.0], 4) * r.uniform(1.0, 2.5, 4)
+            self.shore[n] = best, float(r.uniform(-1.4, -0.7))
         for n, k in kinds.items():
             g, h = np.zeros((5, k.G.n)), np.zeros((5, k.G.n))
             for c, (loss, up) in enumerate(((0.1, 1), (0.6, 1), (0.2, 1), (0.7, -1), (0.2, 1))):
@@ -668,7 +722,13 @@ class Made:
             w = r.normal(size=(5, 60, k.G.n)) / 4.0                 # and ripples that no model learns from so few
             self.of[n] = g, h, np.log([1.3, 0.05, 0.3, 0.3, 2.0]) + 0.3 * r.normal(size=5), w, r.uniform(0, 2 * np.pi, (5, 60))
 
-    def __call__(self, jobs, bar):
+    def leave(self, n, x, q):
+        """What a design leaves the water by: 1 and more only near its start's best surface numbers."""
+        best, low = self.shore[n]
+        m = slice(len(x) - 4, len(x))
+        return float(np.exp(low + 0.9 - 0.25 * ((x[m] - best[m]) ** 2).sum() + 0.3 * np.log(max(q["lift_weight"], 1e-6)) + 0.03 * self.rng.normal()))
+
+    def __call__(self, jobs, bar, shore=None, beach=None):
         out = []
         for (n, _, x), hope in zip(jobs, bar):
             g, h, y, w, o = self.of[n]
@@ -679,6 +739,11 @@ class Made:
                 if q["at_most"] < hope[1]:
                     q.update(speed=None, metre=None, pull_weight=None, worth=None)
             out.append(dict(q, worth=t3.worth(q)))
+        if shore is not None:
+            for j in t3.taken([n for n, _, _ in jobs], [q["worth"] for q in out], shore, beach):
+                out[j]["leave"] = self.leave(jobs[j][0], np.asarray(jobs[j][2], float), out[j])
+            for q in out:
+                t3.six(q)
         return out
 
 

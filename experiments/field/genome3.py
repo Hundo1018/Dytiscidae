@@ -10,7 +10,9 @@ that a designer would call small but would notice.  For each sheet (the two of a
   mount      6 place and turn, 1 how far out it is held
   drives    for air and for water: 10 of the held rows (flap and lead: steady, cos, sin and their doubles), 45 muscles (bend, twist, camber; three
             places along the span; the same five)
-  machine    5, speed in air and in water, stiffness, mass, and how long the wing is (the body stays as it is: 10 g)
+  machine    5, speed in air and in water, stiffness, mass, and how long the wing is (the body stays as it is: 10 g); and 4 for the water's
+            surface (`cross3.Sea`): how long its drives take to follow how wet its sheets are, at what wetness and how sharply they go from
+            one set to the other, and where in its beat it starts
 
 A piece that hangs on nothing is no part of the machine: `trim` takes it away.  `count` counts openings and lobes.
 
@@ -29,7 +31,7 @@ import design3 as d3                                                # noqa: E402
 import trial3 as t3                                                 # noqa: E402
 
 BLOCKS = dict(edge=35, holes=15, plan=3, bulge=20, form=4, mass=12, stiff=14, mount=7, air_root=10, water_root=10, air_act=45, water_act=45)
-MACHINE = 5                                                         # log speed in air, in water, log stiffness, log mass, log wing length
+MACHINE = 9                                                         # log speed in air, in water, log stiffness, log mass, log wing length; at the surface: log delay, middle and sharpness of the change of drives, phase at the start
 
 
 def bumps(n, u):
@@ -108,8 +110,11 @@ class Genome:
 
     def make(self, g):
         g = np.asarray(g, float)
+        g = np.pad(g, (0, max(0, self.n - len(g))))                 # (a design of before 2026-12-24 has no numbers for the surface: zeros, the rule as it was written then)
         D = self.base.copy()
         m = g[self.at["machine"]]
+        middle, wide = float(np.clip(0.5 + 0.1 * m[6], 0.05, 0.95)), float(np.clip(np.exp(-0.35 * m[7]), 0.05, 1.0))
+        D.switch = (float(np.exp(0.35 * np.clip(m[5], -4, 4))), middle - 0.5 * wide, wide, float(0.1 * np.clip(m[8], -5, 5)))
         D.speed = dict(air=D.speed["air"] * np.exp(0.15 * np.clip(m[0], -6, 6)), water=D.speed["water"] * np.exp(0.15 * np.clip(m[1], -6, 6)))
         D.hard *= np.exp(0.4 * np.clip(m[2], -10, 10))
         D.areal *= np.exp(0.15 * np.clip(m[3], -6, 6))

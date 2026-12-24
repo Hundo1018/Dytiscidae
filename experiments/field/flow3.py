@@ -128,15 +128,16 @@ class Cpu:
     """`flow3.h` by g++, called through ctypes; arrays are numpy's."""
     name = "cpu"
 
-    def __init__(self, pack=0, defines=(), sheets=2):
+    def __init__(self, pack=0, defines=(), sheets=2, sources=("flow3.h",)):
+        """``sources``: the file that is built, then the files it takes in (for cross3.py: cross3.h, surf3.h, flow3.h)."""
         self.sheets, defines = sheets, (*defines, f"-DSHEETS={sheets}")
-        src = (HERE / "flow3.h").read_text()
+        src = "".join((HERE / n).read_text() for n in sources)
         flags = ["-std=c++17", "-O3", "-march=native", "-ffast-math", "-fno-unsafe-math-optimizations", "-fopenmp", "-shared", "-fPIC", f"-DPACK={pack}", *defines]
         tag = hashlib.sha256((src + str(flags)).encode()).hexdigest()[:16]
-        so = Path(os.environ.get("FLOW3_CACHE", tempfile.gettempdir())) / f"flow3_{pack}_{tag}.so"
+        so = Path(os.environ.get("FLOW3_CACHE", tempfile.gettempdir())) / f"{Path(sources[0]).stem}_{pack}_{tag}.so"
         if not so.exists():
             with tempfile.TemporaryDirectory() as d:
-                (Path(d) / "a.cpp").write_text('#include "flow3.h"\n')
+                (Path(d) / "a.cpp").write_text(f'#include "{sources[0]}"\n')
                 out = Path(d) / "a.so"
                 subprocess.run(["g++", *flags, f"-I{HERE}", str(Path(d) / "a.cpp"), "-o", str(out)], check=True)
                 own = so.with_suffix(f".{os.getpid()}")

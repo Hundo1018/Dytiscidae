@@ -780,9 +780,22 @@ HD void nudge(char* buf, i64 tile, int c, V3 v) { float* b = (float*)(buf + tile
 #endif
 
 // an impulse p at x, on the eight nodes around it.  Returns 0 if some of it falls outside the box
+// (SEA, where water and air stand in one box (cross3.h) and a node may weigh a thousandth of the next: each node takes by its weight, so that
+// all eight gain the same velocity; in a fluid of one density that is the same as without.  A node of no mass takes nothing.)
 HD int deposit(const Level& L, const Sym& Y, i64 base, char* buf, V3 x, V3 p) {
     int i0 = (int)floorf(x.x), j0 = (int)floorf(x.y), k0 = (int)floorf(x.z), ok = 1;
     float a = x.x - i0, b = x.y - j0, c = x.z - k0;
+#ifdef SEA
+    float heavy = 0.0f, all = 0.0f;
+    for (int o = 0; o < 8; o++) {
+        int i = i0 + (o & 1), j = j0 + ((o >> 1) & 1), k = k0 + (o >> 2), tile, q;
+        float g = ((o & 1) ? a : 1 - a) * (((o >> 1) & 1) ? b : 1 - b) * ((o >> 2) ? c : 1 - c), R[9];
+        if (g <= 0.0f || !into(L, Y, i, j, k, R) || on_rim(L, Y, i, j, k)) continue;
+        locate(L, i, j, k, tile, q);
+        heavy += g * mass_at(buf, base + tile, q); all += g;
+    }
+    const float light = heavy > 0.0f ? all / heavy : 0.0f;
+#endif
     for (int o = 0; o < 8; o++) {
         int i = i0 + (o & 1), j = j0 + ((o >> 1) & 1), k = k0 + (o >> 2), tile, q;
         float g = ((o & 1) ? a : 1 - a) * (((o >> 1) & 1) ? b : 1 - b) * ((o >> 2) ? c : 1 - c), R[9];
@@ -790,7 +803,11 @@ HD int deposit(const Level& L, const Sym& Y, i64 base, char* buf, V3 x, V3 p) {
         if (!into(L, Y, i, j, k, R) || on_rim(L, Y, i, j, k)) { ok = 0; continue; }
         V3 v = g * turn(R, p);
         locate(L, i, j, k, tile, q);
+#ifdef SEA
+        float im = mass_at(buf, base + tile, q) > 0.0f ? light : 0.0f;
+#else
         float im = 1.0f / mass_at(buf, base + tile, q);
+#endif
         nudge(buf, base + tile, q, im * v);
         // a node on a plane of images also gets what the image leaves there
         int I[3] = {i, j, k};
@@ -810,19 +827,32 @@ HD int deposit(const Level& L, const Sym& Y, i64 base, char* buf, V3 x, V3 p) {
     }
     return ok;
 }
-// the fluid's velocity at x
+// the fluid's velocity at x  (SEA: each node counts by its weight, as it takes in `deposit`)
 HD V3 sample(const Level& L, const Sym& Y, i64 base, const char* buf, V3 x) {
     int i0 = (int)floorf(x.x), j0 = (int)floorf(x.y), k0 = (int)floorf(x.z);
     float a = x.x - i0, b = x.y - j0, c = x.z - k0;
     V3 u = v3(0, 0, 0);
+#ifdef SEA
+    float heavy = 0.0f, all = 0.0f;
+#endif
     for (int o = 0; o < 8; o++) {
         int i = i0 + (o & 1), j = j0 + ((o >> 1) & 1), k = k0 + (o >> 2), tile, q;
         float g = ((o & 1) ? a : 1 - a) * (((o >> 1) & 1) ? b : 1 - b) * ((o >> 2) ? c : 1 - c), R[9];
         if (g <= 0.0f || !into(L, Y, i, j, k, R)) continue;
         locate(L, i, j, k, tile, q);
+#ifdef SEA
+        float m = g * mass_at(buf, base + tile, q);
+        heavy += m; all += g;
+        u = u + m * back(R, vel(buf, base + tile, q));
+#else
         u = u + g * back(R, vel(buf, base + tile, q));
+#endif
     }
+#ifdef SEA
+    return heavy > 0.0f ? (all / heavy) * u : v3(0, 0, 0);
+#else
     return u;
+#endif
 }
 
 // marker p of a shell: its cell's corner point, the place in the cell, and the cubic and linear weights

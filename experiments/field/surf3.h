@@ -209,20 +209,106 @@ HD void sea_share(const Level& L, const Sym& Y, const Sea& S, float rest, i64 at
     S.n[at] = m;
 }
 
+// what is over when a changed node finds no face node beside it is shared among all the face nodes of its design in the next step.
+//   rest [2] (double): what is still to be shared, and how much has been shared so far;  grav[3]: what each face node takes
+HD void sea_rest(const i64* sums, float* grav, double* rest) {
+    double lost = (double)sums[0] / MF + rest[0], faces = (double)sums[1] / 1048576.0;
+    if (faces > 0.0) { grav[3] = (float)(lost / (faces > 1.0 ? faces : 1.0)); rest[1] += lost < 0 ? -lost : lost; rest[0] = 0.0; }
+    else { grav[3] = 0.0f; rest[0] = lost; }
+}
+
 // ---------------------------------------------------------------- a rigid body that does not turn
-// its shape: 0 none, 1 a box, 2 an ellipsoid, 3 a cylinder along y; half-axes a, b, c; the share of a cell it covers, from 4 x 4 x 4 points
-struct Rigid { int shape; float x, y, z, u, v, w, a, b, c; };
+// its shape: 0 none, 1 a box, 2 an ellipsoid, 3 a cylinder along y; half-axes a, b, c along its own axes, which stand turned about y by its lean
+// (nose down, as `design3.turn_y` turns a machine's body); the share of a cell it covers, from 4 x 4 x 4 points
+struct Rigid { int shape; float x, y, z, u, v, w, a, b, c, co, si; };
+HD float reach_of(const Rigid& B, int axis) { float m = B.a > B.c ? B.a : B.c; return axis == 1 ? B.b : B.si == 0.0f ? (axis == 0 ? B.a : B.c) : m; }      // how far it goes along x, y, z at most
 HD float covered(const Rigid& B, int i, int j, int k) {
     float dx = i - B.x, dy = j - B.y, dz = k - B.z;
-    if (fabsf(dx) > B.a + 1 || fabsf(dy) > B.b + 1 || fabsf(dz) > B.c + 1) return 0.0f;
+    if (fabsf(dx) > reach_of(B, 0) + 1 || fabsf(dy) > B.b + 1 || fabsf(dz) > reach_of(B, 2) + 1) return 0.0f;
     int n = 0;
     for (int p = 0; p < 64; p++) {
-        float x = (dx + ((p & 3) + 0.5f) * 0.25f - 0.5f) / B.a, y = (dy + (((p >> 2) & 3) + 0.5f) * 0.25f - 0.5f) / B.b, z = (dz + ((p >> 4) + 0.5f) * 0.25f - 0.5f) / B.c;
+        float X = dx + ((p & 3) + 0.5f) * 0.25f - 0.5f, Z = dz + ((p >> 4) + 0.5f) * 0.25f - 0.5f;
+        float x = (B.co * X + B.si * Z) / B.a, y = (dy + (((p >> 2) & 3) + 0.5f) * 0.25f - 0.5f) / B.b, z = (B.co * Z - B.si * X) / B.c;
         n += B.shape == 1 ? fabsf(x) <= 1 && fabsf(y) <= 1 && fabsf(z) <= 1 : B.shape == 2 ? x * x + y * y + z * z <= 1 : x * x + z * z <= 1 && fabsf(y) <= 1;
     }
     return n / 64.0f;
 }
-HD Rigid body_of(const float* b) { Rigid B = {(int)b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9]}; return B; }
+HD Rigid body_of(const float* b) { Rigid B = {(int)b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], cosf(b[10]), sinf(b[10])}; return B; }
+
+// ---- the body's cells for where it now stands, in four passes (8 .. 11), each reading what the one before left:
+//   decide   which nodes it takes and which it leaves, all from the kinds as they are (into `next`, `n` and `mark`; a node it leaves gets its
+//            numbers from the wet nodes beside it, into `dst`);   apply   they change
+//   face     no water node is left touching the gas (gas does not change here, so each node can be done where it stands)
+//   sliver   the body's cells are whole cells, its true edge lies up to half a cell off: the water in that sliver is lift that the cells miss
+// (`c_place` below is the same on this machine alone, node after node: surf3.py's tank uses it.)
+HD int near_body(const Level& L, const Rigid& B, int i, int j, int k, int pad) {
+    float c[3] = {B.x, B.y, B.z}, r[3] = {reach_of(B, 0), B.b, reach_of(B, 2)};
+    int N[3] = {L.NX, L.NY, L.NZ}, q[3] = {i, j, k};
+    for (int a = 0; a < 3; a++) {
+        float l = c[a] - r[a] - pad, h = c[a] + r[a] + pad;
+        int lo = l < 0 ? 0 : (int)floorf(l), hi = h > N[a] - 1 ? N[a] - 1 : (int)ceilf(h);
+        if (q[a] < lo || q[a] > hi) return 0;
+    }
+    return 1;
+}
+HD void place_decide(const Level& L, const Sym& Y, const Sea& S, const Rigid& B, i64* sums, i64 at, int i, int j, int k) {
+    if (!B.shape || !near_body(L, B, i, j, k, 2)) return;
+    int tile = (int)(at / NC), c = (int)(at % NC), kind = S.kind[at];
+    float e = covered(B, i, j, k), h = share_of(Y, i, j, k);
+    S.next[at] = 255; S.mark[at] = 0;
+    if (e >= 0.5f && kind != S_BODY) {
+        if (kind & 3) addl(sums + 5, (i64)((double)(h * S.m[at]) * MF));
+        S.next[at] = S_BODY; S.n[at] = 0.0f;
+    } else if (e < 0.5f && kind == S_BODY) {
+        float n = 0, r = 0, f = 0;
+        int gas = 0;
+        for (int q = 0; q < 27; q++) if (q != 13) {
+            i64 nb;
+            int p = q, ii = i + dirs(q, 0), jj = j + dirs(q, 1), kk = k + dirs(q, 2);
+            if (!beside(L, Y, ii, jj, kk, nb, p)) continue;
+            int kn = S.kind[nb];
+            if (kn == S_GAS) gas = 1;
+            if (!(kn & 3) || covered(B, ii, jj, kk) >= 0.5f) continue;
+            float rn = mass_at(S.src, nb / NC, (int)(nb % NC));
+            n += 1; r += rn - 1.0f; f += fill_of(kn, S.m[nb], rn);
+        }
+        if (n > 0) { r /= n; f /= n; }
+        int to = n == 0 ? S_GAS : gas ? S_FACE : S_WATER;
+        St t = {n > 0 ? r : 0.0f, B.u, B.v, B.w, 0, 0, 0, 0, 0, 0};
+        float m = to == S_WATER ? 1.0f + r : to == S_FACE ? (1.0f + r) * f : 0.0f;
+        addl(sums + 6, (i64)((double)(h * m) * MF));
+        S.next[at] = (unsigned char)to; S.n[at] = m; S.mark[at] = 1;
+        put(S.dst, tile, c, t);
+    }
+}
+HD void place_apply(const Level& L, const Sea& S, const Rigid& B, i64 at, int i, int j, int k) {
+    if (!B.shape || !near_body(L, B, i, j, k, 2) || S.next[at] == 255) return;
+    S.kind[at] = S.next[at]; S.m[at] = S.n[at];
+    if (S.mark[at]) put(S.src, at / NC, (int)(at % NC), get(S.dst, at / NC, (int)(at % NC)));
+}
+HD void place_face(const Level& L, const Sym& Y, const Sea& S, const Rigid& B, i64 at, int i, int j, int k) {
+    if (!B.shape || !near_body(L, B, i, j, k, 4)) return;
+    if (S.kind[at] == S_WATER && round_(L, Y, S.kind, i, j, k, S_GAS)) S.kind[at] = S_FACE;
+}
+HD void place_sliver(const Level& L, const Sym& Y, const Sea& S, const Rigid& B, i64* sums, i64 at, int i, int j, int k) {
+    if (!B.shape || !near_body(L, B, i, j, k, 2)) return;
+    int kind = S.kind[at];
+    float dd = covered(B, i, j, k) - (kind == S_BODY ? 1.0f : 0.0f);
+    if (dd == 0.0f) return;
+    float wet;
+    if (kind != S_BODY) wet = fill_of(kind, S.m[at], mass_at(S.src, at / NC, (int)(at % NC)));
+    else {
+        float n = 0, f = 0;
+        for (int q = 0; q < 27; q++) if (q != 13) {
+            i64 nb;
+            int p = q;
+            if (!beside(L, Y, i + dirs(q, 0), j + dirs(q, 1), k + dirs(q, 2), nb, p) || S.kind[nb] == S_BODY) continue;
+            n += 1; f += fill_of(S.kind[nb], S.m[nb], mass_at(S.src, nb / NC, (int)(nb % NC)));
+        }
+        wet = n > 0 ? f / n : 0.0f;
+    }
+    addl(sums + 7, (i64)((double)(share_of(Y, i, j, k) * dd * wet) * MF));
+}
 
 // ---------------------------------------------------------------- the passes, here and on the card
 HD Sea sea_of(const Sea& S, const Level& L, int d) {
@@ -230,11 +316,34 @@ HD Sea sea_of(const Sea& S, const Level& L, int d) {
     Sea R = {S.src + t * TILE_BYTES, S.dst + t * TILE_BYTES, S.kind + n, S.next + n, S.mark + n, S.keep + n, S.busy + t, S.m + n, S.n + n, S.F + 27 * n, S.give + n};
     return R;
 }
-// one pass over a node of design d.  ``grav`` [4]: gravity, and what each face node takes of the rest;  ``bodies`` [16]: shape, place, velocity, half-axes
+// which tiles have anything to do (`busy`): 1 wet nodes in it; 2 a face node in it or in a tile beside it (round the box too: more than is
+// needed, never less); 4 a face node in it
+HD void scan_one(const Sea& S, int t) {
+    int wet = 0, f = 0;
+    const unsigned char* k = S.kind + (i64)t * NC;
+    for (int c = 0; c < NC; c++) { wet |= k[c] & 3; f |= k[c] & S_FACE; }
+    S.busy[t] = (unsigned char)((wet ? 1 : 0) | (f ? 4 : 0));
+}
+HD void scan_two(const Level& L, const Sea& S, int t) {
+    int x = t % L.nx, y = (t / L.nx) % L.ny, z = t / (L.nx * L.ny);
+    for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) for (int c = -1; c <= 1; c++)
+        if (S.busy[((z + c + L.nz) % L.nz * L.ny + (y + b + L.ny) % L.ny) * L.nx + (x + a + L.nx) % L.nx] & 4) { S.busy[t] |= 2; return; }
+}
+// a tile with nothing to do in a pass: what the pass leaves behind there all the same.  (The body's passes look where the body is themselves.)
+HD int sea_idle(int pass, const Sea& S, int tile, i64 at) {
+    int busy = S.busy[tile];
+    if (pass >= 8) return 0;
+    if (pass <= 1 || pass == 7) { if (busy & 1) return 0; if (pass == 1) S.n[at] = 0.0f; return 1; }
+    if (busy & 2) return 0;                                    // no face node near: nothing is marked, nothing changes
+    if (pass == 2) { S.mark[at] = 0; S.give[at] = 0.0f; } else if (pass == 3) S.keep[at] = 0; else if (pass == 4) S.next[at] = S.kind[at];
+    return 1;
+}
+// one pass over a node of design d.  ``grav`` [4]: gravity, and what each face node takes of the rest;  ``b``: the design's ``bodies`` [16]
+// (shape, place, velocity, half-axes, lean in radians) from its place on
 HD void sea_node(int pass, const Level& L, const Sym& Y, const Sea& S, const float* g, const float* b, i64* sums, int tile, int c) {
     int i = (tile % L.nx) * TX + (c & 7), j = (tile / L.nx) % L.ny * TY + ((c >> 3) & 7), k = tile / (L.nx * L.ny) * TZ + (c >> 6);
-    if (!inside(L, i, j, k)) return;
     i64 at = (i64)tile * NC + c;
+    if (sea_idle(pass, S, tile, at) || !inside(L, i, j, k)) return;
     if (pass == 0) sea_post(L, S, g, at);
     else if (pass == 1) sea_move(L, Y, S, g, b, sums, at, i, j, k);
     else if (pass == 2) sea_mark(L, Y, S, at, i, j, k);
@@ -243,14 +352,28 @@ HD void sea_node(int pass, const Level& L, const Sym& Y, const Sea& S, const flo
     else if (pass == 5) sea_count(L, Y, S, sums, at, i, j, k);
     else if (pass == 6) sea_share(L, Y, S, g[3], at, i, j, k);
     else if (pass == 7) sea_link(L, Y, S, sums, at, i, j, k);
+    else if (pass == 8) place_decide(L, Y, S, body_of(b - 1), sums, at, i, j, k);
+    else if (pass == 9) place_apply(L, S, body_of(b - 1), at, i, j, k);
+    else if (pass == 10) place_face(L, Y, S, body_of(b - 1), at, i, j, k);
+    else if (pass == 11) place_sliver(L, Y, S, body_of(b - 1), sums, at, i, j, k);
 }
 
 #ifdef __CUDACC__
-// (not tried: the card's driver is not written; `busy` is not used there, and a body's cells would have to be placed there too)
+// a block a tile, a thread a node
 extern "C" __global__ void g_sea(int pass, const Level L0, const Sym* Y, const Sea S, const float* fars, const float* grav, const float* bodies, i64* sums) {
     int d = blockIdx.x / L0.nt;
     const Level L = of_design(L0, fars + FAR * d);
     sea_node(pass, L, Y[d], sea_of(S, L, d), grav + 4 * d, bodies + 16 * d + 1, sums + SEA_SUMS * d, blockIdx.x % L0.nt, threadIdx.x);
+}
+// a thread a tile
+extern "C" __global__ void g_scan(int part, const Level L, const Sea S, int designs) {
+    i64 q = (i64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (q >= (i64)designs * L.nt) return;
+    if (part) scan_two(L, sea_of(S, L, (int)(q / L.nt)), (int)(q % L.nt)); else scan_one(sea_of(S, L, (int)(q / L.nt)), (int)(q % L.nt));
+}
+extern "C" __global__ void g_rest(const i64* sums, float* grav, double* rest, int designs) {
+    int d = blockIdx.x * blockDim.x + threadIdx.x;
+    if (d < designs) sea_rest(sums + SEA_SUMS * d, grav + 4 * d, rest + 2 * d);
 }
 #else
 #include <vector>
@@ -261,25 +384,10 @@ extern "C" {
 
 int c_sea_sizes(int* n) { n[0] = (int)sizeof(Sea); n[1] = SEA_SUMS; n[2] = TILE_BYTES; return (int)sizeof(Level); }
 
-// which tiles have anything to do: 1 wet nodes in it; 2 a face node in it or in a tile beside it (round the box too: more than is needed, never less)
 void c_scan(const Level* L, const Sea* S0, int designs) {
-    for (int d = 0; d < designs; d++) {
-        Sea S = sea_of(*S0, *L, d);
-        std::vector<unsigned char> face(L->nt);
+    for (int part = 0; part < 2; part++)
 #pragma omp parallel for schedule(static)
-        for (int t = 0; t < L->nt; t++) {
-            int wet = 0, f = 0;
-            const unsigned char* k = S.kind + (i64)t * NC;
-            for (int c = 0; c < NC; c++) { wet |= k[c] & 3; f |= k[c] & S_FACE; }
-            S.busy[t] = wet ? 1 : 0;
-            face[t] = f ? 1 : 0;
-        }
-        for (int t = 0; t < L->nt; t++) if (face[t]) {
-            int x = t % L->nx, y = (t / L->nx) % L->ny, z = t / (L->nx * L->ny);
-            for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) for (int c = -1; c <= 1; c++)
-                S.busy[((z + c + L->nz) % L->nz * L->ny + (y + b + L->ny) % L->ny) * L->nx + (x + a + L->nx) % L->nx] |= 2;
-        }
-    }
+        for (int q = 0; q < designs * L->nt; q++) { const Sea S = sea_of(*S0, *L, q / L->nt); if (part) scan_two(*L, S, q % L->nt); else scan_one(S, q % L->nt); }
 }
 
 void c_sea(int pass, const Level* L0, const Sym* Y, const Sea* S0, const float* fars, const float* grav, const float* bodies, i64* sums, int designs) {
@@ -292,16 +400,6 @@ void c_sea(int pass, const Level* L0, const Sym* Y, const Sea* S0, const float* 
             int d = b / L0->nt, t = b % L0->nt;
             const Level L = of_design(*L0, fars + FAR * d);
             Sea S = sea_of(*S0, L, d);
-            int busy = S.busy[t];
-            i64 n = (i64)t * NC;
-            if (pass <= 1 || pass == 7) {
-                if (!(busy & 1)) { if (pass == 1) memset(S.n + n, 0, NC * sizeof(float)); continue; }
-            } else if (!(busy & 2)) {                           // no face node near: nothing is marked, nothing changes
-                if (pass == 2) { memset(S.mark + n, 0, NC); memset(S.give + n, 0, NC * sizeof(float)); }
-                else if (pass == 3) memset(S.keep + n, 0, NC);
-                else if (pass == 4) memcpy(S.next + n, S.kind + n, NC);
-                continue;
-            }
             for (int c = 0; c < NC; c++) sea_node(pass, L, Y[d], S, grav + 4 * d, bodies + 16 * d + 1, mine.data() + SEA_SUMS * d, t, c);
         }
 #pragma omp critical
@@ -312,7 +410,7 @@ void c_sea(int pass, const Level* L0, const Sym* Y, const Sea* S0, const float* 
 // The body's cells for where it now stands, of one design, in place: a cell it takes drops its water, a cell it leaves is filled from the wet
 // cells beside it (all from the kinds as they were), and no water node is left touching the gas.  box [6]: the nodes looked at
 static void bbox(const Level& L, const Rigid& B, int* lo, int* hi, int pad) {
-    float c[3] = {B.x, B.y, B.z}, r[3] = {B.a, B.b, B.c};
+    float c[3] = {B.x, B.y, B.z}, r[3] = {reach_of(B, 0), B.b, reach_of(B, 2)};
     int N[3] = {L.NX, L.NY, L.NZ};
     for (int a = 0; a < 3; a++) {
         float l = c[a] - r[a] - pad, h = c[a] + r[a] + pad;
@@ -320,6 +418,8 @@ static void bbox(const Level& L, const Rigid& B, int* lo, int* hi, int pad) {
         hi[a] = h > N[a] - 1 ? N[a] - 1 : (int)ceilf(h);
     }
 }
+void c_rest(const i64* sums, float* grav, double* rest, int designs) { for (int d = 0; d < designs; d++) sea_rest(sums + SEA_SUMS * d, grav + 4 * d, rest + 2 * d); }
+
 void c_place(const Level* L0, const Sym* Ys, const Sea* S0, const float* fars, const float* bodies, i64* sums_, int d) {
     const Level L = of_design(*L0, fars + FAR * d);
     const Sym& Y = Ys[d];
@@ -401,6 +501,7 @@ void c_place(const Level* L0, const Sym* Ys, const Sea* S0, const float* fars, c
     }
     sums[7] += (i64)(sliver * MF);
 }
+void c_places(const Level* L, const Sym* Y, const Sea* S, const float* fars, const float* bodies, i64* sums, int designs) { for (int d = 0; d < designs; d++) c_place(L, Y, S, fars, bodies, sums, d); }
 
 }
 #endif

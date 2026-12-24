@@ -104,6 +104,9 @@ def test_the_models_slope_and_what_it_may_look_at():
     y[k.G.at["machine"].start + 1] += 2.0
     a, b = M(x[None])[0], M(y[None])[0]
     check("what is done in water changes nothing it says of the air", np.allclose(a[:2], b[:2]) and not np.allclose(a[2:], b[2:]))
+    y = x.copy()
+    y[k.G.at["machine"].start + 5:k.G.at["machine"].start + 9] += [2.0, -2.0, 1.5, 2.5]
+    check("how the drives change at the water's surface changes nothing it says of the five numbers", np.allclose(a, M(y[None])[0]), f"{np.abs(a - M(y[None])[0]).max():.1e}")
 
 
 def test_it_goes_on_where_it_stood():
@@ -219,6 +222,48 @@ def test_a_design_is_confirmed_only_if_two_grids_agree():
     check("one that neither grid gives is left out; a design with no number at all is not confirmed", t3.settled(dry, dry)["ok"] and not t3.settled({}, {})["ok"])
     R = [dict(name="a", index=0, worth=0.2), dict(name="a", index=3, worth=0.5), dict(name="b", index=1, worth=None), dict(name="b", index=2, worth=0.1)]
     check("the gate takes of each start the design that is worth most", [(q["name"], q["index"]) for q in v3.bests(R)] == [("a", 3), ("b", 2)])
+
+
+def test_designs_that_have_been_to_the_waters_surface_are_ranked_with_the_sixth_number():
+    def q(lift, **k):
+        d = dict(zip(t3.FIVE, (lift, 0.3, 0.5, 0.05, 1.0)))
+        return t3.six(dict(d, worth=t3.worth(d), held={}, **k))
+    a, b, c, e = q(2.0), q(1.0, leave=0.5), q(1.0, leave=0.0), q(1.0)
+    check("a design that has not been to the surface has no sixth number and no worth with it", a["leave"] is None and a["all"] is None and e["all"] is None)
+    check("one that has been has both, the worth of six the geometric mean of what the six count", abs(b["all"] - float(np.exp(np.mean(np.log([t3.counts(k, b[k]) for k in t3.SIX]))))) < 1e-12 and b["all"] < 1, f"{b['all']:.3f}")
+    check("one that came half way out stands before a better design that has not been there", v3.ranked(b) > v3.ranked(a) > 0, f"{v3.ranked(b):.3f} against {v3.ranked(a):.3f}")
+    check("one that was there and left the water by nothing stands where one of the same worth that has not been there stands: no better", abs(v3.ranked(c) / v3.ranked(e) - 1) < 1e-9, f"{v3.ranked(c):.4f}, {v3.ranked(e):.4f}")
+    K = v3.Kind("alcid", 1)
+    K.tell([("cma", np.zeros(K.G.n))] * 3, [q(2.0), q(1.5), q(1.0)], 0)
+    check("a start none of whose designs has been to the surface ranks them by their worth of five", not K.ashore() and K.good(3) == [0, 1, 2], str(K.good(3)))
+    K.Q[2].update(leave=0.5)
+    t3.six(K.Q[2])
+    check("once one has been, it is ranked with its sixth number, before those that have not", K.ashore() and K.good(3) == [2, 0, 1], str(K.good(3)))
+
+
+def test_the_search_learns_the_numbers_of_the_surface():
+    """On made-up landscapes whose sixth number is best at surface numbers of its own (`evolve3.Made.leave`): a search that takes its designs
+    to the surface ends with designs that leave the water further than they did when it began."""
+    import tempfile
+    S = v3.Search(tempfile.mkdtemp(), ["alcid", "hawkmoth"], seed=3)
+    made = v3.Made(S.kinds, 3)
+    for _ in range(4):
+        S.step(None, 12, made)
+    first = S.ashore(None, 6, lambda jobs, Q: [dict(leave=made.leave(n, S.kinds[n].X[i], q)) for (n, i), q in zip(jobs, Q)])
+    before = {n: max(q["leave"] for q in k.Q if q.get("leave") is not None) for n, k in S.kinds.items()}
+    check("the first pass takes each start's best six to the surface and writes what it found beside them", len(first) == 12 and all(k.ashore() for k in S.kinds.values()), f"{len(first)} designs; best leave " + ", ".join(f"{v:.2f}" for v in before.values()))
+    again = v3.Search(S.dir, ["alcid", "hawkmoth"], seed=3)
+    check("  and a search begun again from the folder has them", sum(q.get("leave") is not None for k in again.kinds.values() for q in k.Q) == 12 and all(abs(a.get("all", 0) or 0) == abs(b.get("all", 0) or 0) for n in S.kinds for a, b in zip(S.kinds[n].Q, again.kinds[n].Q)))
+    for _ in range(10):
+        S.step(None, 12, made, surface=3)
+    after = {n: max(q["leave"] for q in k.Q if q.get("leave") is not None) for n, k in S.kinds.items()}
+    taken = sum(q.get("leave") is not None for k in S.kinds.values() for q in k.Q) - 12
+    check("in the rounds after, of each start no more than three designs a round are taken to the surface", 0 < taken <= 10 * 3 * 2, f"{taken} of {10 * 12 * 2}")
+    names, worths = ["a", "a", "a", "b", "b"], [0.5, 0.2, 0.4, None, 0.3]
+    check("  those worth most, of the ones not below their start's bar", t3.taken(names, worths, [0.3, 0.3, 0.3, None, None], 1) == [0, 4] and t3.taken(names, worths, [0.3] * 5) == [0, 2, 4] and t3.taken(names, worths) == [0, 1, 2, 4])
+    check("after ten such rounds every start has a design that leaves the water at least a quarter further than its best did", all(after[n] >= 1.25 * before[n] for n in S.kinds), "; ".join(f"{n} {before[n]:.2f} -> {after[n]:.2f}" for n in S.kinds))
+    best = {n: k.Q[k.good(1)[0]] for n, k in S.kinds.items()}
+    check("  and the design each start ranks first has been to the surface", all(q.get("leave") is not None for q in best.values()), "; ".join(f"{n}: worth {q['worth']:.2f}, leave {q['leave']:.2f}, all six {q['all']:.2f}" for n, q in best.items()))
 
 
 def main() -> int:

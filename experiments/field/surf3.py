@@ -97,6 +97,17 @@ def beside_any(mask, periodic):
     return out
 
 
+def still_water(fill, g, depth, periodic, L):
+    """Water at rest as the solver keeps it: (the nodes' ten numbers in tiles, their kinds, their masses).  ``fill`` [NZ, NY, NX]: the share of
+    each node that is water; ``depth``: of each node's centre under the surface, for the density the water starts at (none: 1 everywhere)."""
+    rho = np.ones(fill.shape) if depth is None else np.exp(3.0 * g * np.maximum(depth, 0.0))
+    s = np.zeros((*fill.shape, 10), np.float32)
+    s[..., 0] = rho - 1.0
+    kinds = np.where(fill > 0.0, WATER, GAS).astype(np.uint8)
+    kinds[(kinds == WATER) & beside_any(kinds == GAS, periodic)] = FACE                        # no water node touches a gas node
+    return f3.to_tiles(s, L, 0), to_nodes(kinds, L), to_nodes(np.where(kinds == WATER, rho, np.where(kinds == FACE, fill * rho, 0.0)).astype(np.float32), L)
+
+
 class Tank:
     """``fill`` [NZ, NY, NX] or [tanks, NZ, NY, NX]: the share of each node that starts as water (z is up).  ``g``: the pull downwards, a
     velocity a step; ``nu``: viscosity; ``kind``: the box's images as `flow3.images` names them ("open": walls all round; "periodic-y": no
@@ -125,15 +136,8 @@ class Tank:
         self.dropped, self.made = np.zeros(self.D), np.zeros(self.D)
         depth = None if depth is None else np.broadcast_to(np.asarray(depth, np.float64), fill.shape)
         for d in range(self.D):
-            rho = np.ones(fill.shape[1:]) if depth is None else np.exp(3.0 * g * np.maximum(depth[d], 0.0))
-            s = np.zeros((NZ, NY, NX, 10), np.float32)
-            s[..., 0] = rho - 1.0
-            kinds = np.where(fill[d] > 0.0, WATER, GAS).astype(np.uint8)
-            kinds[(kinds == WATER) & beside_any(kinds == GAS, self.periodic)] = FACE           # no water node touches a gas node
-            raw = f3.to_tiles(s, L, 0)
+            raw, self.a["kind"][d], self.a["m"][d] = still_water(fill[d], g, None if depth is None else depth[d], self.periodic, L)
             self.a["src"][d], self.a["dst"][d] = raw, raw
-            self.a["kind"][d] = to_nodes(kinds, L)
-            self.a["m"][d] = to_nodes(np.where(kinds == WATER, rho, np.where(kinds == FACE, fill[d] * rho, 0.0)).astype(np.float32), L)
         self._point()
         if threads:
             os.environ["OMP_NUM_THREADS"] = str(threads)
@@ -172,10 +176,11 @@ class Tank:
         return float(v.max()) if v.size else 0.0
 
     # ---- a rigid body
-    def add_body(self, shape, at, half, vel=(0.0, 0.0, 0.0), mass=None, free=(0, 0, 1), d=0):
-        """A body in tank ``d``: ``shape`` BOX, ELLIPSOID or CYLINDER (along y), its centre ``at`` (x, y, z in nodes) and half-axes; with a
-        ``mass`` it goes where the water and its weight take it along the axes in ``free``, without one it keeps ``vel``."""
-        self.bodies[d, :10] = [shape, *at, *vel, *half]
+    def add_body(self, shape, at, half, vel=(0.0, 0.0, 0.0), mass=None, free=(0, 0, 1), d=0, lean=0.0):
+        """A body in tank ``d``: ``shape`` BOX, ELLIPSOID or CYLINDER (along y), its centre ``at`` (x, y, z in nodes) and half-axes, its own
+        axes turned about y by ``lean`` degrees (nose down, as `design3.turn_y` has it); with a ``mass`` it goes where the water and its
+        weight take it along the axes in ``free``, without one it keeps ``vel``."""
+        self.bodies[d, :11] = [shape, *at, *vel, *half, math.radians(lean)]
         self.body[d] = dict(mass=mass, free=np.array(free, bool), last=[np.zeros(3), np.zeros(3)], seen=[np.zeros(3), np.zeros(3)], force=np.zeros(3), acc=np.zeros(3), sliver=0.0)
         self._place(d)
         self.dropped[d] = self.made[d] = 0.0                        # what it stands in at the start was never there

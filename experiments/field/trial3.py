@@ -12,6 +12,9 @@ is compared is the wings.  One trial (`trial`):
 
 The five numbers a design is judged by (`FIVE`) are the lift over the weight, the lift a watt, the speed in water, the energy a metre and
 the pull in water over the weight in air.  `worth` makes one number of them.
+
+  cross    (if asked for, and only designs that have all five) from rest under the water's surface into the air (`ashore`, `cross3.leave`):
+           how far it leaves the water, the sixth number; `six` makes one number of the six, ``all``
 """
 from __future__ import annotations
 
@@ -42,6 +45,13 @@ HALF = dict(lift_weight=1.0, lift_watt=0.3, speed=0.5, metre=0.05, pull_weight=1
 # carries one and a half times itself does (0.84), and beyond that more of it is of little use.  With one for all, the search went for machines
 # that lift 0.4 of their weight very cheaply
 STEEP = dict(lift_weight=4.0, lift_watt=1.0, speed=1.0, metre=-1.0, pull_weight=4.0)
+# The sixth number, for a design that is taken to the water's surface (`trial` with "cross" among its parts): how far it leaves the water
+# from rest under it, 1 where its lowest point is a quarter of a wing length over the surface (`cross3.summed`).  It counts half there, and as
+# steeply as the two weights: a machine that comes half way out has not left the water.  Both typed, not measured: no design had been taken
+# to the surface when they were set (2026-12-24); to be set again from the first designs that have.
+SIX = FIVE + ("leave",)
+HALF["leave"], STEEP["leave"] = 1.0, 4.0
+SURFACE = 32.0                                                      # cells a wing length at the surface, where a step is the air's and a beat in water is some twenty-seven beats in air long
 
 
 def carry(D, volume=VOLUME):
@@ -242,16 +252,26 @@ def read(R, d, beats, end=None, since=0):
     return r
 
 
-def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), beats=None, room=0.08, grow=((16, 16), (72, 72)), keep=False, say=False, bar=None, slow=True, sheet=None):
+def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), beats=None, room=0.08, grow=((16, 16), (72, 72)), keep=False, say=False, bar=None, slow=True, sheet=None, shore=None, surface=SURFACE, beach=None):
     """A list of dicts, a design each: the five numbers and what they come from.  A number that could not be had is None.
     ``bar``: for each design None or (what the three numbers of the water are likely to count together at best, a worth): one that would not
     reach that worth even so, by what it did in air, is not taken to the water, and gets ``at_most`` instead of a worth.  A machine that swims
     faster than a fifth of a cell a step is let swim once more with shorter steps (``slow``), as the lattice's error goes with the square of that.
     ``sheet``: for the sheets as they are built (`design3.sheets`: ``cap``, ``iters``, ``tol``); the boxes are laid round the sheets as they usually are.
-    ``room``: how far the finest box reaches beyond what the machines sweep, in wing lengths: a number, or one for each side ((below x, y, z), (above x, y, z))."""
+    ``room``: how far the finest box reaches beyond what the machines sweep, in wing lengths: a number, or one for each side ((below x, y, z), (above x, y, z)).
+    With "cross" among the ``parts`` a design that has all five numbers is then taken to the water's surface (`ashore`), at ``surface`` cells a
+    wing length, unless its worth is below ``shore`` (one number for each design, or None for none); with ``beach``, of the designs of one
+    start no more than so many, those worth most (a way out of the water costs some ten times the rest of a trial)."""
     T, beats = [dict(weight=weight(D), wings=wings(D)) for D in designs], dict(BEATS, **(beats or {}))
     runs = {}
     for medium in parts:
+        if medium == "cross":
+            for q in T:
+                five(q)
+            some = taken([D.name for D in designs], [q["worth"] for q in T], shore, beach)
+            for i, r in zip(some, ashore([designs[i] for i in some], [T[i] for i in some], b, surface, tip, most, say)):
+                T[i]["cross"], T[i]["leave"] = r, r["leave"]
+            continue
         some = list(range(len(designs)))
         if medium == "water" and bar is not None and "air" in parts:
             for i in some:
@@ -319,7 +339,47 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), bea
         five(q)
         if q.get("too_fast"):
             q.update(speed=None, metre=None, worth=None)
+        six(q)
     return (T, runs) if keep else T
+
+
+def taken(names, worths, shore=None, beach=None):
+    """Which designs of a trial go to the water's surface: those with a worth that is not below their ``shore``; of each start the ``beach``
+    that are worth most, if a number is given."""
+    some = [i for i, w in enumerate(worths) if w is not None and (shore is None or shore[i] is None or w >= shore[i])]
+    if beach is not None:
+        some = sorted(i for n in set(names) for i in sorted((i for i in some if names[i] == n), key=lambda i: -worths[i])[:beach])
+    return some
+
+
+def ashore(designs, T, b, cells=SURFACE, tip=TIP, most=48, say=False):
+    """Designs that have been through air and water (``T``: what `trial` has of each), from rest under the water's surface into the air: what
+    `cross3.summed` reads of each.  Each is set so that what it pushed with when held in air points up, and carries out the film of a plate
+    pulled out at its own swimming speed.  Side by side by the images of their boxes, ``most`` at a time."""
+    import cross3 as c3
+    out, kinds = [None] * len(designs), {}
+    for i, D in enumerate(designs):
+        kinds.setdefault((D.kind, len(D.skins)), []).append(i)
+    for at in (v[k:k + most] for v in kinds.values() for k in range(0, len(v), most)):
+        t0 = time.time()
+        ups = [np.asarray(T[i]["air"]["force"], float) / np.linalg.norm(T[i]["air"]["force"]) for i in at]
+        rows, C = c3.leave([designs[i] for i in at], ups, b, cells, tip, speeds=[T[i].get("speed") for i in at], shots=0)
+        for i, r in zip(at, rows):
+            out[i] = r
+        if say:
+            n = int(np.prod(C.N)) * len(at) * C.S.steps
+            print(f"surface: {len(at)} {designs[at[0]].kind}, {int(np.prod(C.N)) / 1e3:.0f} k nodes a step each, {C.S.steps} steps, {time.time() - t0:.1f} s, {n / (time.time() - t0) / 1e9:.2f} G/s; leave " + " ".join("none" if r["leave"] is None else f"{r['leave']:.2f}" for r in rows), flush=True)
+        del C
+    return out
+
+
+def six(q):
+    """After `five`: ``all``, the worth with the way out of the water as a sixth number.  None for a design that was not taken to the surface
+    or has no worth: not having been measured is not having left the water by nothing."""
+    q.setdefault("leave", None)
+    x = [counts(k, q.get(k)) for k in SIX]
+    q["all"] = None if any(v is None for v in x) else float(np.exp(np.mean(np.log(x))))
+    return q
 
 
 def glide(designs, b, angles=(-13.0, -8.0, -4.0, -1.0, 2.0, 5.0, 9.0, 13.0), cells=CELLS, pace=0.07, far=9.0, room=0.12):
