@@ -580,7 +580,7 @@ def main() -> int:
              test_a_sheet_that_stands_through_the_surface_in_a_wind_is_pushed_by_its_dry_part, test_a_disk_that_falls_flat_on_the_water_goes_on_at_half_its_speed, test_the_air_meets_still_water_as_a_floor,
              test_a_body_that_leans_lies_where_archimedes_has_it, test_the_drives_stand_between_their_two_sets_by_how_wet_the_sheets_are, test_a_design_is_turned_to_push_up_or_down,
              test_what_counts_as_out_of_the_water_and_as_in_it, test_what_holds_a_machine_back_at_the_surface_is_put_in_at_its_most,
-             test_a_slow_clock_is_a_slow_beat, test_a_machine_counts_as_far_as_its_muscles_can_take_it, test_a_machine_that_holds_its_drives_still_does_not_leave_the_water,
+             test_a_slow_clock_is_a_slow_beat, test_a_machine_counts_as_far_as_its_muscles_can_take_it, test_a_machine_that_holds_its_drives_still_does_not_leave_the_water, test_a_machine_begins_where_the_means_of_its_drives_have_it,
              test_the_trials_part_at_the_surface_reads_the_burst_and_keeps_what_a_film_needs, test_the_boxs_own_arithmetic_runs_on_arrays_as_the_card_holds_them,
              test_the_cards_compiler_takes_the_kernels]
     only = sys.argv[1:]

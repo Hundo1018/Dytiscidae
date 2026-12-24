@@ -1,0 +1,116 @@
+"""What a design's attitude would do if it were let go, read with its body held (`experiments/field/attitude3.py`): the arithmetic of
+the reading.  Needs numpy; no GPU, no solver: the held runs themselves are judged by PREREG_ATTITUDE3.md's bars.
+
+What is held: a body's mass, centre and pitch inertia are its body's and its sheets'; a moment is taken about the centre of mass; an
+upset of a hover grows as the closed form has it, and one that dies away has no time to double; the five machines that are held are
+the design, the design in two winds, and the design with its stroke shifted and enlarged; a design's numbers come out of its five runs
+as they were put in, brought to the hover by the square of the beat, and a run that could not be had gives no number.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "experiments" / "field"))
+
+import attitude3 as a3                                              # noqa: E402
+import design3 as d3                                                # noqa: E402
+import trial3 as t3                                                 # noqa: E402
+
+FAILURES: list[str] = []
+
+
+def check(name: str, cond: bool, detail: str = "") -> None:
+    print(f"  [{'ok' if cond else 'FAIL'}] {name}" + (f"  ({detail})" if detail else ""), flush=True)
+    if not cond:
+        FAILURES.append(name)
+
+
+def test_a_machines_mass_is_its_bodys_and_its_sheets():
+    D = t3.begin("alcid")
+    m, c, I = a3.mass(D)
+    half = np.array(D.body) * D.size
+    mb = 4 / 3 * np.pi * np.prod(half) * d3.RHO["water"]
+    check("its mass is the body's and the sheets', as the trial weighs them", abs((m - mb) / t3.wings(D) - 1.0) < 1e-9 and abs(m * a3.G / t3.weight(D) - 1.0) < 1e-9, f"{m * 1e3:.3f} g, of which sheets {(m - mb) * 1e3:.3f} g")
+    check("  its centre of mass lies in the mirror's plane, off the body's centre by no more than the sheets can move it", abs(c[1]) < 1e-12 and 0 < np.linalg.norm(c) < (m - mb) / m * D.size, f"{np.round(c / D.size, 4).tolist()} wing lengths")
+    check("  and its pitch inertia is more than the bare body's, an even ellipsoid", I > mb * (half[0] ** 2 + half[2] ** 2) / 5 > 0, f"{I:.3e} against {mb * (half[0] ** 2 + half[2] ** 2) / 5:.3e} kg m2")
+    M = a3.about([0.0, 2.0, 0.0], [0.0, 0.0, 3.0], [0.5, 0.0, 0.0])
+    check("a force of 3 up, half a metre ahead of the point a moment is asked about, turns the nose down by 1.5 more", np.allclose(M, [0.0, 3.5, 0.0]), str(M.tolist()))
+
+
+def test_an_upset_of_a_hover_grows_as_the_closed_form_has_it():
+    m, I, Mu = 0.01, 4e-6, 1e-4
+    r = a3.modes(m, I, 0, 0, 0, 0, Mu, 0)
+    want = (a3.G * Mu / I) ** (1 / 3)
+    check("with nothing but a pitching moment from going forward, the upset runs away at the cube root of g Mu / I", abs(r[0].real / want - 1.0) < 1e-6 and abs(r[0].imag) < 1e-9, f"{r[0].real:.4f} for {want:.4f} a second")
+    r = a3.modes(m, I, 0, 0, 0, 0, -Mu, 0)
+    check("  with that moment the other way round it swings ever wider, at half that rate", abs(r[0].real / (0.5 * want) - 1.0) < 1e-6 and abs(r[0].imag) > 1.0, f"{r[0].real:.4f} +- {abs(r[0].imag):.2f}i")
+    check("  at 40 beats a second that doubles in so many beats", abs(a3.doubles(r, 40.0) - np.log(2) / (0.5 * want) * 40.0) < 1e-6, f"{a3.doubles(r, 40.0):.2f}")
+    r = a3.modes(m, I, -0.01, 0, 0, -0.01, 0, 0)
+    check("an upset that dies away has no time to double: none, not 0 and not a large number", a3.doubles(r, 40.0) is None and max(x.real for x in r) <= 1e-9)
+
+
+def test_the_five_machines_that_are_held():
+    D = t3.begin("alcid")
+    up = np.array([-0.6, 0.0, 0.8])
+    V = a3.variants(D, up)
+    E = V[0][1]
+    check("the design as it is, in a wind from ahead and one from above, with its stroke shifted, and with a larger stroke", [n for n, _, _ in V] == ["hover", "ahead", "down", "shift", "more"] and V[1][1] is E and V[2][1] is E)
+    fwd = -V[1][2] / a3.WIND
+    check("  ahead is square to up, and where a pitch about +y leans the lift; the winds are a tenth of the tip's speed", abs(fwd @ up) < 1e-12 and np.allclose(np.cross([0, 1, 0], up), fwd) and np.allclose(V[2][2], a3.WIND * up) and not V[0][2].any() and not V[3][2].any())
+    s, m = V[3][1], V[4][1]
+    check("  shifted, the middle of every sheet's flap is 0.1 radians on and nothing else is changed", all(np.allclose(s.root[k][:, 0, 0] - E.root[k][:, 0, 0], a3.SHIFT) and np.array_equal(s.root[k][:, 0, 1:], E.root[k][:, 0, 1:]) and np.array_equal(s.root[k][:, 1], E.root[k][:, 1]) and np.array_equal(s.act[k], E.act[k]) for k in d3.MEDIA))
+    check("  larger, the swing of its flap is a tenth more and its middle where it was", all(np.allclose(m.root[k][:, 0, 1:], 1.1 * E.root[k][:, 0, 1:]) and np.array_equal(m.root[k][:, 0, 0], E.root[k][:, 0, 0]) and np.array_equal(m.root[k][:, 1], E.root[k][:, 1]) for k in d3.MEDIA))
+
+
+def _runs(D, up, lift, arm, Mu=0.0, turn=0.0, speed=1.0):
+    """Five held runs made up: it lifts ``lift`` weights along ``up`` on a line ``arm`` wing lengths ahead of its centre of mass."""
+    m, c, _ = a3.mass(D)
+    W, y = m * a3.G, np.array([0.0, 1.0, 0.0])
+    fwd = np.cross(y, up)
+    F = lift * W * up
+    at = lambda a: a * lift * W * D.size * y + np.cross(c, F)        # the moment about the body's centre that goes with that arm
+    q = lambda F, M, w=np.zeros(3): dict(force=np.array(F, float), moment=np.array(M, float), wind=np.array(w, float), watt=1.0, beat=40.0, fine=True)
+    return dict(hover=q(F, at(arm)), ahead=q(F, at(arm) + Mu * speed * y, -speed * fwd), down=q(F, at(arm), speed * up), shift=q(F, at(arm + turn * a3.SHIFT)), more=q(1.1 * F, 1.1 * at(arm)))
+
+
+def test_a_designs_numbers_come_out_of_its_five_runs():
+    D = t3.begin("alcid")
+    up = np.array([-0.6, 0.0, 0.8])
+    m, c, I = a3.mass(D)
+    r = a3.read(D, up, _runs(D, up, lift=1.0, arm=0.03, Mu=2e-4, turn=-0.2))
+    check("a design whose lift passes 0.03 wing lengths ahead of its centre of mass reads so, whichever way up it flies", r["fine"] and abs(r["arm"] - 0.03) < 1e-9 and abs(r["lift_weight"] - 1.0) < 1e-9, f"{r['arm']:+.4f}")
+    check("  a shift that moves that line 0.2 back a radian trims it at 0.15 radians, which is in its reach", abs(r["arm_a_radian"] + 0.2) < 1e-9 and abs(r["shift"] - 0.15) < 1e-9 and r["in_trim_reach"])
+    want = np.log(2) / (a3.G * 2e-4 / I) ** (1 / 3) * 40.0
+    check("  and an upset doubles in the beats the closed form has for its pitching moment from going forward", abs(r["double"] / want - 1.0) < 1e-6 and abs(r["slopes"]["Mu"] - 2e-4) < 1e-12, f"{r['double']:.2f} beats")
+    check("  a gust of a tenth of its tip's speed is held against what 0.3 radians of shift can do", abs(r["gust"] - 2e-4 * 1.0 / (0.2 * a3.TRIM * m * a3.G * D.size)) < 1e-9, f"{r['gust']:.3f}")
+    far = a3.read(D, up, _runs(D, up, lift=1.0, arm=0.1, Mu=2e-4, turn=-0.2))
+    check("one that would need half a radian is out of reach, and one whose shift moves nothing has no such number", not far["in_trim_reach"] and abs(far["shift"] - 0.5) < 1e-9 and a3.read(D, up, _runs(D, up, 1.0, 0.03))["shift"] is None)
+    strong = a3.read(D, up, _runs(D, up, lift=4.0, arm=0.03, Mu=2e-4, turn=-0.2))
+    check("a design that lifts four times its weight hovers at half the beat: its line of lift is where it was, what a wind does to it is half, and its upset takes fewer beats to double by less than it takes more seconds",
+          abs(strong["hover_beat"] - 20.0) < 1e-9 and abs(strong["arm"] - 0.03) < 1e-9 and abs(strong["slopes"]["Mu"] - 1e-4) < 1e-12 and abs(strong["double"] / (np.log(2) / (a3.G * 1e-4 / I) ** (1 / 3) * 20.0) - 1.0) < 1e-6,
+          f"{strong['hover_beat']:.0f} Hz, Mu {strong['slopes']['Mu']:.1e}, {strong['double']:.2f} beats")
+    bad = _runs(D, up, 1.0, 0.03)
+    bad["down"]["fine"] = False
+    none = a3.read(D, up, bad)
+    check("a run that could not be had gives no numbers: not measured is not 0", none["fine"] is False and "double" not in none and "arm" not in none)
+    sinks = a3.read(D, up, _runs(D, up, lift=-0.2, arm=0.03))
+    check("  nor does a design that pushes itself down: there is no hover to ask about", sinks["fine"] is False and "double" not in sinks and sinks["lift_weight"] < 0)
+
+
+def main() -> int:
+    for t in (test_a_machines_mass_is_its_bodys_and_its_sheets, test_an_upset_of_a_hover_grows_as_the_closed_form_has_it, test_the_five_machines_that_are_held, test_a_designs_numbers_come_out_of_its_five_runs):
+        print("\n" + t.__name__[5:].replace("_", " "), flush=True)
+        t()
+    if FAILURES:
+        print(f"\n{len(FAILURES)} FAILED: " + "; ".join(FAILURES))
+        return 1
+    print("\nattitude checks passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
