@@ -233,6 +233,14 @@ def test_designs_that_have_been_to_the_waters_surface_are_ranked_with_the_sixth_
     check("one that has been has both, the worth of six the geometric mean of what the six count", abs(b["all"] - float(np.exp(np.mean(np.log([t3.counts(k, b[k]) for k in t3.SIX]))))) < 1e-12 and b["all"] < 1, f"{b['all']:.3f}")
     check("one that came half way out stands before a better design that has not been there", v3.ranked(b) > v3.ranked(a) > 0, f"{v3.ranked(b):.3f} against {v3.ranked(a):.3f}")
     check("one that was there and left the water by nothing stands where one of the same worth that has not been there stands: no better", abs(v3.ranked(c) / v3.ranked(e) - 1) < 1e-9, f"{v3.ranked(c):.4f}, {v3.ranked(e):.4f}")
+    check("a design that does not carry its own weight when held in air is not one to take to the surface; one that just does is", not t3.flies(q(0.99)) and t3.flies(q(1.0)) and not t3.flies({}))
+    import cross3 as c3
+    real, c3.leave = c3.leave, None                                 # (were the run at the surface asked for, this would fail)
+    try:
+        r = t3.ashore([t3.begin("rotor")], [dict(air=dict(force=[0.0, 0.0, 1.0], watt=1.0), speed=0.3)], None)[0]
+    finally:
+        c3.leave = real
+    check("a machine that turns about its axis is not run at the surface, where nothing would turn it, and has no sixth number: not measured is not 0", r["leave"] is None and "turns" in r["why"] and t3.six(dict(q(2.0), leave=r["leave"]))["all"] is None, r["why"])
     K = v3.Kind("alcid", 1)
     K.tell([("cma", np.zeros(K.G.n))] * 3, [q(2.0), q(1.5), q(1.0)], 0)
     check("a start none of whose designs has been to the surface ranks them by their worth of five", not K.ashore() and K.good(3) == [0, 1, 2], str(K.good(3)))
@@ -263,7 +271,53 @@ def test_the_search_learns_the_numbers_of_the_surface():
     check("  those worth most, of the ones not below their start's bar", t3.taken(names, worths, [0.3, 0.3, 0.3, None, None], 1) == [0, 4] and t3.taken(names, worths, [0.3] * 5) == [0, 2, 4] and t3.taken(names, worths) == [0, 1, 2, 4])
     check("after ten such rounds every start has a design that leaves the water at least a quarter further than its best did", all(after[n] >= 1.25 * before[n] for n in S.kinds), "; ".join(f"{n} {before[n]:.2f} -> {after[n]:.2f}" for n in S.kinds))
     best = {n: k.Q[k.good(1)[0]] for n, k in S.kinds.items()}
+    check("  none of the designs taken there fails to carry its weight in air", all(t3.flies(q) for k in S.kinds.values() for q in k.Q if q.get("leave") is not None))
     check("  and the design each start ranks first has been to the surface", all(q.get("leave") is not None for q in best.values()), "; ".join(f"{n}: worth {q['worth']:.2f}, leave {q['leave']:.2f}, all six {q['all']:.2f}" for n, q in best.items()))
+
+
+def test_the_bars_of_the_surface_say_no_when_they_should():
+    """`evolve3.shore_bars` (PREREG_CROSS3.md S1, S2, S6) on a made-up search, the runs at the surface made up too: what it says of a still
+    machine that rises, of a coarse grid that ranks the designs otherwise than the fine one, of a design one grid could not measure, and of
+    muscles that spend over their ceiling."""
+    S = v3.Search(tempfile.mkdtemp(), ["alcid", "hawkmoth"], seed=5)
+    made = v3.Made(S.kinds, 5)
+    for _ in range(3):
+        S.step(None, 12, made)
+    row = lambda leave, **k: dict(dict(leave=leave, why="made up", z_start=-0.8, z_end=-0.8 + 0.5 * (leave or 0.0), s_end=0.0, w_end=0.1, fine=True, steps=100, watt_beat=3.0, watt_under=0.04, watt_air=1.5,
+                                       hard_watt=1.5, burst=2.0, ease_least=1.0), **k)
+    S.ashore(None, 6, lambda jobs, Q: [row(made.leave(n, S.kinds[n].X[i], q)) for (n, i), q in zip(jobs, Q)])
+
+    def bars(still=-0.01, rise=-0.05, finer=lambda v, j: 1.05 * v, burst=2.2):
+        def ashore(designs, T, b, cells=t3.SURFACE, say=False, harsh=True, ceiling=False, **k):
+            if ceiling:
+                return [row(q["leave"], burst=burst, ease_least=0.8) for q in T]
+            if harsh is False:
+                return [row(q["leave"] + 0.1) for q in T]
+            if cells != t3.SURFACE:
+                return [row(finer(q["leave"], j)) for j, q in enumerate(T)]
+            return [row(still, z_end=-0.8 + rise) for q in T]
+        real, t3.ashore = t3.ashore, ashore
+        try:
+            return v3.shore_bars(S, None)
+        finally:
+            t3.ashore = real
+    r = bars()
+    check("eight designs, the first of every start among them, are held against the bars", len(r["designs"]) == 8 and len(r["still"]) == 2 and {q["name"] for q in r["designs"][:2]} == set(S.kinds), f"{len(r['designs'])} designs, {len(r['still'])} held still")
+    check("still machines that sink a little, a fine grid that ranks the designs as the coarse one does, and muscles a tenth over their ceiling: every bar is met", r["s1"] and r["s2"] and r["s6"],
+          f"S1 {r['s1']}, S2 {r['s2']} (rank correlation {r['rank']:.2f}), S6 {r['s6']}")
+    check("  and what holds a machine back at the surface is told as what it takes from each design's number", all(abs(v - 0.1) < 1e-12 for v in r["held_back_by"]), str(r["held_back_by"][:3]))
+    check("a still machine that is read to leave the water by 0.05 fails the first bar", not bars(still=0.05)["s1"])
+    check("  and so does one that is read 0 but whose body rose 0.03 wing lengths", not bars(still=0.0, rise=0.03)["s1"])
+    check("  and one whose number could not be read: not measured is not still", not bars(still=None)["s1"])
+    r = bars(finer=lambda v, j: 0.5 - v)
+    check("a fine grid that ranks the designs the other way round fails the second bar", not r["s2"] and r["rank"] < -0.9, f"rank correlation {r['rank']:.2f}")
+    r = bars(finer=lambda v, j: None if j == 3 else 1.05 * v)
+    check("  and so does one design fewer than eight measured on both grids, however well the others agree", not r["s2"] and r["rank"] > 0.99, f"rank correlation {r['rank']:.2f} of seven")
+    check("muscles that spend three times their hardest steady work over a beat, under a ceiling of twice, fail the sixth bar", not bars(burst=3.0)["s6"] and bars(burst=2.5)["s6"])
+    check("  and so do muscles whose spending could not be read", not bars(burst=None)["s6"])
+    with contextlib.redirect_stdout(io.StringIO()) as said:
+        v3.tell_shore(bars(burst=3.0))
+    check("what is told of the bars names the one that failed", "does NOT hold" in said.getvalue() and "every one stays" in said.getvalue(), said.getvalue().splitlines()[0][:80])
 
 
 def main() -> int:

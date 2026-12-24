@@ -268,8 +268,8 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), bea
         if medium == "cross":
             for q in T:
                 five(q)
-            some = taken([D.name for D in designs], [q["worth"] for q in T], shore, beach)
-            for i, r in zip(some, ashore([designs[i] for i in some], [T[i] for i in some], b, surface, tip, most, say)):
+            some = taken([D.name for D in designs], [q["worth"] if flies(q) else None for q in T], shore, beach)
+            for i, r in zip(some, ashore([designs[i] for i in some], [T[i] for i in some], b, surface, tip, say=say)):
                 T[i]["cross"], T[i]["leave"] = r, r["leave"]
             continue
         some = list(range(len(designs)))
@@ -343,6 +343,11 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), bea
     return (T, runs) if keep else T
 
 
+def flies(q):
+    """Whether a design carries its own weight when held in air: one that does not cannot leave the water, and is not taken to its surface."""
+    return q.get("lift_weight") is not None and q["lift_weight"] >= 1.0
+
+
 def taken(names, worths, shore=None, beach=None):
     """Which designs of a trial go to the water's surface: those with a worth that is not below their ``shore``; of each start the ``beach``
     that are worth most, if a number is given."""
@@ -352,18 +357,30 @@ def taken(names, worths, shore=None, beach=None):
     return some
 
 
-def ashore(designs, T, b, cells=SURFACE, tip=TIP, most=48, say=False):
+def ashore(designs, T, b, cells=SURFACE, tip=TIP, most=12, say=False, ceiling=False, **k):
     """Designs that have been through air and water (``T``: what `trial` has of each), from rest under the water's surface into the air: what
     `cross3.summed` reads of each.  Each is set so that what it pushed with when held in air points up, and carries out the film of a plate
-    pulled out at its own swimming speed.  Side by side by the images of their boxes, ``most`` at a time."""
+    pulled out at its own swimming speed.  With each row ``hard_watt``, what its muscles spend hovering or swimming, whichever is more, and
+    ``burst``, the most they spent here over one beat in air as a multiple of that.  ``ceiling``: they may spend `cross3.BURST` times that
+    and no more (off: nothing limits them, as nothing does in the rest of the trial, and ``burst`` says what they took; PREREG_CROSS3.md S6
+    is whether the ceiling holds).  Side by side by the images of their boxes, ``most`` at a time (a box with water and air in it takes
+    some three times the memory of one with a single fluid; how many a card holds has not been measured).  (``b``, the trial's backend, holds
+    flow3.h's kernels; the surface has its own: `cross3.backend`.)  ``k``: for `cross3.leave` (``harsh``).  A design that turns about its
+    axis is not run and has no sixth number: not measured, which is not 0."""
     import cross3 as c3
     out, kinds = [None] * len(designs), {}
     for i, D in enumerate(designs):
+        if getattr(D, "turn", 0.0):                                # (the rotor: the box with a surface in it does not turn a machine, and run there it would be another machine)
+            out[i] = dict(leave=None, why="it turns about its axis, which the box with a surface does not do: not measured", fine=False)
+            continue
         kinds.setdefault((D.kind, len(D.skins)), []).append(i)
     for at in (v[k:k + most] for v in kinds.values() for k in range(0, len(v), most)):
         t0 = time.time()
         ups = [np.asarray(T[i]["air"]["force"], float) / np.linalg.norm(T[i]["air"]["force"]) for i in at]
-        rows, C = c3.leave([designs[i] for i in at], ups, b, cells, tip, speeds=[T[i].get("speed") for i in at], shots=0)
+        hard = [max(T[i]["air"].get("watt") or 0.0, (T[i].get("swim") or {}).get("watt") or 0.0) or None for i in at]      # what its muscles spend hovering or swimming, whichever is more
+        rows, C = c3.leave([designs[i] for i in at], ups, None, cells, tip, speeds=[T[i].get("speed") for i in at], watts=hard if ceiling else None, shots=0, **k)
+        for r, w in zip(rows, hard):
+            r["hard_watt"], r["burst"] = w, (r["watt_beat"] / w if w else None)                   # the most its muscles spent over a beat in air, over its hardest steady work
         for i, r in zip(at, rows):
             out[i] = r
         if say:

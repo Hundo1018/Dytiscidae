@@ -1020,6 +1020,11 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
                    const float* mk, int stride, float* js, float* xs, float* ns, float* E, const float* far, const float* B, float t, i64* out, float* sn, const float* pre, Room& W) {
     const Shell H = Hs[me];
     if (!H.pre) pre = 0;
+#ifdef SEA
+    const float tick = far[7];                                 // how far the drives' clock goes in this step (cross3.py: slower in water, and under a ceiling of power)
+#else
+    const float tick = 1.0f;
+#endif
     const float *P = Ps + (i64)me * SF * SN, *S0 = Ss + (i64)me * SS * SN;
     const int N = H.n1 * H.n2, marks = (H.n1 - 1) * H.q1 * (H.n2 - 1) * H.q2;
     const float QV = 16777216.0f;                              // 2^24 a unit of weight times velocity
@@ -1047,7 +1052,7 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
         float ms = P[MS * SN + n] + P[ME * SN + n];
         V3 x = at(X, n), v = at(V, n), c = ms * (v + v3(far[3], far[4], far[5])) + (1.0f / QV) * v3(G[n], G[SN + n], G[2 * SN + n]);
         if (H.damp > 0.0f) c = c + (H.damp * ms) * ride(B, x);
-        if (P[FIX * SN + n] > 0.5f && P[FIX * SN + n] < 1.5f) set(V, n, held(H, P, n, B, t + 1.0f) - x);       // 2: the driver has written the velocity
+        if (P[FIX * SN + n] > 0.5f && P[FIX * SN + n] < 1.5f) set(V, n, held(H, P, n, B, t + tick) - x);       // 2: the driver has written the velocity
         if (H.push > 0.0f) {                                   // what comes near: the other sheets, far parts of this one, mirrors
             int j = n % H.n2, i = n / H.n2, reach1 = (int)(2.0f * H.gap / H.a1) + 1, reach2 = (int)(2.0f * H.gap / H.a2) + 1;
             int turn = Y.on[2] && Y.S[2][0] < 0;               // half a turn on stand the sheets' images
@@ -1070,7 +1075,7 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
             if (H.wall[2] && x.z < 0.5f * H.gap) c.z += k * (0.5f * H.gap - x.z);
         }
         set(C, n, c);                                          // all of the right-hand side but the elastic force
-        for (int e = 0; e < 3; e++) U[e * SN + n] = muscle(P, n, e, H, t + 1.0f);
+        for (int e = 0; e < 3; e++) U[e * SN + n] = muscle(P, n, e, H, t + tick);
     }
     SYNC
     elastic(H, P, X, M, F, U);
@@ -1085,7 +1090,7 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
                 for (int c = 0; c < 3; c++) {
                     if (c == 0 ? (i == 0 || i == H.n1 - 1) : c == 1 ? (j == 0 || j == H.n2 - 1) : (i == H.n1 - 1 || j == H.n2 - 1)) continue;
                     if (c == 2) { V3 x = at(X, n), xu = at(X, n + H.n2), xr = at(X, n + 1), xx = at(X, n + H.n2 + 1); nn = unit(cross(xr + xx - x - xu, xu + xx - x - xr)); }
-                    float a1 = U[c * SN + n], a0 = muscle(P, n, c, H, t), before = t >= 1.0f ? muscle(P, n, c, H, t - 1.0f) : a0;
+                    float a1 = U[c * SN + n], a0 = muscle(P, n, c, H, t), before = t >= tick ? muscle(P, n, c, H, t - tick) : a0;
                     D[c * SN + n] = -0.5f * (dot(at(M + 3 * c * SN, n), nn) + P[(K11 + c) * SN + n] * (a1 - a0)) * (a1 - before);
                 }
             }
@@ -1172,13 +1177,13 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
             }
             Z[n] = dot(f, at(Q, n)); Z[SN + n] = m.x * f.y - m.y * f.x; Z[2 * SN + n] = dot(f, v3(B[3], B[4], B[5]));           // its work, its turn about the body's axis, and what of the work only carries it along
             V3 o = v3(H.root[0], H.root[1], H.root[2]), a = v3(H.e2[0], H.e2[1], H.e2[2]);
-            if (B[6] != 0.0f) { V3 b = v3(B[0] - B[8], B[1] - B[9], B[2] - B[10]); o = b + about(o - b, v3(0, 0, 1), B[6] * (t + 0.5f)); a = about(a, v3(0, 0, 1), B[6] * (t + 0.5f)); }
+            if (B[6] != 0.0f) { V3 b = v3(B[0] - B[8], B[1] - B[9], B[2] - B[10]); o = b + about(o - b, v3(0, 0, 1), B[6] * (t + 0.5f * tick)); a = about(a, v3(0, 0, 1), B[6] * (t + 0.5f * tick)); }
             o = o + v3(B[8] + 0.5f * B[3], B[9] + 0.5f * B[4], B[10] + 0.5f * B[5]);
             W.T[n] = dot(a, cross(at(X, n < N ? n : 0) - o, f));
         }
         SYNC
-        float flap = gather(W.T, W.T) * (beat(H.flap, 1, H, t + 1.0f) - beat(H.flap, 1, H, t));
-        float carry = gather(Z + 2 * SN, W.T), all = gather(Z, W.T) - carry, spin = gather(Z + SN, W.T) * B[6], lead = all - flap - spin, net = all, pos = (flap > 0 ? flap : 0) + (lead > 0 ? lead : 0) + (spin > 0 ? spin : 0);
+        float flap = gather(W.T, W.T) * (beat(H.flap, 1, H, t + tick) - beat(H.flap, 1, H, t));
+        float carry = gather(Z + 2 * SN, W.T), all = gather(Z, W.T) - carry, spin = gather(Z + SN, W.T) * B[6] * tick, lead = all - flap - spin, net = all, pos = (flap > 0 ? flap : 0) + (lead > 0 ? lead : 0) + (spin > 0 ? spin : 0);
         PAR(n, 1) { addl(out, (i64)(pos * QF)); addl(out + 1, (i64)(net * QF)); }
         SYNC
     }

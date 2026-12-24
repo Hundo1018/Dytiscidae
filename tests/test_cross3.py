@@ -8,7 +8,8 @@ surf3's to the last bit; what the markers say they gave is what the water and th
 is pushed by its dry part alone; a disk that falls flat on the water goes on at half its speed; the air meets still water as a floor; a body
 that leans lies where Archimedes has it, with air over it too; the drives stand between their two sets by how wet the sheets are; a design
 is turned to push up or down; what counts as out of the water and as in it, and the number a way out is judged by; what holds a machine back
-at the surface is put in at its most; a machine that holds its drives still does not leave the water; the card's compiler takes the kernels.
+at the surface is put in at its most; a slow clock is a slow beat, in what its drives spend too; the muscles have only so much power; a machine that holds its drives still does not leave the water;
+the card's compiler takes the kernels.
 """
 from __future__ import annotations
 
@@ -226,12 +227,14 @@ def test_the_drives_stand_between_their_two_sets_by_how_wet_the_sheets_are():
           abs(at_ - want) < 0.005 and abs(want - w * (1.0 - (1.0 - 0.5 / T) ** n)) > 0.03, f"drives at {at_:.3f} for {want:.3f}")
 
 
-def _fake(way, z, lowest, highest, w, s, fine=True, step=100, R=64.0):
-    """A run's log made up: heights in wing lengths over the water at each look, speeds in m/s; (run, why it stopped)."""
+def _fake(way, z, lowest, highest, w, s, fine=True, step=100, R=64.0, muscle=None, wet=None):
+    """A run's log made up: heights in wing lengths over the water at each look, speeds in m/s; (run, why it stopped).  ``muscle``: what its
+    muscles spent since the look before, in the box's units (0.05 a look is 1 W here); ``wet``: how much of its sheets is in the water."""
+    muscle, wet = (np.zeros(len(z)) if v is None else v for v in (muscle, wet))
     from types import SimpleNamespace as NS
     u = dict(dt=1e-5, dx=1e-3, beat_air=0.02, beat_water=0.5, weight=0.1)
     E = NS(name="made up", kind="mirror-y", size=0.064, body=(0.5, 0.1, 0.1), lean=0.0)
-    log = [[dict(step=step * i, z=z[i] * R, x=0.0, w=w[i] * u["dt"] / u["dx"], u=0.0, lowest=lowest[i] * R, highest=highest[i] * R, wet=0.0, s=s[i], muscle=0.0, net=0.0, solver=3.0, outside=0.0, sheets=[0.0, 0.0, 0.0],
+    log = [[dict(step=step * i, z=z[i] * R, x=0.0, w=w[i] * u["dt"] / u["dx"], u=0.0, lowest=lowest[i] * R, highest=highest[i] * R, wet=float(wet[i]), s=s[i], muscle=float(muscle[i]), net=0.0, solver=3.0, outside=0.0, sheets=[0.0, 0.0, 0.0],
                  air_on_body=[0.0] * 3, water_on_body=[0.0] * 3, carried=0.0, fine=fine)] for i in range(len(z))]
     return NS(cells=R, jobs=[(E, way)], U=[u], log=log, M=[dict(sheets=[NS(mk=np.ones(100))])])
 
@@ -260,6 +263,13 @@ def test_what_counts_as_out_of_the_water_and_as_in_it():
     r = out(lowest=low(1.0, 0.6), w=np.where(np.arange(n) < 15, 2.0, -0.2))
     check("one that is clear but coming down counts 1 and no more: it leapt", r["leave"] == 1.0 and r["lowest_end"] > 0.5, f"{r['leave']:.3f} with its lowest point {r['lowest_end']:+.2f} over the water")
     check("one whose numbers are not finite has no such number: not measured is not 0", out(fine=False)["leave"] is None)
+    # what its muscles spend: 1 W under water, 10 W for five looks as it comes through the surface, 2 W in air (a beat in air is 20 looks)
+    i = np.arange(n)
+    r = out(s=np.clip((40 - i) / 20.0, 0.0, 1.0), wet=np.clip((45 - i) / 10.0, 0.0, 1.0), muscle=np.where(i >= 45, 0.1, np.where((i >= 30) & (i < 35), 0.5, 0.05)))
+    check("what its muscles spend is read under water, in air, and at its most over one beat in air", abs(r["watt_under"] - 1.0) < 1e-9 and abs(r["watt_air"] - 2.0) < 1e-9 and abs(r["watt_most"] - 10.0) < 1e-9 and 3.3 < r["watt_beat"] < 3.55,
+          f"{r['watt_under']:.2f} W under water, {r['watt_air']:.2f} W in air, {r['watt_most']:.1f} W at most, {r['watt_beat']:.2f} W over a beat (looks 30 to 49: 5 at 10 W, 10 at 1 W, 5 at 2 W = 3.5)")
+    r = out(wet=np.full(n, 0.5))
+    check("  and a machine that never had its sheets wholly under or wholly dry has no such readings: not measured is not 0", r["watt_under"] is None and r["watt_air"] is None, f"{r['watt_under']}, {r['watt_air']}")
     down = np.linspace(0.5, -1.6, n)
     dive = lambda why="a wing length over the floor", swim=0.4, **k: c3.summed(_fake("in", **dict(dict(z=down, lowest=down - 0.7, highest=down + 0.7, w=one(-1.0), s=np.linspace(0.0, 1.0, n)), **k)), [why], swim=swim)[0]
     r = dive()
@@ -303,12 +313,64 @@ def test_what_holds_a_machine_back_at_the_surface_is_put_in_at_its_most():
               abs(pull / want - 1) < 1e-5 and abs(w - dict(dry=0.0, wet=1.0).get(name, 0.45)) < 0.02, f"{pull:.3e} for {want:.3e}")
 
 
+def test_a_slow_clock_is_a_slow_beat():
+    """In water a machine's drives run on a clock that goes a fraction of a unit a step.  That is the same motion as a beat so many times as
+    long, and the work its drives are said to spend has to be that beat's: flow3.h reckons work by how far the drives move in a step, and
+    took a step for a whole unit of the clock (until 2026-12-24: a machine in water was said to spend 27 times what it spent)."""
+    T, slow, nu, wet = 120, 0.04, 0.02, dict(mass=0.05, D=(56.0, 11.0, 9.0))
+    long = int(round(T / slow))
+    ref = _beat(B := m3.Batch([dict(tiles=(4, 4, 8))], [dict(sheets=[_plate(long, **wet)], kind="periodic")], nu=nu, sponge=0), long, B.read)
+    sh = _plate(T, **wet)
+    S = c3.Sea((32, 32, 32), [dict(sheets=[sh], kind="periodic", at=(0, 0, 0), water=[c3.water_end(sh, sh, 15.0 * nu, nu)])], 1.0, 0.0, 15.0 * nu, nu, sponge=0, beats=[(T, slow)])
+    S.set_drive(1.0)
+    t0 = float(S.A.t[0])
+    r = _beat(S, long, S.A.read)
+    check("a clock at 0.04 of the steps has gone two beats in 6,000 steps", abs((float(S.A.t[0]) - t0) / T - 2.0) < 0.01, f"{(float(S.A.t[0]) - t0) / T:.3f}")
+    off = float(np.linalg.norm(r[3:6] - ref[3:6]) / np.linalg.norm(ref[3:6]))
+    check("the plate gives the water what the same plate gives it on a beat 25 times as long, within 2 %", off < 0.02, f"{off:.1e}")
+    check("  and its drives are said to spend the same, within 2 %", abs(r[0] / ref[0] - 1) < 0.02, f"{r[0]:.4f} against {ref[0]:.4f} ({r[0] / ref[0]:.3f})")
+
+
+def test_the_muscles_have_only_so_much_power():
+    """A machine whose drives go to their air set while its wings are still in the water would beat there at its rate in air.  Its muscles may
+    spend so much and no more (`cross3.BURST` times its hardest steady work): above that its drives' clock runs slower."""
+    import trial3 as t3
+    T, nu, wet = 300, 0.02, dict(mass=0.05, D=(56.0, 11.0, 9.0))
+
+    def run(power=None, beats=5):
+        sh = _plate(T, **wet)
+        m = dict(sheets=[sh], kind="periodic", at=(0, 0, 0), water=[c3.water_end(sh, sh, 15.0 * nu, nu)])
+        S = c3.Sea((32, 32, 32), [dict(m, power=power) if power else m], 1.0, 0.0, 15.0 * nu, nu, sponge=0, beats=[(T, 1.0)])
+        S.set_drive(1.0)
+        S.advance((beats - 1) * T)
+        S.A.read()
+        t0 = float(S.A.t[0])
+        S.advance(T)
+        return float(S.A.read()[0, 0, 0]) / T, float(S.A.t[0]) - t0, float(S.b.get(S.ease)[0]), S.A.places(0)[0]
+    free, went, ease, X = run()
+    check("with no ceiling the clock runs as the steps do", went == T and ease == 1.0, f"{went:.1f} of {T}")
+    high, went, ease, Y = run(10.0 * free)
+    check("a ceiling ten times what the plate spends changes nothing, to the last digit", high == free and ease == 1.0 and np.array_equal(X, Y), f"{high:.6e} against {free:.6e}")
+    cap = 0.3 * free
+    low, went, ease, _ = run(cap, 8)
+    check("with a ceiling of 0.3 of what it spends, its muscles spend the ceiling within a fifth in its eighth beat", 0.8 * cap < low < 1.2 * cap, f"{low / cap:.2f} of the ceiling ({low:.3e}; unheld {free:.3e})")
+    check("  for which its clock has run at between 0.4 and 0.8 of the steps' rate (0.67, were what it spends as the cube of its rate)", 0.4 < went / T < 0.8 and abs(ease - went / T) < 0.05, f"{went / T:.3f}")
+    D = t3.begin("alcid")
+    M, u = c3.crossing(c3.turned(D, (-1.0, 0.0, -0.08)), 12.0, np.array([30.0, 0.0, 30.0]), watt=1.7)
+    watts = M["power"] * c3.f3.copies(D.kind) * 1000.0 * u["dx"] ** 5 / u["dt"] ** 3
+    check("a design that spends 1.7 W at its hardest steady work may spend twice that at the surface", abs(watts - 2 * 1.7) < 1e-9 and c3.BURST == 2.0, f"{watts:.2f} W")
+
+
 def test_a_machine_that_holds_its_drives_still_does_not_leave_the_water():
     """The part of the search's trial at the surface, as `trial3` calls it, small: the start design of the alcid and the same with its drives
     where their mean is.  What the number reads for a machine that does nothing is the question (CLAUDE.md, designing a measurement, 1 and 7)."""
     import trial3 as t3
     D = t3.begin("alcid")
-    rows, C = c3.leave([D, c3.quiet(D)], [(-1.0, 0.0, -0.08)] * 2, None, cells=8.0, speeds=[0.4, 0.4], shots=0)
+    half, c3.UNDER = c3.UNDER, 0.1                                  # (a tenth of a second under water will do to see which of them moves)
+    try:
+        rows, C = c3.leave([D, c3.quiet(D)], [(-1.0, 0.0, -0.08)] * 2, None, cells=8.0, speeds=[0.4, 0.4], shots=0)
+    finally:
+        c3.UNDER = half
     a, q = rows
     check("both runs are finite to their end", a["fine"] and q["fine"], f"{a['steps']} and {q['steps']} steps; {a['why']}; {q['why']}")
     check("the still machine stays where it was put, within a fiftieth of a wing length, and its number for leaving the water is not above 0.02",
@@ -333,6 +395,68 @@ def test_a_design_is_turned_to_push_up_or_down():
     check("begun a quarter beat later, a drive is at every moment where it would have been a quarter beat on", all(abs(value(b, t) - value(a, t + 0.25)) < 1e-12 for t in (0.0, 0.1, 0.37, 0.8)) and float(np.abs(a[1:]).max()) > 0, f"{value(b, 0.1):+.4f} {value(a, 0.35):+.4f}")
     Q = c3.quiet(D, ("air",))
     check("stilled in air it keeps the mean of its drives there and all of its drives in water", float(np.abs(Q.root["air"][..., 1:]).max()) == 0 and np.array_equal(Q.root["air"][..., 0], D.root["air"][..., 0]) and np.array_equal(Q.root["water"], D.root["water"]))
+
+
+def test_the_boxs_own_arithmetic_runs_on_arrays_as_the_card_holds_them():
+    """Between the kernels the box reckons in the backend's arrays: how wet the sheets are, where the drives stand, what the muscles spent
+    and how fast their clock may run.  On the processor those are numpy's; on a card they are torch tensors, which numpy cannot read by
+    itself and which round some sums in 32 bits where numpy takes 64.  Here the processor's kernels are run on such tensors (they refuse to
+    turn into numpy arrays, and what is read of them is a copy): the same run has to go through, and to end where numpy's ends."""
+    try:
+        import torch
+    except ImportError:
+        print("  [skip] no torch on this machine", flush=True)
+        SKIPS.append("torch")
+        return
+    import trial3 as t3
+
+    class Held(torch.Tensor):
+        def __array__(self, *a, **k):
+            raise TypeError("an array on the card was handed to numpy: read it with the backend's get")
+
+        def numpy(self, *a, **k):
+            raise TypeError("an array on the card was asked for as numpy: read it with the backend's get")
+
+    class Tensors(c3.Cpu):
+        name, f32 = "tensors", torch.float32
+
+        @staticmethod
+        def zeros(shape, dtype):
+            return torch.zeros(shape, dtype=getattr(torch, np.dtype(dtype).name)).as_subclass(Held)
+
+        @staticmethod
+        def get(a):
+            return a.as_subclass(torch.Tensor).numpy().copy()
+
+        @staticmethod
+        def put(a, v):
+            a.copy_(torch.as_tensor(np.array(v)).to(a.dtype))
+
+        def floats(self, a):
+            return torch.frombuffer(a, dtype=torch.float32).view(len(a), -1).as_subclass(Held)
+
+        @staticmethod
+        def address(a):
+            return a.data_ptr()
+
+        def call(self, name, *args):
+            super().call(name, *[a.as_subclass(torch.Tensor).numpy() if isinstance(a, torch.Tensor) else a for a in args])
+
+    def run(b):
+        D = t3.begin("alcid")
+        half, c3.UNDER = c3.UNDER, 0.05
+        try:                                                        # (one that beats under a ceiling far below what it spends, and its still twin)
+            rows, C = c3.leave([D, c3.quiet(D)], [(-1.0, 0.0, -0.08)] * 2, b, cells=8.0, speeds=[0.4, 0.4], shots=0, watts=[0.05, 0.05])
+        finally:
+            c3.UNDER = half
+        S = C.S
+        return rows, dict(body=S.place(), points=np.array(S.b.get(S.A.S[S.A.cur][:, :3]), np.float64), mass=np.float64(S.mass()), kinds=S.field("kind"), drives=np.array(S.b.get(S.s), np.float64)), np.array(S.b.get(S.ease))
+    (r0, a, e0), (r1, t, e1) = run(None), run(Tensors(sheets=1))
+    check("the run goes through on tensors that numpy cannot read, its clock held back by the ceiling as on numpy's arrays", r1[0]["fine"] and r1[1]["fine"] and r1[0]["ease_least"] < 0.9 and abs(e1[0] - e0[0]) < 1e-12,
+          f"{r1[0]['steps']} steps; clock held back to {r1[0]['ease_least']:.3f} and {r0[0]['ease_least']:.3f}")
+    off = {k: int((np.asarray(a[k]) != np.asarray(t[k])).sum()) for k in a}
+    check("  and ends where numpy's ends, to the last digit: the body, the sheets' points, the water's mass, every node's kind, the drives", not any(off.values()) and r0[0]["leave"] == r1[0]["leave"] and r0[1]["leave"] == r1[1]["leave"],
+          f"places that differ: {off}")
 
 
 def test_the_cards_compiler_takes_the_kernels():
@@ -366,8 +490,8 @@ def main() -> int:
              test_a_sheet_that_stands_through_the_surface_in_a_wind_is_pushed_by_its_dry_part, test_a_disk_that_falls_flat_on_the_water_goes_on_at_half_its_speed, test_the_air_meets_still_water_as_a_floor,
              test_a_body_that_leans_lies_where_archimedes_has_it, test_the_drives_stand_between_their_two_sets_by_how_wet_the_sheets_are, test_a_design_is_turned_to_push_up_or_down,
              test_what_counts_as_out_of_the_water_and_as_in_it, test_what_holds_a_machine_back_at_the_surface_is_put_in_at_its_most,
-             test_a_machine_that_holds_its_drives_still_does_not_leave_the_water,
-             test_the_cards_compiler_takes_the_kernels]
+             test_a_slow_clock_is_a_slow_beat, test_the_muscles_have_only_so_much_power, test_a_machine_that_holds_its_drives_still_does_not_leave_the_water,
+             test_the_boxs_own_arithmetic_runs_on_arrays_as_the_card_holds_them, test_the_cards_compiler_takes_the_kernels]
     only = sys.argv[1:]
     for t in tests:
         if only and not any(o in t.__name__ for o in only):
