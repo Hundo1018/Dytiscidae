@@ -357,13 +357,15 @@ def taken(names, worths, shore=None, beach=None):
     return some
 
 
-def ashore(designs, T, b, cells=SURFACE, tip=TIP, most=12, say=False, ceiling=False, film=None, **k):
-    """Designs that have been through air and water (``T``: what `trial` has of each), from rest under the water's surface into the air: what
-    `cross3.summed` reads of each.  Each is set so that what it pushed with when held in air points up, and carries out the film of a plate
-    pulled out at its own swimming speed.  With each row ``hard_watt``, what its muscles spend hovering or swimming, whichever is more, and
-    ``burst``, the most they spent here over one beat in air as a multiple of that.  ``ceiling``: they may spend `cross3.BURST` times that
-    and no more (off: nothing limits them, as nothing does in the rest of the trial, and ``burst`` says what they took; PREREG_CROSS3.md S6
-    is whether the ceiling holds).  Side by side by the images of their boxes, ``most`` at a time (a box with water and air in it takes
+def ashore(designs, T, b, cells=SURFACE, tip=TIP, most=12, say=False, ceiling=True, film=None, **k):
+    """Designs that have been through air and water (``T``: what `trial` has of each), from under the water's surface into the air: what
+    `cross3.summed` reads of each.  Each is set so that what it pushed with when held in air points up, is held under the surface until
+    its drives are on and let go from rest, and carries out the film of a plate pulled out at its own swimming speed.  It counts as far as
+    it gets before its muscles have done, over a beat of their own clock, more than `cross3.BURST` times the work a beat of its hardest
+    steady work: held in air, held in water or swimming, as the trial read them (``ceiling``; off: nothing stops it, and four of the first
+    ten designs on a card were thrown out of the water by sheets that pushed with 25 to 45 times their weight).  With each row
+    ``hard_work``, that work in J, and ``burst``, the most its muscles did over one beat as a multiple of it.
+    Side by side by the images of their boxes, ``most`` at a time (a box with water and air in it takes
     some three times the memory of one with a single fluid; how many a card holds has not been measured).  (``b``, the trial's backend, holds
     flow3.h's kernels; the surface has its own: `cross3.backend`.)  ``k``: for `cross3.leave` (``harsh``).  A design that turns about its
     axis is not run and has no sixth number: not measured, which is not 0.  ``film``: a folder; what a film of every run needs is kept there
@@ -379,10 +381,11 @@ def ashore(designs, T, b, cells=SURFACE, tip=TIP, most=12, say=False, ceiling=Fa
     for at in (v[k:k + most] for v in kinds.values() for k in range(0, len(v), most)):
         t0 = time.time()
         ups = [np.asarray(T[i]["air"]["force"], float) / np.linalg.norm(T[i]["air"]["force"]) for i in at]
-        hard = [max(T[i]["air"].get("watt") or 0.0, (T[i].get("swim") or {}).get("watt") or 0.0) or None for i in at]      # what its muscles spend hovering or swimming, whichever is more
-        rows, C = c3.leave([designs[i] for i in at], ups, None, cells, tip, speeds=[T[i].get("speed") for i in at], watts=hard if ceiling else None, shots=3 if film else 0, **k)
-        for r, w in zip(rows, hard):
-            r["hard_watt"], r["burst"] = w, (r["watt_beat"] / w if w else None)                   # the most its muscles spent over a beat in air, over its hardest steady work
+        watts = [(T[i]["air"].get("watt") or 0.0, max((T[i].get(k) or {}).get("watt") or 0.0 for k in ("held", "swim"))) for i in at]      # what its muscles spend held in air; and in water, held or swimming, whichever is more
+        hard = [max(a / d3.rate(designs[i], "air"), w / d3.rate(designs[i], "water")) or None for i, (a, w) in zip(at, watts)]      # J a beat: its hardest steady work
+        rows, C = c3.leave([designs[i] for i in at], ups, None, cells, tip, speeds=[T[i].get("speed") for i in at], works=hard if ceiling else None, shots=3 if film else 0, **k)
+        for r, (a, w) in zip(rows, watts):                         # (what the trial read of its steady work, W, beside what the surface reads)
+            r["hover_watt"], r["water_watt"] = a or None, w or None
         if film:
             name = f"{designs[at[0]].kind}_{cells:.0f}_{len(list(Path(film).glob('*.npz'))) if Path(film).exists() else 0}"
             for d, r in enumerate(rows):

@@ -8,7 +8,8 @@ In this order, each only if the one before it passed:
   same    the card against the processor on one small case (`cross3.py same`, bar 10; REFERENCE.npz is the processor's side)
   ashore  of every start its ``most`` best designs from under the water into the air, at `trial3.SURFACE` cells, on a copy of SEARCH under
           OUT, with what a film of each needs (`evolve3.py ashore`); what one design cost is held against ``stop`` dollars (S4)
-  shore   the bars S1, S2, S5, S6 on those designs (`evolve3.py shore`)
+  shore   the bars S1, S2, S5, S6 on those designs (`evolve3.py shore`); with fine=0 without the finer grid (S2 is then not judged),
+          which a later call with from=shore and a grid adds: what OUT/shore.json.part holds is not run again
 
 What each stage took is written to OUT/stages.json as it ends, and its output to OUT/<stage>.log.  No stage is begun whose reckoned time
 does not fit in what is left of ``cap`` seconds (the card is paid by the second: ``price`` dollars).  ``from``: the stage to begin with,
@@ -35,9 +36,9 @@ def surface_lines(text):
 
 
 def reckoned(each, been, fine, coarse=32.0):
-    """Seconds the bars will take, from what one design took at the coarse grid: the still ones, those without what holds them back and
-    those under the ceiling at that grid, and all of them once at the fine grid (cells go as its cube, steps as the grid)."""
-    return each * been * (3.0 + (fine / coarse) ** 4)
+    """Seconds the bars will take, from what one design took at the coarse grid: the still ones and those without what holds them back
+    at that grid, and all of them once at the fine grid (cells go as its cube, steps as the grid)."""
+    return each * been * (2.0 + ((fine / coarse) ** 4 if fine else 0.0))
 
 
 def main(out, search, reference, cap=3300.0, price=0.000964, most=1, stop=0.036, fine=48.0, start="known", last="shore"):
@@ -91,7 +92,7 @@ def main(out, search, reference, cap=3300.0, price=0.000964, most=1, stop=0.036,
             return 1
     if "shore" in todo:
         each, n = done["ashore"]["seconds_each"], done["ashore"]["designs"]
-        need = reckoned(each, n, fine)
+        need = reckoned(each, n, fine) if not (out / "shore.json.part").exists() else each * n * (fine / 32.0) ** 4       # (runs that are kept are not made again: only the finer grid is left)
         if need > left():
             note("shore", passed=False, why=f"reckoned at {need:.0f} s, with {left():.0f} s left of the cap: not begun")
             return 1

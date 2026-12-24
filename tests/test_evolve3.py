@@ -278,33 +278,39 @@ def test_the_search_learns_the_numbers_of_the_surface():
 def test_the_bars_of_the_surface_say_no_when_they_should():
     """`evolve3.shore_bars` (PREREG_CROSS3.md S1, S2, S6) on a made-up search, the runs at the surface made up too: what it says of a still
     machine that rises, of a coarse grid that ranks the designs otherwise than the fine one, of a design one grid could not measure, and of
-    muscles that spend over their ceiling."""
+    muscles that did more over a beat than their ceiling lets them."""
     S = v3.Search(tempfile.mkdtemp(), ["alcid", "hawkmoth"], seed=5)
     made = v3.Made(S.kinds, 5)
     for _ in range(3):
         S.step(None, 12, made)
-    row = lambda leave, **k: dict(dict(leave=leave, why="made up", z_start=-0.8, z_end=-0.8 + 0.5 * (leave or 0.0), s_end=0.0, w_end=0.1, fine=True, steps=100, watt_beat=3.0, watt_under=0.04, watt_air=1.5,
-                                       hard_watt=1.5, burst=2.0, ease_least=1.0), **k)
+    row = lambda leave, **k: dict(dict(leave=leave, why="made up", seconds=0.4, let_go=0.2, z_start=-0.8, z_end=-0.8 + 0.5 * (leave or 0.0), s_end=0.0, w_end=0.1, fine=True, steps=100, watt_beat=3.0, watt_under=0.04, watt_air=1.5,
+                                       work_beat=0.08, hard_work=0.045, burst=1.8, held_work=0.9, rate_most=1.2), **k)
     S.ashore(None, 6, lambda jobs, Q: [row(made.leave(n, S.kinds[n].X[i], q)) for (n, i), q in zip(jobs, Q)])
+    asked = []
+    import cross3
+    GATED = cross3.GATED
 
-    def bars(still=-0.01, rise=-0.05, finer=lambda v, j: 1.05 * v, burst=2.2):
-        def ashore(designs, T, b, cells=t3.SURFACE, say=False, harsh=True, ceiling=False, **k):
-            if ceiling:
-                return [row(q["leave"], burst=burst, ease_least=0.8) for q in T]
+    def bars(still=-0.01, rise=-0.05, finer=lambda v, j: 1.05 * v, burst=1.9, plain=1.9, **more):
+        def ashore(designs, T, b, cells=t3.SURFACE, say=False, harsh=True, ceiling=True, **k):
+            asked.append((cells, harsh, ceiling, len(designs)))
+            if not ceiling:
+                return [row(q["leave"] + 1.0, burst=9.0) for q in T]
             if harsh is False:
-                return [row(q["leave"] + 0.1) for q in T]
+                return [row(q["leave"] + 0.1, burst=plain) for q in T]
             if cells != t3.SURFACE:
-                return [row(finer(q["leave"], j)) for j, q in enumerate(T)]
+                return [row(finer(q["leave"], j), burst=burst, why=GATED if j < 3 else "made up") for j, q in enumerate(T)]
             return [row(still, z_end=-0.8 + rise) for q in T]
         real, t3.ashore = t3.ashore, ashore
         try:
-            return v3.shore_bars(S, None)
+            return v3.shore_bars(S, None, **more)
         finally:
             t3.ashore = real
     r = bars()
     check("eight designs, the first of every start among them, are held against the bars", len(r["designs"]) == 8 and len(r["still"]) == 2 and {q["name"] for q in r["designs"][:2]} == set(S.kinds), f"{len(r['designs'])} designs, {len(r['still'])} held still")
-    check("still machines that sink a little, a fine grid that ranks the designs as the coarse one does, and muscles a tenth over their ceiling: every bar is met", r["s1"] and r["s2"] and r["s6"],
+    check("  in three runs, each with the gate on: the still ones, the designs without what holds them back, and on the fine grid last", [(a[0] != t3.SURFACE, a[1], a[2], a[3]) for a in asked] == [(False, True, True, 2), (False, False, True, 8), (True, True, True, 8)], str(asked))
+    check("still machines that sink a little, a fine grid that ranks the designs as the coarse one does, and nothing counted in which muscles did more than they can: every bar is met", r["s1"] and r["s2"] and r["s6"],
           f"S1 {r['s1']}, S2 {r['s2']} (rank correlation {r['rank']:.2f}), S6 {r['s6']}")
+    check("  and how many of the designs their muscles stopped is told for each run: three on the fine grid here, none elsewhere", r["stopped"] == dict(coarse=0, finer=3, plain=0), str(r["stopped"]))
     check("  and what holds a machine back at the surface is told as what it takes from each design's number", all(abs(v - 0.1) < 1e-12 for v in r["held_back_by"]), str(r["held_back_by"][:3]))
     check("a still machine that is read to leave the water by 0.05 fails the first bar", not bars(still=0.05)["s1"])
     check("  and so does one that is read 0 but whose body rose 0.03 wing lengths", not bars(still=0.0, rise=0.03)["s1"])
@@ -313,11 +319,24 @@ def test_the_bars_of_the_surface_say_no_when_they_should():
     check("a fine grid that ranks the designs the other way round fails the second bar", not r["s2"] and r["rank"] < -0.9, f"rank correlation {r['rank']:.2f}")
     r = bars(finer=lambda v, j: None if j == 3 else 1.05 * v)
     check("  and so does one design fewer than eight measured on both grids, however well the others agree", not r["s2"] and r["rank"] > 0.99, f"rank correlation {r['rank']:.2f} of seven")
-    check("muscles that spend three times their hardest steady work over a beat, under a ceiling of twice, fail the sixth bar", not bars(burst=3.0)["s6"] and bars(burst=2.5)["s6"])
-    check("  and so do muscles whose spending could not be read", not bars(burst=None)["s6"])
+    check("a run on the fine grid that counted though its muscles had done 2.1 times their hardest steady work over a beat, twice being the most they can, fails the sixth bar; twice does not", not bars(burst=2.1)["s6"] and bars(burst=2.0)["s6"])
+    check("  and so does one that counted so only without what holds a machine back, and one whose work could not be read", not bars(plain=2.1)["s6"] and not bars(burst=None)["s6"])
+    r = bars(free=True)
+    check("asked for, the same designs are run with nothing to stop them too, and what that read is told beside the rest without counting for the bar", r["s6"] and all(q["free"]["burst"] == 9.0 for q in r["designs"]) and "free" not in bars()["designs"][0])
+    del asked[:]
+    r = bars(fine=None)
+    check("with no finer grid the second bar is not judged, which is neither passed nor failed, and the sixth is read of the runs that were made: two", r["s2"] is None and r["s6"] and r["rank"] is None and len(asked) == 2 and set(r["stopped"]) == {"coarse", "plain"}, f"S2 {r['s2']}; runs {asked}")
+    kept = tempfile.mkdtemp() + "/bars.part"
+    del asked[:]
+    bars(fine=None, keep=kept)
+    r = bars(keep=kept)
+    check("what a file holds of the runs is not run again: the finer grid is added to the two that were made", [a[0] for a in asked] == [t3.SURFACE, t3.SURFACE, 48.0] and r["s2"] is True, str(asked))
+    with contextlib.redirect_stdout(io.StringIO()) as said:
+        v3.tell_shore(bars(fine=None))
+    check("  and what is told of bars without a finer grid says that the second was not judged", "not judged" in said.getvalue())
     with contextlib.redirect_stdout(io.StringIO()) as said:
         v3.tell_shore(bars(burst=3.0))
-    check("what is told of the bars names the one that failed", "does NOT hold" in said.getvalue() and "every one stays" in said.getvalue(), said.getvalue().splitlines()[0][:80])
+    check("what is told of the bars names the one that failed", "DID more" in said.getvalue() and "every one stays" in said.getvalue() and "stopped by its muscles" in said.getvalue(), said.getvalue().splitlines()[0][:80])
 
 
 def main() -> int:

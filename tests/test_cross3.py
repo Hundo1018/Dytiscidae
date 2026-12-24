@@ -8,7 +8,7 @@ surf3's to the last bit; what the markers say they gave is what the water and th
 is pushed by its dry part alone; a disk that falls flat on the water goes on at half its speed; the air meets still water as a floor; a body
 that leans lies where Archimedes has it, with air over it too; the drives stand between their two sets by how wet the sheets are; a design
 is turned to push up or down; what counts as out of the water and as in it, and the number a way out is judged by; what holds a machine back
-at the surface is put in at its most; a slow clock is a slow beat, in what its drives spend too; the muscles have only so much power; a machine that holds its drives still does not leave the water;
+at the surface is put in at its most; a slow clock is a slow beat, in what its drives spend too; a machine counts as far as its muscles can take it; a machine that holds its drives still does not leave the water;
 the card's compiler takes the kernels.
 """
 from __future__ import annotations
@@ -227,15 +227,16 @@ def test_the_drives_stand_between_their_two_sets_by_how_wet_the_sheets_are():
           abs(at_ - want) < 0.005 and abs(want - w * (1.0 - (1.0 - 0.5 / T) ** n)) > 0.03, f"drives at {at_:.3f} for {want:.3f}")
 
 
-def _fake(way, z, lowest, highest, w, s, fine=True, step=100, R=64.0, muscle=None, wet=None):
+def _fake(way, z, lowest, highest, w, s, fine=True, step=100, R=64.0, muscle=None, wet=None, clock=None, free=None):
     """A run's log made up: heights in wing lengths over the water at each look, speeds in m/s; (run, why it stopped).  ``muscle``: what its
-    muscles spent since the look before, in the box's units (0.05 a look is 1 W here); ``wet``: how much of its sheets is in the water."""
+    muscles spent since the look before, in the box's units (0.05 a look is 1 W here); ``wet``: how much of its sheets is in the water;
+    ``clock``: where its drives' clock stood at each look, in steps of it (a beat is 2000); ``free``: whether it had been let go by each look."""
     muscle, wet = (np.zeros(len(z)) if v is None else v for v in (muscle, wet))
     from types import SimpleNamespace as NS
-    u = dict(dt=1e-5, dx=1e-3, beat_air=0.02, beat_water=0.5, weight=0.1)
+    u = dict(dt=1e-5, dx=1e-3, beat_air=0.02, beat_water=0.5, weight=0.1, beats=(2000.0, 0.04), ramp=0.25)
     E = NS(name="made up", kind="mirror-y", size=0.064, body=(0.5, 0.1, 0.1), lean=0.0)
     log = [[dict(step=step * i, z=z[i] * R, x=0.0, w=w[i] * u["dt"] / u["dx"], u=0.0, lowest=lowest[i] * R, highest=highest[i] * R, wet=float(wet[i]), s=s[i], muscle=float(muscle[i]), net=0.0, solver=3.0, outside=0.0, sheets=[0.0, 0.0, 0.0],
-                 air_on_body=[0.0] * 3, water_on_body=[0.0] * 3, carried=0.0, fine=fine)] for i in range(len(z))]
+                 air_on_body=[0.0] * 3, water_on_body=[0.0] * 3, carried=0.0, fine=fine, **({} if clock is None else dict(clock=float(clock[i]))), **({} if free is None else dict(free=bool(free[i]))))] for i in range(len(z))]
     return NS(cells=R, jobs=[(E, way)], U=[u], log=log, M=[dict(sheets=[NS(mk=np.ones(100))])])
 
 
@@ -268,6 +269,11 @@ def test_what_counts_as_out_of_the_water_and_as_in_it():
     r = out(s=np.clip((40 - i) / 20.0, 0.0, 1.0), wet=np.clip((45 - i) / 10.0, 0.0, 1.0), muscle=np.where(i >= 45, 0.1, np.where((i >= 30) & (i < 35), 0.5, 0.05)))
     check("what its muscles spend is read under water, in air, and at its most over one beat in air", abs(r["watt_under"] - 1.0) < 1e-9 and abs(r["watt_air"] - 2.0) < 1e-9 and abs(r["watt_most"] - 10.0) < 1e-9 and 3.3 < r["watt_beat"] < 3.55,
           f"{r['watt_under']:.2f} W under water, {r['watt_air']:.2f} W in air, {r['watt_most']:.1f} W at most, {r['watt_beat']:.2f} W over a beat (looks 30 to 49: 5 at 10 W, 10 at 1 W, 5 at 2 W = 3.5)")
+    # its drives' clock: at a twenty-fifth of its rate for 30 looks, at half for ten, then at its own rate.  Its first beat is over between
+    # looks 53 and 54; up to look 53 the muscles did 29 + 50 + 10 + 18 mJ
+    clock = np.concatenate([[0.0], np.cumsum(np.where(i[1:] <= 30, 4.0, np.where(i[1:] <= 40, 50.0, 100.0)))])
+    r = out(s=np.clip((40 - i) / 20.0, 0.0, 1.0), wet=np.clip((45 - i) / 10.0, 0.0, 1.0), muscle=np.where(i >= 45, 0.1, np.where((i >= 30) & (i < 35), 0.5, 0.05)), clock=clock)
+    check("the most its muscles did over one beat is read by their own clock, which a ceiling may have held back: 107 mJ, before its first beat was over (36 mJ over its last)", abs(r["work_beat"] - 0.107) < 1e-9, f"{r['work_beat'] * 1e3:.1f} mJ")
     r = out(wet=np.full(n, 0.5))
     check("  and a machine that never had its sheets wholly under or wholly dry has no such readings: not measured is not 0", r["watt_under"] is None and r["watt_air"] is None, f"{r['watt_under']}, {r['watt_air']}")
     down = np.linspace(0.5, -1.6, n)
@@ -331,34 +337,53 @@ def test_a_slow_clock_is_a_slow_beat():
     check("  and its drives are said to spend the same, within 2 %", abs(r[0] / ref[0] - 1) < 0.02, f"{r[0]:.4f} against {ref[0]:.4f} ({r[0] / ref[0]:.3f})")
 
 
-def test_the_muscles_have_only_so_much_power():
-    """A machine whose drives go to their air set while its wings are still in the water would beat there at its rate in air.  Its muscles may
-    spend so much and no more (`cross3.BURST` times its hardest steady work): above that its drives' clock runs slower."""
+def test_a_machine_counts_as_far_as_its_muscles_can_take_it():
+    """Muscles and motors push so hard and no harder.  Without that a machine whose drives go to their air set while its sheets are still
+    wet beats in water near its rate in air, and is thrown out of it (the first ten designs on a card, 2026-12-24: sheets that pushed with
+    25 to 45 times the machine's weight).  Nothing slows its drives; it counts as far as it got before its muscles had done, over a beat
+    of their own clock, more than `cross3.BURST` times the work a beat of its hardest steady work.  And it is held where it starts until
+    its drives are on: let go from rest it was pushed up by their coming on alone."""
     import trial3 as t3
-    T, nu, wet = 300, 0.02, dict(mass=0.05, D=(56.0, 11.0, 9.0))
-
-    def run(power=None, beats=5):
-        sh = _plate(T, **wet)
-        m = dict(sheets=[sh], kind="periodic", at=(0, 0, 0), water=[c3.water_end(sh, sh, 15.0 * nu, nu)])
-        S = c3.Sea((32, 32, 32), [dict(m, power=power) if power else m], 1.0, 0.0, 15.0 * nu, nu, sponge=0, beats=[(T, 1.0)])
-        S.set_drive(1.0)
-        S.advance((beats - 1) * T)
-        S.A.read()
-        t0 = float(S.A.t[0])
-        S.advance(T)
-        return float(S.A.read()[0, 0, 0]) / T, float(S.A.t[0]) - t0, float(S.b.get(S.ease)[0]), S.A.places(0)[0]
-    free, went, ease, X = run()
-    check("with no ceiling the clock runs as the steps do", went == T and ease == 1.0, f"{went:.1f} of {T}")
-    high, went, ease, Y = run(10.0 * free)
-    check("a ceiling ten times what the plate spends changes nothing, to the last digit", high == free and ease == 1.0 and np.array_equal(X, Y), f"{high:.6e} against {free:.6e}")
-    cap = 0.3 * free
-    low, went, ease, _ = run(cap, 8)
-    check("with a ceiling of 0.3 of what it spends, its muscles spend the ceiling within a fifth in its eighth beat", 0.8 * cap < low < 1.2 * cap, f"{low / cap:.2f} of the ceiling ({low:.3e}; unheld {free:.3e})")
-    check("  for which its clock has run at between 0.4 and 0.8 of the steps' rate (0.67, were what it spends as the cube of its rate)", 0.4 < went / T < 0.8 and abs(ease - went / T) < 0.05, f"{went / T:.3f}")
+    n, hard = 60, 0.02                                              # looks 1 ms apart; its hardest steady work is 20 mJ a beat, the gate at 40
+    i = np.arange(n)
+    up = np.linspace(-1.0, 1.5, n)
+    free = i > 10                                                   # held up to look 10, where it is let go
+    clock = np.concatenate([[0.0], np.cumsum(np.where(i[1:] <= 10, 50.0, 100.0))])       # (a beat of its clock is 20 looks once it is free)
+    run = lambda why, muscle, end=None: (lambda C: (C, c3.summed(C, [why], None if end is None else [end], works=[hard])[0]))(
+        _fake("out", z=up, lowest=np.where(i < 3, -1.7, 0.6), highest=up + 0.7, w=np.full(n, 0.5), s=np.clip((30 - i) / 20.0, 0.0, 1.0), muscle=muscle, clock=clock, free=free))      # (its lowest point 0.6 wing lengths over the water from the third look on: by the number it has left)
+    steady = np.where(i <= 10, 0.5, 0.05)                            # 10 mJ a look while it is held (five beats' steady work in all), 1 mJ a look after
+    C, r = run("its beats in air were run", steady)
+    L = [look[0] for look in C.log]
+    check("a machine whose muscles do the work of its steady beat is not stopped, whatever its drives' coming on took while it was held", c3.gate(L, C.U[0], 2, hard) is None and abs(r["burst"] - 1.0) < 1e-9 and abs(r["held_work"] - 5.0) < 1e-9,
+          f"{r['burst']:.2f} of its hardest steady work over a beat since it was let go; {r['held_work']:.1f} before")
+    check("  what it did in one look, for the share of a beat its clock went, is told beside: here even, half of what the gate lets through", abs(r["rate_most"] - 0.5) < 1e-9 and abs(r["let_go"] - 0.010) < 1e-9, f"{r['rate_most']:.2f}; let go at {r['let_go'] * 1e3:.0f} ms")
+    check("  and it leaves the water by more than 1, still going up at the end", r["leave"] > 1.0 and r["why"] != c3.GATED, f"{r['leave']:.2f}")
+    burst = np.where(i <= 10, 0.5, np.where(i > 40, 0.35, 0.05))    # from look 41 on 7 mJ a look: the beat before look 44 holds 16 + 4 x 7 = 44 mJ
+    C, _ = run("-", burst)
+    L = [look[0] for look in C.log]
+    g = c3.gate(L, C.U[0], 2, hard)
+    check("one whose muscles do 44 mJ over the beat before look 44, twice 20 being the most they can, is stopped at that look", g == 44 and c3.BURST == 2.0, f"look {g}")
+    _, r = run(c3.GATED, burst, g - 1)
+    check("  and counts as far as it got by the look before: over no beat of what counts did its muscles do more than they can", r["burst"] <= c3.BURST and abs(r["burst"] - 1.9) < 1e-9 and r["steps"] == 4300, f"{r['burst']:.2f} over a beat at the most, {r['steps']} steps")
+    _, free_ = run("its beats in air were run", burst, g - 1)
+    check("  by more than 1 if nothing had stopped it there; stopped by its muscles, by 1 and no more: to leave for good it has to do so within what they can", free_["leave"] > 1.0 and r["leave"] == 1.0, f"{free_['leave']:.3f} and {r['leave']:.3f}")
+    # the same in a run: the alcid's start design, small, for a twentieth of a second after it is let go
     D = t3.begin("alcid")
-    M, u = c3.crossing(c3.turned(D, (-1.0, 0.0, -0.08)), 12.0, np.array([30.0, 0.0, 30.0]), watt=1.7)
-    watts = M["power"] * c3.f3.copies(D.kind) * 1000.0 * u["dx"] ** 5 / u["dt"] ** 3
-    check("a design that spends 1.7 W at its hardest steady work may spend twice that at the surface", abs(watts - 2 * 1.7) < 1e-9 and c3.BURST == 2.0, f"{watts:.2f} W")
+    half, c3.UNDER = c3.UNDER, 0.05
+    try:
+        rows, C = c3.leave([D], [(-1.0, 0.0, -0.08)], None, cells=8.0, speeds=[0.4], shots=0)
+        gone, G = c3.leave([D], [(-1.0, 0.0, -0.08)], None, cells=8.0, speeds=[0.4], shots=0, works=[1e-7])
+    finally:
+        c3.UNDER = half
+    L, u = [look[0] for look in C.log], C.U[0]
+    let = next(k for k, q in enumerate(L) if q["free"]) - 1
+    check("on its way out a machine is held where it starts until its drives are fully on, a quarter of a beat of its water stroke", let > 5 and L[let]["clock"] >= c3.HELD * u["beats"][0] > L[let - 1]["clock"] and all(abs(q["z"] - L[0]["z"]) < 1e-9 and abs(q["lowest"] - L[0]["lowest"]) < 0.5 for q in L[:let + 1])
+          and abs(rows[0]["let_go"] - c3.HELD * u["beat_water"]) < 2 * C.look * u["dt"], f"let go at look {let}, {rows[0]['let_go'] * 1e3:.0f} ms ({c3.HELD * u['beat_water'] * 1e3:.0f} ms is a quarter of its beat in water); its body {abs(L[let]['z'] - L[0]['z']):.1e} cells from where it began")
+    check("  and moves from then on, for the time it is given", abs(L[-1]["z"] - L[let]["z"]) > 1e-3 and rows[0]["why"] == "its drives never got half way to their air set" and abs(rows[0]["seconds"] - rows[0]["let_go"] - 0.05) < 2 * C.look * u["dt"],
+          f"{abs(L[-1]['z'] - L[let]['z']):.3f} cells in {(rows[0]['seconds'] - rows[0]['let_go']) * 1e3:.0f} ms")
+    check("the same machine with muscles that can do next to nothing is stopped at its first look after it is let go, and has got nowhere", gone[0]["why"] == c3.GATED and abs(gone[0]["leave"]) < 1e-6 and gone[0]["burst"] <= c3.BURST and gone[0]["steps"] == L[let]["step"],
+          f"stopped at step {gone[0]['steps']} (let go at {L[let]['step']}); leave {gone[0]['leave']:+.1e}")
+    check("  and with muscles that can do anything it is the run that nothing stops", c3.gate(L, u, c3.f3.copies("mirror-y"), 1e9) is None and c3.summed(C, [rows[0]["why"]], None, swim=[0.4], works=[1e9])[0]["leave"] == rows[0]["leave"])
 
 
 def test_a_machine_that_holds_its_drives_still_does_not_leave_the_water():
@@ -406,11 +431,13 @@ def test_the_trials_part_at_the_surface_reads_the_burst_and_keeps_what_a_film_ne
     out = tempfile.mkdtemp()
     half, c3.UNDER = c3.UNDER, 0.05
     try:
-        r = t3.ashore([t3.begin("alcid")], [dict(air=dict(force=[-1.0, 0.0, -0.08], watt=1.6), swim=dict(watt=2.0), speed=0.4)], None, cells=8.0, film=out)[0]
+        r = t3.ashore([t3.begin("alcid")], [dict(air=dict(force=[-1.0, 0.0, -0.08], watt=1.6), held=dict(watt=0.4), swim=dict(watt=0.03), speed=0.4)], None, cells=8.0, film=out)[0]
     finally:
         c3.UNDER = half
-    check("the row has the number for leaving the water, and what its muscles spent at their most over a beat as a multiple of the harder of hovering (1.6 W) and swimming (2 W)",
-          r["leave"] is not None and r["hard_watt"] == 2.0 and abs(r["burst"] - r["watt_beat"] / 2.0) < 1e-12, f"leave {r['leave']:+.4f}; {r['watt_beat']:.3f} W over a beat, {r['burst']:.3f} times")
+    hard = max(1.6 / r["beat_air"], 0.4 / r["beat_water"])           # J a beat: held in water it is the harder here (0.4 W over a beat six times as long as one of 1.6 W in air)
+    check("the row has the number for leaving the water, and the most its muscles did over a beat as a multiple of their hardest steady work a beat: held in air, held in water or swimming",
+          r["leave"] is not None and abs(r["hard_work"] / hard - 1) < 1e-12 and 0.4 / r["beat_water"] > 1.6 / r["beat_air"] and abs(r["burst"] - r["work_beat"] / hard) < 1e-12 and r["burst"] <= c3.BURST,
+          f"leave {r['leave']:+.4f}; {r['work_beat'] * 1e3:.1f} mJ over a beat, {r['burst']:.2f} times the hardest steady {hard * 1e3:.1f} mJ")
     name, d = r["film"]
     F, J = np.load(Path(out) / f"{name}.npz"), json.loads((Path(out) / f"{name}.json").read_text())
     check("what a film needs is kept: at every third look the water in two upright planes, the sheets' points and the body; and the run's numbers beside them",
@@ -420,8 +447,8 @@ def test_the_trials_part_at_the_surface_reads_the_burst_and_keeps_what_a_film_ne
 
 
 def test_the_boxs_own_arithmetic_runs_on_arrays_as_the_card_holds_them():
-    """Between the kernels the box reckons in the backend's arrays: how wet the sheets are, where the drives stand, what the muscles spent
-    and how fast their clock may run.  On the processor those are numpy's; on a card they are torch tensors, which numpy cannot read by
+    """Between the kernels the box reckons in the backend's arrays: how wet the sheets are, where the drives stand and how fast their clock
+    runs.  On the processor those are numpy's; on a card they are torch tensors, which numpy cannot read by
     itself and which round some sums in 32 bits where numpy takes 64.  Here the processor's kernels are run on such tensors (they refuse to
     turn into numpy arrays, and what is read of them is a copy): the same run has to go through, and to end where numpy's ends."""
     try:
@@ -466,18 +493,17 @@ def test_the_boxs_own_arithmetic_runs_on_arrays_as_the_card_holds_them():
 
     def run(b):
         D = t3.begin("alcid")
-        half, c3.UNDER = c3.UNDER, 0.05
-        try:                                                        # (one that beats under a ceiling far below what it spends, and its still twin)
-            rows, C = c3.leave([D, c3.quiet(D)], [(-1.0, 0.0, -0.08)] * 2, b, cells=8.0, speeds=[0.4, 0.4], shots=0, watts=[0.05, 0.05])
+        half, c3.UNDER = c3.UNDER, 0.02
+        try:                                                        # (one that beats, held and then let go, and its still twin)
+            rows, C = c3.leave([D, c3.quiet(D)], [(-1.0, 0.0, -0.08)] * 2, b, cells=8.0, speeds=[0.4, 0.4], shots=0)
         finally:
             c3.UNDER = half
         S = C.S
-        return rows, dict(body=S.place(), points=np.array(S.b.get(S.A.S[S.A.cur][:, :3]), np.float64), mass=np.float64(S.mass()), kinds=S.field("kind"), drives=np.array(S.b.get(S.s), np.float64)), np.array(S.b.get(S.ease))
-    (r0, a, e0), (r1, t, e1) = run(None), run(Tensors(sheets=1))
-    check("the run goes through on tensors that numpy cannot read, its clock held back by the ceiling as on numpy's arrays", r1[0]["fine"] and r1[1]["fine"] and r1[0]["ease_least"] < 0.9 and abs(e1[0] - e0[0]) < 1e-12,
-          f"{r1[0]['steps']} steps; clock held back to {r1[0]['ease_least']:.3f} and {r0[0]['ease_least']:.3f}")
+        return rows, dict(body=S.place(), points=np.array(S.b.get(S.A.S[S.A.cur][:, :3]), np.float64), mass=np.float64(S.mass()), kinds=S.field("kind"), drives=np.array(S.b.get(S.s), np.float64), clock=np.array(S.b.get(S.A.t), np.float64))
+    (r0, a), (r1, t) = run(None), run(Tensors(sheets=1))
+    check("the run goes through on tensors that numpy cannot read, the machine held and then let go", r1[0]["fine"] and r1[1]["fine"] and r1[0]["let_go"] > 0.0 and r1[0]["steps"] == r0[0]["steps"], f"{r1[0]['steps']} steps, let go at {r1[0]['let_go'] * 1e3:.0f} ms")
     off = {k: int((np.asarray(a[k]) != np.asarray(t[k])).sum()) for k in a}
-    check("  and ends where numpy's ends, to the last digit: the body, the sheets' points, the water's mass, every node's kind, the drives", not any(off.values()) and r0[0]["leave"] == r1[0]["leave"] and r0[1]["leave"] == r1[1]["leave"],
+    check("  and ends where numpy's ends, to the last digit: the body, the sheets' points, the water's mass, every node's kind, the drives and their clock", not any(off.values()) and r0[0]["leave"] == r1[0]["leave"] and r0[1]["leave"] == r1[1]["leave"],
           f"places that differ: {off}")
 
 
@@ -513,7 +539,7 @@ def main() -> int:
              test_a_sheet_that_stands_through_the_surface_in_a_wind_is_pushed_by_its_dry_part, test_a_disk_that_falls_flat_on_the_water_goes_on_at_half_its_speed, test_the_air_meets_still_water_as_a_floor,
              test_a_body_that_leans_lies_where_archimedes_has_it, test_the_drives_stand_between_their_two_sets_by_how_wet_the_sheets_are, test_a_design_is_turned_to_push_up_or_down,
              test_what_counts_as_out_of_the_water_and_as_in_it, test_what_holds_a_machine_back_at_the_surface_is_put_in_at_its_most,
-             test_a_slow_clock_is_a_slow_beat, test_the_muscles_have_only_so_much_power, test_a_machine_that_holds_its_drives_still_does_not_leave_the_water,
+             test_a_slow_clock_is_a_slow_beat, test_a_machine_counts_as_far_as_its_muscles_can_take_it, test_a_machine_that_holds_its_drives_still_does_not_leave_the_water,
              test_the_trials_part_at_the_surface_reads_the_burst_and_keeps_what_a_film_needs, test_the_boxs_own_arithmetic_runs_on_arrays_as_the_card_holds_them,
              test_the_cards_compiler_takes_the_kernels]
     only = sys.argv[1:]

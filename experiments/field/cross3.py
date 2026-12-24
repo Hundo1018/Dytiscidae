@@ -108,9 +108,7 @@ class Sea:
     ``beats``: for each machine (steps of a beat in air, beats in water over beats in air in the same time), for `follow`.
     A machine may also have ``switch``: (beats in air of the delay with which its drives follow how wet its sheets are, the wetness at which
     they begin to leave the air set, over how much wetness they reach the water set), (1, 0, 1) if not given; and ``harsh``: dict(cling, film),
-    a pull down on it while its sheets stand through the surface and the mass of water its sheets carry out with them (`crossing`); and
-    ``power``: the most its muscles may spend a step (the box's share, a mean over a beat in air).  Where they would spend more, its
-    drives' clock runs slower by the cube root of the excess: a motor under more load than it has power for turns slower."""
+    a pull down on it while its sheets stand through the surface and the mass of water its sheets carry out with them (`crossing`)."""
 
     def __init__(self, nodes, machines, fill, g, nu_air, nu_water, backend=None, smag=0.02, sponge=6, spongek=0.3, depth=None, beats=None):
         self.b = b = backend or Cpu(sheets=max(len(m["sheets"]) for m in machines))
@@ -173,10 +171,6 @@ class Sea:
         self.cling, self.filmg, self.base = dev(hs[:, 0], np.float32), dev(hs[:, 1] * g, np.float32), dev(np.zeros(D), np.float32)
         self.follow, self.steps, self.probe, self.one = False, 0, None, dev(np.ones(1), np.float64)
         A.fl.far[:, 7] = 1.0
-        cap = np.array([m.get("power") or np.inf for m in machines], float)
-        self.capped = bool(np.isfinite(cap).any())
-        self.cap, self.spent, self.watt, self.ease = dev(cap, np.float64), dev(np.zeros(D), np.float64), dev(np.zeros(D), np.float64), dev(np.ones(D), np.float64)
-        self.shares, self.quick = dev(np.array([h.share for h in A.H], np.float64), np.float64), dev(1.0 / beats[:, 0], np.float64)
 
     def _dev(self, v):
         a = self.b.zeros(v.shape, v.dtype)
@@ -204,16 +198,15 @@ class Sea:
         w = w[:, 0] / w[:, 1].clip(min=1.0)
         if self.harsh:                                              # its weight, what its sheets carry out of the water where they are dry, and what holds them at the surface
             self.A.q[:, 9] = self.base - self.filmg * (1.0 - w) - self.cling * 4.0 * w * (1.0 - w)
-        if not self.blend:
-            return
-        if self.follow:
-            self.s += (((w - self.lo) / self.wide).clip(0.0, 1.0) - self.s) * self.alpha
-        q = self.s[self.of]
-        A = self.A
-        A.P[:, m3.ACT:m3.ACT + 15] = self.Pa[:, :15] + q[:, None, None] * self.dP[:, :15]
-        A.P[:, m3.MS:m3.ME + 1] = self.Pa[:, 15:] + q[:, None, None] * self.dP[:, 15:]
-        self.Hf[:, self.cols] = self.Fa + q[:, None] * self.dF
-        self.rate[...] = 1.0 + self.s * self.slow
+        if self.blend:
+            if self.follow:
+                self.s += (((w - self.lo) / self.wide).clip(0.0, 1.0) - self.s) * self.alpha
+            q = self.s[self.of]
+            A = self.A
+            A.P[:, m3.ACT:m3.ACT + 15] = self.Pa[:, :15] + q[:, None, None] * self.dP[:, :15]
+            A.P[:, m3.MS:m3.ME + 1] = self.Pa[:, 15:] + q[:, None, None] * self.dP[:, 15:]
+            self.Hf[:, self.cols] = self.Fa + q[:, None] * self.dF
+            self.rate[...] = 1.0 + self.s * self.slow
 
     # ---- the body
     def free(self, design, mass, held=3.0, axes=(1, 0, 1), pull=None):
@@ -264,16 +257,11 @@ class Sea:
                 self._drives()
             if self.probe is not None:                              # (a check: what the markers say they gave, against what the two fluids got)
                 before, gave = [sum(self.momentum(d)) for d in range(D)], A.read(False)[:, :-1, 3:6].sum(1)
-            tick = self.rate * self.ease if self.capped else self.rate          # how far the drives' clock goes in this step: flow3.h's sheets are told (far[7]), their work is reckoned by it
+            tick = self.rate                                        # how far the drives' clock goes in this step: flow3.h's sheets are told (far[7]), their work is reckoned by it
             A.fl.far[:, 7] = tick
             b.call("shells", self.mix, L, Y, D, A.H, A.P, A.S[A.cur], A.S[1 - A.cur], self.now, A.stride, A.js, A.xs, A.ns, A.E, A.fl.far, A.bodies, A.bm, self.bn0, A.nb, A.bj, A.t, A.out, A.bout, A.sn, A.pre)
             A.cur = 1 - A.cur
             A.t += tick
-            if self.capped:                                         # what the muscles spent in this step; its mean over a beat in air; the clock for the next
-                spent = (A.out[:, 0] * self.shares).reshape(D, self.K).sum(1) / QF
-                self.watt += (spent - self.spent - self.watt) * self.quick
-                self.spent = spent
-                self.ease = (self.ease * (self.cap / self.watt.clip(min=1e-300)) ** (self.quick / 3.0)).clip(min=0.02, max=1.0)       # (down while they spend more than they may, up again to 1 while less; never to a stop, from which nothing would start it again soon)
             b.call("mix", 1, L, self.S, self.grav, air, self.mix, D)
             if self.probe is not None:
                 self.probe.append((np.array([sum(self.momentum(d)) for d in range(D)]) - np.array(before), A.read(False)[:, :-1, 3:6].sum(1) - gave))
@@ -376,10 +364,12 @@ def wetted(sheet, areal):
     return areal * (w[0] @ np.asarray(sheet.mk, float).reshape((n1 - 1) * q1, (n2 - 1) * q2) @ w[1].T)
 
 
-BURST = 2.0                                                         # how many times what a machine's muscles spend at its hardest steady work (hovering, swimming) they may spend for a while.  Typed: no motor has been chosen
+BURST = 2.0                                                         # how many times the work a beat of a machine's hardest steady work (held in air, held in water, swimming) its muscles may do over a beat.  Typed: no motor has been chosen
+HELD = 0.25                                                         # a way out: the machine is held where it starts until its drives are fully on, so much of a beat of its water stroke (the least over which a drive about its mean goes no faster than in a steady beat)
+GATED = "its muscles would have to do more than they can"
 
 
-def crossing(D, cells, at, tip=0.1, ramp=0.125, harsh=None, watt=None):
+def crossing(D, cells, at, tip=0.1, ramp=0.125, harsh=None):
     """(what `Sea` takes for design ``D`` (as `turned` left it), its origin at ``at``;  its numbers: metres a cell, seconds a step, g, the two
     viscosities, (steps of a beat in air, beats in water over beats in air), its mass with its images).  ``ramp``: beats (of its drives' own
     clock) over which the drives come on.
@@ -389,12 +379,7 @@ def crossing(D, cells, at, tip=0.1, ramp=0.125, harsh=None, watt=None):
       - a pull down of 2 sigma for every length of waterline, as long as each sheet is across at its longest, while the sheets stand through
         the surface (most when half their cover is wet, none when all or none of it is);
       - the film of water that sheets which water wets carry out (`film_of`, both faces): in their mass in air, and in the machine's weight by
-        the share of the sheets that is dry.
-    ``watt``: None, or what the machine's muscles spend at its hardest steady work, W: `BURST` times that is the most they may spend here
-    (`Sea`).  Without it a machine whose drives go to their air set while its wings are still wet beats in water near its rate in air: the
-    alcid's best at 8 cells spent seven times its hovering power at the most, and its wings pushed with thirty times its weight (2026-12-24).
-    The ceiling is a slow hold: it follows what was spent over a beat, so a burst of a beat or two passes it (6.2 W over a beat against a
-    ceiling of 3.2 W in that run).  Whether it holds is PREREG_CROSS3.md's S6; until it does, `trial3.ashore` leaves it off."""
+        the share of the sheets that is dry."""
     import design3 as d3
     import trial3 as t3
     T = d3.period(D, "air", cells, tip)
@@ -428,12 +413,10 @@ def crossing(D, cells, at, tip=0.1, ramp=0.125, harsh=None, watt=None):
     M = dict(sheets=sh, body=body, at=at, kind=D.kind, period=T, solid=dict(half=tuple(np.array(D.body) * cells), lean=D.lean), water=ends)
     if harsh is not None:
         M["harsh"] = dict(cling=cling, film=film)
-    if watt is not None:
-        M["power"] = BURST * float(watt) / (n * d3.RHO["water"] * dx ** 5 / dt ** 3)
     if getattr(D, "switch", None) is not None:
         M["switch"] = tuple(D.switch[:3])
     return M, dict(dx=dx, dt=dt, g=G * dt ** 2 / dx, nu_air=nu_a, nu_water=nu_w, beats=(float(T), d3.rate(D, "water") / d3.rate(D, "air")), mass=t3.weight(D) / G / (d3.RHO["water"] * dx ** 3),
-                   beat_air=1.0 / d3.rate(D, "air"), beat_water=1.0 / d3.rate(D, "water"), weight=t3.weight(D))
+                   beat_air=1.0 / d3.rate(D, "air"), beat_water=1.0 / d3.rate(D, "water"), weight=t3.weight(D), ramp=float(ramp))
 
 
 def swept(E, cells, b):
@@ -475,11 +458,14 @@ class Cross:
     """Machines of one design side by side through the surface, each its own way.  ``jobs``: [(turned design, "out" or "in")]; all stand in
     boxes of one size, the largest any of them needs.  What is kept, ``looks`` times a beat in air: where the body is and how fast, how wet the
     sheets are and where the drives stand between their two sets, what the sheets and the water did, and (every ``film`` looks) the water in two
-    upright planes and the sheets' points.  The boxes are as large as the machine that needs most room; each starts where `lay` has it."""
+    upright planes and the sheets' points.  The boxes are as large as the machine that needs most room; each starts where `lay` has it.
+    A machine on its way out is held there until its drives are fully on (`HELD` of a beat of its water stroke) and let go then (`run`):
+    let go from rest with its drives coming on over an eighth of a beat, as until 2026-12-24, some were pushed a fifth of a wing length up
+    by that alone, and their muscles did up to four beats' steady work in it."""
 
-    def __init__(self, jobs, cells, backend=None, tip=0.1, looks=24, shots=2, harsh=None, watts=None):
-        """``harsh``: for each job None or the speed its sheets leave the water at, m/s; ``watts``: for each None or what its muscles spend at
-        its hardest steady work, W (`crossing`); ``shots``: a frame of the film every so many looks."""
+    def __init__(self, jobs, cells, backend=None, tip=0.1, looks=24, shots=2, harsh=None, held=True):
+        """``harsh``: for each job None or the speed its sheets leave the water at, m/s; ``shots``: a frame of the film every so many looks;
+        ``held``: False for a machine on its way out let go at once, its drives coming on over an eighth of a beat (as `same` has it)."""
         self.b = b = backend or globals()["backend"](max(len(E.skins) for E, _ in jobs))
         self.jobs, self.cells = jobs, cells
         lays = [lay(E, cells, b, way) for E, way in jobs]
@@ -487,17 +473,20 @@ class Cross:
         M, U, fill, depth = [], [], [], []
         k = np.arange(N[2])[:, None, None] + np.zeros((1, N[1], N[0]))
         for d, ((E, way), (_, at, deep, _)) in enumerate(zip(jobs, lays)):
-            m, u = crossing(E, cells, at, tip, harsh=None if harsh is None else harsh[d], watt=None if watts is None else watts[d])
+            m, u = crossing(E, cells, at, tip, ramp=HELD if way == "out" and held else 0.125, harsh=None if harsh is None else harsh[d])
             M.append(m); U.append(u); fill.append(deep - k); depth.append(deep - (k + 0.5))
         self.M, self.U, self.lays, self.N = M, U, lays, N
         self.top = np.array([l[2] - 0.5 for l in lays])              # where the water stands, in nodes
         self.S = S = Sea(N, M, np.array(fill), [u["g"] for u in U], [u["nu_air"] for u in U], [u["nu_water"] for u in U], backend=b, depth=np.array(depth), beats=[u["beats"] for u in U])
         self.T = np.array([m["period"] for m in M], float)
         self.look, self.shots = max(1, int(round(self.T.min() / looks))), shots
+        self.let = [None] * len(jobs)                                # the step at which each was let go
         for d, ((E, way), u) in enumerate(zip(jobs, U)):
             if way == "in":
                 S.throw(d, (0.0, 0.0, -FALL * u["dt"] / u["dx"]))
-            S.free(d, u["mass"], axes=(1, 0, 1))
+            if way == "in" or not held:
+                S.free(d, u["mass"], axes=(1, 0, 1))
+                self.let[d] = 0
         S.set_drive([1.0 if way == "out" else 0.0 for _, way in jobs])
         S.follow = True
         self.log, self.frames, self.seen, self.told0 = [], [], None, np.zeros((len(jobs), 3))
@@ -520,7 +509,7 @@ class Cross:
         A = S.A
         B, r = b.get(A.bodies), A.read()
         X = b.get(A.S[A.cur][:, :3])
-        wet, s, told, ease = S.wetness(), b.get(S.s), b.get(S.told)[:, :3] / QF, b.get(S.ease)
+        wet, s, told, clock = S.wetness(), b.get(S.s), b.get(S.told)[:, :3] / QF, b.get(A.t)
         kind, m, rho = S.w["kind"], S.w["m"], 1.0 + S.w["src"].view(b.f32).reshape(D, S.L.nt, 10, 256)[:, :, 0].reshape(D, -1)
         mass = (kind == s3.WATER) * rho + (kind == s3.FACE) * m
         up = b.get((mass * self.high).sum(1))
@@ -532,7 +521,7 @@ class Cross:
             reach = math.hypot(w_ * half[0], c * half[2])            # how far the body goes up and down from its centre
             lo, hi = min(pts[:, 2].min(), B[d, 2] - reach), max(pts[:, 2].max(), B[d, 2] + reach)
             out.append(dict(step=S.steps, z=float(B[d, 2] - self.top[d]), x=float(B[d, 0] - self.lays[d][1][0]), w=float(B[d, 5]), u=float(B[d, 3]), lowest=float(lo - self.top[d]), highest=float(hi - self.top[d]),
-                            wet=float(wet[d]), s=float(s[d]), ease=float(ease[d]), muscle=float(r[d, :-1, 0].sum()), net=float(r[d, :-1, 1].sum()), solver=float(r[d, :len(self.M[d]["sheets"]), 10].mean()), outside=float(r[d, :, 2].sum()),
+                            wet=float(wet[d]), s=float(s[d]), clock=float(clock[d]), free=self.let[d] is not None, muscle=float(r[d, :-1, 0].sum()), net=float(r[d, :-1, 1].sum()), solver=float(r[d, :len(self.M[d]["sheets"]), 10].mean()), outside=float(r[d, :, 2].sum()),
                             sheets=(-r[d, :-1, 3:6].sum(0)).tolist(), air_on_body=(-RATIO * r[d, -1, 3:6]).tolist(), water_on_body=(told[d] - self.told0[d]).tolist(), carried=float(up[d] * f3.copies(E.kind) / u["mass"]),
                             fine=bool(np.isfinite(X[K * d:K * (d + 1)]).all() and np.isfinite(B[d]).all())))
         self.told0 = told
@@ -553,16 +542,54 @@ class Cross:
             now = self._see()
             for d, q in enumerate(now):
                 done[d] |= (not q["fine"]) or bool(stop and stop(d, q))
+                if self.let[d] is None and q["clock"] >= self.U[d]["ramp"] * self.T[d]:       # its drives are fully on: from the next step it is free
+                    self.S.free(d, self.U[d]["mass"], axes=(1, 0, 1))
+                    self.let[d] = self.S.steps
             if say and len(self.log) % say == 0:
                 print(f"  step {self.S.steps}: " + "; ".join(f"z {q['z'] / self.cells:+.2f} w {q['w']:+.4f} s {q['s']:.2f}" for q in now), flush=True)
         return self
 
 
-def through(jobs, cells, b, say=None, **k):
+def _clock(L, u):
+    """Where a machine's drives' clock stood at each of its looks, in beats from the first (for a run that did not write it: from where its
+    drives stood between their sets, a beat in water being so much longer than one in air)."""
+    if "clock" in L[0]:
+        return (np.array([q["clock"] for q in L]) - L[0]["clock"]) / u["beats"][0]
+    steps, s = np.array([q["step"] for q in L], float), np.array([q["s"] for q in L])
+    return np.concatenate([[0.0], np.cumsum(np.diff(steps) * (1.0 + 0.5 * (s[1:] + s[:-1]) * (u["beat_air"] / u["beat_water"] - 1.0)))]) / u["beats"][0]
+
+
+def _spent(L, u, copies):
+    """(the look at which a machine was let go: the last at which it was held, the first if it never was;  what its muscles did up to each
+    look since then, J, nothing before it;  what they did before it, J;  its clock at each look, beats)."""
+    let = max(next((i for i, q in enumerate(L) if q.get("free", True)), len(L)) - 1, 0)
+    work = np.concatenate([[0.0], np.array([q["muscle"] for q in L[1:]]) * copies * 1000.0 * u["dx"] ** 5 / u["dt"] ** 2])
+    all_ = np.cumsum(work)
+    return let, np.where(np.arange(len(L)) >= let, all_ - all_[let], 0.0), float(all_[let]), _clock(L, u)
+
+
+def gate(L, u, copies, hard):
+    """The look (its place among one machine's looks ``L``) at which its muscles have first done, over the last beat of their own clock,
+    more than `BURST` times ``hard``, the work a beat of its hardest steady work in J; None if they never have.  Counted from where it was
+    let go: what its drives' coming on took, while it was held, is no part of its way out.
+
+    A machine counts as far as it got before that look (`through`, `summed`).  Its motion is its own up to there: nothing slows its drives.
+    Two ways of slowing them were tried first and did not do (RESULT_CROSS3.md): a clock set ahead from how wet the sheets are, held against
+    the first card run's own numbers, would have let seven designs of ten do 3 to 7 times their hardest steady work; a clock slowed at
+    once by what the muscles were counted to do held a flapped plate to the ceiling, and brought the alcid's start design to a stand in
+    80 steps, the work of a stroke not falling with its rate while the sheets are bent."""
+    let, spent, _, clock = _spent(L, u, copies)
+    over = spent - np.interp(clock - 1.0, clock, spent)
+    hit = np.flatnonzero(over > BURST * hard)
+    return int(hit[0]) if len(hit) else None
+
+
+def through(jobs, cells, b, say=None, works=None, **k):
     """Machines through the surface, each until it has done what its way asks: (the run, why each stopped, the look at which it did).
     A way out: until its drives have been nearer their air set than their water set for `AIR` beats in air, or it is half a wing length under
-    the box's top, or `UNDER` seconds have gone by and its drives never got that far.  A way in: until a beat in water after it touched,
-    or it is a wing length over the floor."""
+    the box's top, or `UNDER` seconds have gone by since it was let go and its drives never got that far, or (``works``: for each the work a
+    beat of its hardest steady work, J, or None) its muscles have done more than they can (`gate`: it counts up to the look before).
+    A way in: until a beat in water after it touched, or it is a wing length over the floor."""
     C = Cross(jobs, cells, b, **k)
     R, N = cells, C.N
     mark, why, end = {}, {}, {}
@@ -577,11 +604,14 @@ def through(jobs, cells, b, say=None, **k):
         elif way == "out":
             if q["s"] < 0.5:
                 mark.setdefault(d, q["step"])
-            if q["highest"] + C.top[d] >= N[2] - 1 - 0.5 * R:
+            g = gate([look[d] for look in C.log], C.U[d], f3.copies(jobs[d][0].kind), works[d]) if works is not None and works[d] else None
+            if g is not None:
+                why[d], end[d] = GATED, max(g - 1, 0)
+            elif q["highest"] + C.top[d] >= N[2] - 1 - 0.5 * R:
                 why[d] = "under the box's top"
             elif d in mark and q["step"] >= mark[d] + AIR * Ta:
                 why[d] = "its beats in air were run"
-            elif d not in mark and q["step"] * C.U[d]["dt"] >= UNDER:
+            elif d not in mark and C.let[d] is not None and (q["step"] - C.let[d]) * C.U[d]["dt"] >= UNDER:
                 why[d] = "its drives never got half way to their air set"
         else:
             if q["wet"] > 0.01:
@@ -591,9 +621,9 @@ def through(jobs, cells, b, say=None, **k):
             elif d in mark and q["step"] >= mark[d] + Tw:
                 why[d] = "a beat in water after it touched"
         if d in why:
-            end[d] = len(C.log) - 1
+            end.setdefault(d, len(C.log) - 1)
         return d in why
-    most = max(int(UNDER / C.U[d]["dt"] + AIR * Ta) + 1 if way == "out" else int(0.1 / C.U[d]["dt"] + Tw) + 1 for d, (_, way) in enumerate(jobs) for Ta, Tw in [steps(d)])
+    most = max(int(HELD * Tw + UNDER / C.U[d]["dt"] + AIR * Ta) + C.look + 1 if way == "out" else int(0.1 / C.U[d]["dt"] + Tw) + 1 for d, (_, way) in enumerate(jobs) for Ta, Tw in [steps(d)])
     C.run(most, stop, say)
     last = len(C.log) - 1
     return C, [why.get(d, "the time was up") for d in range(len(jobs))], [end.get(d, last) for d in range(len(jobs))]
@@ -606,17 +636,22 @@ def _over(v, t, span):
     return (c[1:] - c[i]) / np.maximum(np.arange(1, len(v) + 1) - i, 1)
 
 
-def summed(C, why, ends=None, hover=None, swim=None):
+def summed(C, why, ends=None, hover=None, swim=None, works=None):
     """What is read of each machine of a run, up to the look at which it stopped: a dict each.  ``hover``: what the design's muscles spend held
-    in air, W; ``swim``: how fast it swims, m/s (one for all, or one each).
+    in air, W; ``swim``: how fast it swims, m/s (one for all, or one each); ``works``: the work a beat of its hardest steady work, J.
 
-    What its muscles spend, W: ``watt_most`` over one look, ``watt_beat`` the most over one beat in air, ``watt_under`` the mean while its drives
+    ``work_beat``: the most its muscles did over one beat of their own clock since it was let go, J, and ``burst`` that over its hardest
+    steady work (what `gate` holds to `BURST`); ``held_work``: what they did before, while it was held and its drives came on, over that
+    work; ``rate_most``: the most they did in one look for the share of a beat their clock went in it, over `BURST` times that work a beat
+    (how uneven their work is within a beat: nothing holds it).  What its muscles spend, W: ``watt_most`` over one look, ``watt_beat`` the most over the time of one beat in air, ``watt_under`` the mean while its drives
     are at their water set and its sheets wholly under, ``watt_air`` the mean while they are at their air set and its sheets dry (None where it
     never was so): the last two are what the same grid reads of swimming and of flying, to hold against what the trial read of them.
 
     ``leave`` is the number a way out is judged by: how far its lowest point has come up, 0 where it began and 1 where it is `CLEAR` over the
     water, the lowest it stood in its last two beats in air.  A machine that is clear but has been coming down over those beats counts 1 and no
-    more: it leapt.  One that holds its drives still, as heavy as water, stays where it is and counts 0.  None where its numbers were not finite."""
+    more: it leapt.  So does one that was stopped because its muscles would have had to do more than they can (`gate`): it counts as far
+    as it got, and to leave the water for good it has to do it within what its muscles can.  One that holds its drives still, as heavy as
+    water, stays where it is and counts 0.  None where its numbers were not finite."""
     out = []
     R = C.cells
     for d, ((E, way), u) in enumerate(zip(C.jobs, C.U)):
@@ -633,20 +668,26 @@ def summed(C, why, ends=None, hover=None, swim=None):
         last = t >= t[-1] - 2.0 * Ta
         hov, swm = (v[d] if isinstance(v, (list, tuple, np.ndarray)) else v for v in (hover, swim))
         wet = np.array([q["wet"] for q in L])
+        let, spent, before, clock = _spent(L, u, n)                  # what its muscles did since it was let go, J, up to every look; before that; its drives' clock, beats
+        over = spent - np.interp(clock - 1.0, clock, spent)         # what they did over the beat of their clock before each look (less than a beat at first)
+        went = np.diff(clock)
+        hard = (works[d] if works is not None else None) or None
+        rate = np.diff(spent)[let:] / np.maximum(went[let:], 1e-30) if len(L) > let + 1 else np.zeros(1)      # J a beat, look by look
         under = (s[1:] >= 0.99) & (wet[1:] >= 0.99)                  # its drives at their water set and its sheets wholly in the water
         dry = (s[1:] <= 0.01) & (wet[1:] <= 0.01) & (last[1:] if way == "out" else True)        # its drives at their air set and its sheets out of the water (on a way out: in its last two beats)
         q = dict(name=E.name, way=way, cells=R, why=why[d], seconds=float(t[-1]), steps=int(steps[-1]), wing=E.size, weight=u["weight"], beat_air=1.0 / Ta, beat_water=1.0 / u["beat_water"],
                  z_start=float(z[0]), z_end=float(z[-1]), z_top=float(z.max()), z_low=float(z.min()), lowest_end=L[-1]["lowest"] / R, highest_end=L[-1]["highest"] / R, w_end=float(w[last].mean()), w_most=float(np.abs(w).max()),
-                 s_least=float(s.min()), s_most=float(s.max()), s_end=float(s[-1]), ease_least=float(min(q.get("ease", 1.0) for q in L)), half_way=next((float(a) for a, v in zip(t, s) if (v < 0.5) == (way == "out")), None),
+                 s_least=float(s.min()), s_most=float(s.max()), s_end=float(s[-1]), half_way=next((float(a) for a, v in zip(t, s) if (v < 0.5) == (way == "out")), None),
                  watt_most=float(watt.max()) if len(watt) else 0.0, watt_mean=float(watt.mean()) if len(watt) else 0.0, watt_beat=float(_over(watt, t[1:], Ta).max()) if len(watt) else 0.0,
-                 watt_under=float(watt[under].mean()) if under.any() else None, watt_air=float(watt[dry].mean()) if dry.any() else None, force_most=float(np.linalg.norm(force, axis=1).max() / u["weight"]) if len(force) else 0.0,
+                 watt_under=float(watt[under].mean()) if under.any() else None, watt_air=float(watt[dry].mean()) if dry.any() else None, work_beat=float(over.max()), hard_work=hard, burst=float(over.max() / hard) if hard else None, held_work=float(before / hard) if hard else None,
+                 rate_most=float(rate.max() / (BURST * hard)) if hard else None, let_go=float(t[let]), force_most=float(np.linalg.norm(force, axis=1).max() / u["weight"]) if len(force) else 0.0,
                  g_most=float(np.abs(acc).max()) if len(acc) else 0.0, carried_most=float(max(q["carried"] for q in L)), carried_end=L[-1]["carried"], solver_most=float(max(q["solver"] for q in L[1:])) if len(L) > 1 else 0.0,
                  outside=float(sum(q["outside"] for q in L)), fine=bool(all(q["fine"] for q in L)), hover_watt=hov, swim=swm)
         if way == "out":
             q["out"] = bool(q["fine"] and q["lowest_end"] >= CLEAR and q["w_end"] >= 0.0)
             first, low = L[0]["lowest"] / R, min(v["lowest"] for v, on in zip(L, last) if on) / R
             x = (low - first) / (CLEAR - first)
-            q["leave"] = (float(min(x, 1.0)) if q["w_end"] < 0.0 else float(x)) if q["fine"] else None
+            q["leave"] = (float(min(x, 1.0)) if q["w_end"] < 0.0 or why[d] == GATED else float(x)) if q["fine"] else None
         else:
             marks = sum(len(sh.mk) for sh in C.M[d]["sheets"])
             q["got_in"] = bool(q["fine"] and q["highest_end"] <= 0.0 and q["z_end"] <= -DEEP and q["s_end"] >= 0.9 and q["outside"] / max(steps[-1] * marks, 1.0) < 0.002)
@@ -656,17 +697,17 @@ def summed(C, why, ends=None, hover=None, swim=None):
     return out
 
 
-def leave(designs, ups, b, cells=32.0, tip=0.1, speeds=None, harsh=True, say=None, watts=None, **k):
+def leave(designs, ups, b, cells=32.0, tip=0.1, speeds=None, harsh=True, say=None, works=None, **k):
     """The part of `trial3.trial` at the water's surface: every design from rest under the water into the air, side by side; (a dict each
     (`summed`), the run).  ``ups``: for each the way it pushes when held in air, in its own axes: it is set to push up.  ``speeds``: how fast
     each swims, m/s, for the film its sheets carry out (0.3 where it is not known); ``harsh``: with what holds a machine back at the surface at
-    its most; ``watts``: what each one's muscles spend at its hardest steady work, W, the ceiling of what they may spend here being `BURST`
-    times that (`crossing`)."""
+    its most; ``works``: the work a beat of each one's hardest steady work, J: a machine counts as far as it gets before its muscles have
+    done more than `BURST` times that over a beat (`gate`); None: nothing stops it."""
     turn = lambda D: shifted(D, D.switch[3]) if getattr(D, "switch", None) is not None and D.switch[3] else D
     jobs = [(turned(turn(D), up), "out") for D, up in zip(designs, ups)]
     speeds = [None] * len(jobs) if speeds is None else speeds
-    C, why, ends = through(jobs, cells, b, say=say, harsh=[v or 0.3 for v in speeds] if harsh else None, watts=watts, **k)
-    return summed(C, why, ends, swim=speeds), C
+    C, why, ends = through(jobs, cells, b, say=say, harsh=[v or 0.3 for v in speeds] if harsh else None, works=works, **k)
+    return summed(C, why, ends, swim=speeds, works=works), C
 
 
 def tell(rows):
@@ -678,8 +719,8 @@ def tell(rows):
             head += f"at the end {q['w_end']:+.2f} m/s, highest point {q['highest_end']:+.2f}: {'IN' if q['got_in'] else 'not in'}; swims: {'not measurable here' if q['swims'] is None else q['swims']}; slowed by {q['g_most']:.1f} g at most"
         if q.get("leave") is not None:
             head += f"; leaves {q['leave']:.2f}"
-        if q.get("ease_least", 1.0) < 0.999:
-            head += f"; its clock held back to {q['ease_least']:.2f} at most by its muscles' power"
+        if q.get("burst") is not None:
+            head += f"; its muscles did {q['burst']:.2f} of their hardest steady work over a beat at the most ({q['held_work']:.2f} while it was held)"
         print(head + f"; drives {q['s_least']:.2f} .. {q['s_most']:.2f}; muscles {q['watt_most']:.2f} W at most, {q['watt_beat']:.2f} W over a beat in air" + "".join(f", {q[k]:.3f} W {what}" for k, what in (("watt_under", "under water"), ("watt_air", "in air")) if q.get(k) is not None) + (f" (hover {q['hover_watt']:.2f})" if q["hover_watt"] else "") + f", sheets pushed by {q['force_most']:.1f} weights at most; solver {q['solver_most']:.0f}" + ("" if q["fine"] else "; NOT FINITE"), flush=True)
 
 
@@ -958,7 +999,7 @@ def same(steps=400, cells=8.0, reference=None):
     """10: the card and the processor on one case, the alcid's start design leaving the water with all that holds it back: its body's place,
     its sheets' points, the water's mass and every node's kind after ``steps``.  With ``reference`` (what this gave on the other): how far apart."""
     import trial3 as t3
-    C = Cross([(turned(t3.begin("alcid"), (-1.0, 0.0, -0.08)), "out")], cells, harsh=[0.4], shots=0)
+    C = Cross([(turned(t3.begin("alcid"), (-1.0, 0.0, -0.08)), "out")], cells, harsh=[0.4], shots=0, held=False)       # (let go from its first step: the body's own steps are part of what is held against each other)
     S = C.S
     S.advance(steps)
     r = dict(body=S.place()[0], X=S.b.get(S.A.S[S.A.cur][:, :3]).astype(np.float64), mass=np.float64(S.mass()), kind=S.field("kind"))

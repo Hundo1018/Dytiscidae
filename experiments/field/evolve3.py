@@ -525,61 +525,77 @@ class Search:
         return out
 
 
-def shore_bars(S, b, coarse=t3.SURFACE, fine=48.0, most=8, keep=None):
-    """PREREG_CROSS3.md's S1, S2, S5 and S6, on a search whose best have been to the water's surface: of every start the design ranked first
-    there with its drives held still (S1); these and the next best, ``most`` at least, on a finer grid (S2), without what holds a machine back
-    at the surface (S5), and with the ceiling on what its muscles may spend (S6).  With them what each grid reads of a design's power under
-    water and in air, against what the trial read of its swimming and its hovering.  ``keep``: a file; what each of the four runs read is
-    written there as it ends (the fine grid, which costs most, is run last: a run cut short has lost the least)."""
+def shore_bars(S, b, coarse=t3.SURFACE, fine=48.0, most=8, keep=None, free=False):
+    """PREREG_CROSS3.md's S1, S2, S5 and S6, on a search whose best have been to the water's surface, each counted as far as its muscles
+    could take it, as the search takes them there: of every start the design ranked first there with its drives held still (S1); these and
+    the next best, ``most`` at least, on a finer grid (S2) and without what holds a machine back at the surface (S5).  S6 is that nothing
+    counted in which a design's muscles did more than they can: in every one of these runs and in the search's own, the most they did over
+    one beat of their clock, over `cross3.BURST` times their hardest steady work.  ``free``: the same designs with nothing to stop them
+    too (told; no bar).  With them what each grid reads of a design's power under water and in air, against what the trial read of its
+    swimming and its hovering.  ``keep``: a file; what each run read is written there as it ends (the fine grid, which costs most, is run
+    last: a run cut short has lost the least), and a run found there is not made again.  ``fine``: 0 or None for no run on a finer grid:
+    S2 is then not judged (None: not measured is not failed, and not passed)."""
     import cross3 as c3
     from scipy.stats import spearmanr
     been = sorted(((n, i) for n, k in S.kinds.items() for i, q in enumerate(k.Q) if q.get("leave") is not None), key=lambda v: -ranked(S.kinds[v[0]].Q[v[1]]))
     first = [next(v for v in been if v[0] == n) for n in S.kinds if any(v[0] == n for v in been)]
     some = first + [v for v in been if v not in first][:max(0, most - len(first))]
     D, Q = (lambda v: S.kinds[v[0]].G.make(S.kinds[v[0]].X[v[1]])), (lambda v: S.kinds[v[0]].Q[v[1]])
-    pick = lambda r: {k: r.get(k) for k in ("leave", "why", "z_start", "z_end", "s_end", "w_end", "fine", "steps", "watt_beat", "watt_under", "watt_air", "hard_watt", "burst", "ease_least")}
+    pick = lambda r: {k: r.get(k) for k in ("leave", "why", "seconds", "let_go", "z_start", "z_end", "s_end", "w_end", "fine", "steps", "watt_beat", "watt_under", "watt_air", "work_beat", "hard_work", "burst", "held_work", "rate_most")}
     over = lambda a, b_: None if a is None or not b_ else a / b_
-    part = dict(first=first, some=some)
+    part = json.loads(Path(keep).read_text()) if keep and Path(keep).exists() else {}
+    if part and (part.get("first"), part.get("some")) != ([list(v) for v in first], [list(v) for v in some]):
+        raise SystemExit(f"{keep} holds runs of other designs than the search now has at the surface: move it away, or give another file")
+    part.update(first=first, some=some)
 
     def run(name, *a, **k):
-        part[name] = t3.ashore(*a, say=True, **k)
-        if keep:
-            Path(keep).write_text(json.dumps(part, default=s3.plain))
+        if name not in part:
+            part[name] = t3.ashore(*a, say=True, **k)
+            if keep:
+                Path(keep).write_text(json.dumps(part, default=s3.plain))
         return part[name]
     still = run("still", [c3.quiet(D(v)) for v in first], [Q(v) for v in first], b, coarse)
-    held = run("held", [D(v) for v in some], [Q(v) for v in some], b, coarse, ceiling=True)
     plain = run("plain", [D(v) for v in some], [Q(v) for v in some], b, coarse, harsh=False)
-    finer = run("finer", [D(v) for v in some], [Q(v) for v in some], b, fine, most=4)       # (a node takes some 330 bytes: four boxes of the fine grid at a time are 9 to 26 GB)
+    loose = run("free", [D(v) for v in some], [Q(v) for v in some], b, coarse, ceiling=False) if free else [None] * len(some)
+    finer = run("finer", [D(v) for v in some], [Q(v) for v in some], b, fine, most=4) if fine else [dict() for _ in some]       # (a node takes some 330 bytes: four boxes of the fine grid at a time are 9 to 26 GB)
     r = dict(coarse=coarse, fine=fine, burst=c3.BURST,
              still=[dict(name=n, index=i, **pick(q)) for (n, i), q in zip(first, still)],
-             designs=[dict(name=n, index=i, leave=Q((n, i))["leave"], hover_watt=(Q((n, i)).get("air") or {}).get("watt"), swim_watt=(Q((n, i)).get("swim") or {}).get("watt"), coarse=pick(Q((n, i))["cross"]), finer=pick(f), plain=pick(p), held=pick(h))
-                      for (n, i), f, p, h in zip(some, finer, plain, held)])
+             designs=[dict(dict(name=n, index=i, leave=Q((n, i))["leave"], hover_watt=(Q((n, i)).get("air") or {}).get("watt"), swim_watt=(Q((n, i)).get("swim") or {}).get("watt"), coarse=pick(Q((n, i))["cross"]), finer=pick(f), plain=pick(p)),
+                           **({} if l is None else dict(free=pick(l)))) for (n, i), f, p, l in zip(some, finer, plain, loose)])
     for q in r["designs"]:                                          # what each grid reads of its power, over what the trial read: in air over its hovering, under water over its swimming
         q["power"] = {k: dict(air=over(q[k]["watt_air"], q["hover_watt"]), water=over(q[k]["watt_under"], q["swim_watt"])) for k in ("coarse", "finer")}
-    b6 = [q["held"]["burst"] for q in r["designs"]]
-    r["s6"] = bool(b6 and all(v is not None and v <= 1.25 * c3.BURST for v in b6))          # the ceiling holds: over no beat do a design's muscles spend more than a quarter over it
+    arms = ("coarse", "finer", "plain") if fine else ("coarse", "plain")
+    b6 = [q[k]["burst"] for q in r["designs"] for k in arms]
+    r["s6"] = bool(b6 and all(v is not None and v <= c3.BURST for v in b6))                 # in nothing that counted did a design's muscles do more over a beat than they can, on either grid, with or without what holds it back
+    r["stopped"] = {k: sum(q[k]["why"] == c3.GATED for q in r["designs"]) for k in arms}
     r["s1"] = bool(all(q["leave"] is not None and q["leave"] <= 0.02 and q["z_end"] - q["z_start"] < 0.02 for q in r["still"]))      # (it may sink: its wings make it heavier than water)
     both = [(q["leave"], q["finer"]["leave"]) for q in r["designs"] if q["leave"] is not None and q["finer"]["leave"] is not None]
     r["rank"] = float(spearmanr(*np.array(both).T).statistic) if len(both) > 2 else None
     r["same_side"] = float(np.mean([(a >= 1.0) == (c >= 1.0) for a, c in both])) if both else None
-    r["s2"] = bool(len(both) >= 8 and r["rank"] >= 0.7 and r["same_side"] >= 0.8)
+    r["s2"] = bool(len(both) >= 8 and r["rank"] >= 0.7 and r["same_side"] >= 0.8) if fine else None
     r["held_back_by"] = [None if q["leave"] is None or q["plain"]["leave"] is None else q["plain"]["leave"] - q["leave"] for q in r["designs"]]
     return r
 
 
 def tell_shore(r):
+    import cross3 as c3
     show = lambda v: "none" if v is None else f"{v:+.2f}"
     print(f"S1, drives held still at {r['coarse']:.0f} cells: " + ("every one stays" if r["s1"] else "NOT every one stays") + "; " + ", ".join(f"{q['name']} #{q['index']} {show(q['leave'])} (body {q['z_end'] - q['z_start']:+.3f})" for q in r["still"]))
-    print(f"S2, {r['coarse']:.0f} against {r['fine']:.0f} cells, {len(r['designs'])} designs: rank correlation {show(r['rank'])}, the same side of 1 in {show(r['same_side'])}: " + ("the coarse grid will do" if r["s2"] else "the coarse grid will NOT do"))
+    fine = bool(r["fine"])
+    print(f"S2, {r['coarse']:.0f} against {r['fine']:.0f} cells, {len(r['designs'])} designs: rank correlation {show(r['rank'])}, the same side of 1 in {show(r['same_side'])}: " + ("the coarse grid will do" if r["s2"] else "the coarse grid will NOT do") if fine else "S2: no finer grid was run: not judged")
     for q, d in zip(r["designs"], r["held_back_by"]):
-        print(f"  {q['name']:11s} #{q['index']:<4d} leave {show(q['leave'])}  finer {show(q['finer']['leave'])}  without what holds it back {show(q['plain']['leave'])} ({show(d)})")
+        print(f"  {q['name']:11s} #{q['index']:<4d} leave {show(q['leave'])}  finer {show(q['finer'].get('leave'))}  without what holds it back {show(q['plain']['leave'])} ({show(d)})")
     part = lambda v: "none" if v is None else f"{v:.2f}"
-    print(f"S6, a ceiling of {r['burst']:g} times a design's hardest steady work on what its muscles spend: " + ("it holds within a quarter" if r["s6"] else "it does NOT hold within a quarter") + " (the most over one beat in air, as a multiple of that work, and what the design leaves by)")
+    print(f"S6, a machine counts as far as it gets before its muscles have done {r['burst']:g} times their hardest steady work over a beat of their clock: " + ("nothing counted in which they did more" if r["s6"] else "something counted in which they DID more, or could not be read")
+          + f"; stopped by that: {r['stopped']['coarse']} of {len(r['designs'])} at {r['coarse']:.0f} cells, " + (f"{r['stopped']['finer']} at {r['fine']:.0f}, " if fine else "") + f"{r['stopped']['plain']} without what holds them back")
+    ms = lambda q: "none" if q.get("seconds") is None or q.get("let_go") is None else f"{(q['seconds'] - q['let_go']) * 1e3:.0f} ms"
     for q in r["designs"]:
-        print(f"  {q['name']:11s} #{q['index']:<4d} without it {part(q['coarse']['burst'])} times, leave {show(q['coarse']['leave'])};  with it {part(q['held']['burst'])} times, leave {show(q['held']['leave'])}, its clock held back to {part(q['held']['ease_least'])}")
+        print(f"  {q['name']:11s} #{q['index']:<4d} " + ";  ".join(f"{what}: {part(q[k]['burst'])} over a beat at the most, {part(q[k]['held_work'])} while held, {ms(q[k])} after it was let go ({'stopped by its muscles' if q[k]['why'] == c3.GATED else q[k]['why']})"
+                                                                for k, what in (("coarse", f"{r['coarse']:.0f} cells"), *((("finer", f"{r['fine']:.0f} cells"),) if fine else ()), ("plain", "without what holds it back")))
+              + (f";  with nothing to stop it {part(q['free']['burst'])}, leave {show(q['free']['leave'])}" if "free" in q else ""))
     print("what each grid reads of a design's power over what the trial read (in air over its hovering | under water over its swimming):")
     for q in r["designs"]:
-        print(f"  {q['name']:11s} #{q['index']:<4d} " + ";  ".join(f"{r[k]:.0f} cells {part(q['power'][w]['air'])} | {part(q['power'][w]['water'])}" for k, w in (("coarse", "coarse"), ("fine", "finer"))))
+        print(f"  {q['name']:11s} #{q['index']:<4d} " + ";  ".join(f"{r[k]:.0f} cells {part(q['power'][w]['air'])} | {part(q['power'][w]['water'])}" for k, w in (("coarse", "coarse"), *((("fine", "finer"),) if fine else ()))))
 
 
 def fair(S):
@@ -846,8 +862,8 @@ if __name__ == "__main__":
             q = S.kinds[n].Q[i]
             print(f"  {n:11s} #{i:<4d} worth {q['worth']:.3f}  leave {'none' if q['leave'] is None else format(q['leave'], '.2f')}  all six {'none' if q['all'] is None else format(q['all'], '.3f')}  ({q['cross']['why']})")
         sys.exit()
-    if what == "shore":                                             # evolve3.py shore FOLDER OUT.json [most=8] [cells=32] [fine=48]: the bars of the surface part
-        r = shore_bars(S, b, float(k.get("cells", t3.SURFACE)), float(k.get("fine", 48)), int(k.get("most", 8)), keep=arg[1] + ".part")
+    if what == "shore":                                             # evolve3.py shore FOLDER OUT.json [most=8] [cells=32] [fine=48, 0 for none] [free=1]: the bars of the surface part (what OUT.json.part holds is not run again)
+        r = shore_bars(S, b, float(k.get("cells", t3.SURFACE)), float(k.get("fine", 48)) or None, int(k.get("most", 8)), keep=arg[1] + ".part", free=k.get("free", "0") == "1")
         Path(arg[1]).write_text(json.dumps(r, default=s3.plain))
         sys.exit(tell_shore(r))
     if what == "run":                                               # .. [surface=3]: with so many designs of a start a round taken to the water's surface
