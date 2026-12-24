@@ -150,8 +150,17 @@ class Sea:
                 self._pass(q)
             self.sums[...] = 0
         # the two ends of every sheet's drives, and where between them it is
+        dev = lambda v, t: self._dev(np.ascontiguousarray(v, t))
         P = b.get(A.P)
         self.Hf, self.cols = b.floats(A.H), [f3.Shell.flap.offset // 4 + k for k in range(5)] + [f3.Shell.lead.offset // 4 + k for k in range(5)] + [f3.Shell.skin.offset // 4]
+        # what keeps sheets off one another and off a mirror (`machine3.Sheet`'s ``push``) is so much a step of the sheets' own trial; here a
+        # step is the air's, and the drives' clock goes slower in water: it is taken by the clock (`_drives`).  Left as built until 2026-12-24,
+        # it was (beats in air over beats in water)^2, some 700 times, as stiff against a wing in water as in that wing's own trial in water
+        self.pcol = f3.Shell.push.offset // 4
+        self.push = self._dev(np.ascontiguousarray(b.get(self.Hf)[:, self.pcol], np.float32))
+        # the drives' swing (all of a drive but its mean) comes on by itself where a machine has been settled (`settle`): by the clock, over ``swing``
+        self.swing, self.amp = None, dev(np.ones(D), np.float32)
+        self.h15, self.h11 = dev(np.tile([0.0, 1.0, 1.0, 1.0, 1.0], 3), np.float32), dev([0.0, 1.0, 1.0, 1.0, 1.0] * 2 + [0.0], np.float32)
         Pa, Fa = P[:, list(ROWS)].copy(), b.get(self.Hf)[:, self.cols].copy()
         Pw, Fw = Pa.copy(), Fa.copy()
         self.blend = False
@@ -160,7 +169,6 @@ class Sea:
                 if e is not None:
                     Pw[K * d + s], Fw[K * d + s, :5], Fw[K * d + s, 5:10], Fw[K * d + s, 10] = e["P"][list(ROWS)], e["flap"], e["lead"], Fa[K * d + s, 10] * e["skin"]
                     self.blend = True
-        dev = lambda v, t: self._dev(np.ascontiguousarray(v, t))
         self.Pa, self.dP, self.Fa, self.dF, self.of = dev(Pa, np.float32), dev(Pw - Pa, np.float32), dev(Fa, np.float32), dev(Fw - Fa, np.float32), dev(np.arange(K * D) // K, np.int64)
         beats = np.array([(1800.0, 1.0)] * D if beats is None else beats, float)
         sw = np.array([m.get("switch") or (1.0, 0.0, 1.0) for m in machines], float)
@@ -203,10 +211,46 @@ class Sea:
                 self.s += (((w - self.lo) / self.wide).clip(0.0, 1.0) - self.s) * self.alpha
             q = self.s[self.of]
             A = self.A
-            A.P[:, m3.ACT:m3.ACT + 15] = self.Pa[:, :15] + q[:, None, None] * self.dP[:, :15]
-            A.P[:, m3.MS:m3.ME + 1] = self.Pa[:, 15:] + q[:, None, None] * self.dP[:, 15:]
-            self.Hf[:, self.cols] = self.Fa + q[:, None] * self.dF
             self.rate[...] = 1.0 + self.s * self.slow
+            if self.swing is None:
+                A.P[:, m3.ACT:m3.ACT + 15] = self.Pa[:, :15] + q[:, None, None] * self.dP[:, :15]
+                self.Hf[:, self.cols] = self.Fa + q[:, None] * self.dF
+            else:                                                   # where the swing stands at this step's end (the sheets' step takes the drives there)
+                x = ((A.t + self.rate) / self.swing).clip(0.0, 1.0)
+                self.amp[...] = x * x * (3.0 - 2.0 * x)
+                a = self.amp[self.of] - 1.0
+                A.P[:, m3.ACT:m3.ACT + 15] = (self.Pa[:, :15] + q[:, None, None] * self.dP[:, :15]) * (1.0 + self.h15[None, :, None] * a[:, None, None])
+                self.Hf[:, self.cols] = (self.Fa + q[:, None] * self.dF) * (1.0 + self.h11[None, :] * a[:, None])
+            A.P[:, m3.MS:m3.ME + 1] = self.Pa[:, 15:] + q[:, None, None] * self.dP[:, 15:]
+            self.Hf[:, self.pcol] = self.push * self.rate[self.of] ** 2
+
+    def settle(self, steps, swing, damp=1.5):
+        """Before anything has moved the water: every machine's sheets go to where the means of their drives have them, and stand still
+        there.  ``steps`` steps of the sheets alone, no fluid about them and a drag in its place (``damp`` over 2 pi a beat, as
+        `design3.dry` has it), the means coming on over the first half and the swing of the drives off.  After it the drives' clock is at 0,
+        their means are on for good, and their swing comes on by the clock over ``swing`` (so much of the clock, one number a machine;
+        0: at once).  A drive that comes on from nothing, mean and all, is a stroke of its own for a machine whose mean posture is far from
+        the shape it was built in: until 2026-12-24 that stroke lifted a jellyfish with its drives held still a quarter of a wing length
+        (8 cells) once it was let go."""
+        assert self.steps == 0 and self.blend, "a machine is settled before its first step, and has drives of two sets"
+        A, b = self.A, self.b
+        rcol, dcol, ocol = (getattr(f3.Shell, k).offset // 4 for k in ("ramp", "damp", "omega"))
+        self.swing = self._dev(np.full(self.D, 1e30, np.float32))    # (no swing while they settle)
+        self.Hf[:, rcol], self.Hf[:, dcol] = 0.5 * steps, damp * self.Hf[:, ocol]
+        self._drives()                                              # (what keeps the sheets apart as stiff as in the run that follows: where they settle is where they then stand)
+        A.fl.far[:, 7] = 1.0
+        for _ in range(int(steps)):
+            b.call("shells", None, self.L, self.Y, self.D, A.H, A.P, A.S[A.cur], A.S[1 - A.cur], A.mk, A.stride, A.js, A.xs, A.ns, A.E, A.fl.far, A.bodies, A.bm, self.bn0, A.nb, A.bj, A.t, A.out, A.bout, A.sn, A.pre)
+            A.cur = 1 - A.cur
+            A.t += 1.0
+        for S in A.S:                                               # they stand still, in both of the states the steps go between
+            S[:, 3:6] = 0.0
+        A.S[1 - A.cur][:, :3] = A.S[A.cur][:, :3]
+        A.t[...] = 0.0
+        self.Hf[:, rcol], self.Hf[:, dcol] = 0.0, 0.0
+        self.swing = self._dev(np.ascontiguousarray(np.broadcast_to(np.maximum(np.asarray(swing, np.float32), 1e-9), (self.D,))))
+        self._drives()
+        A.read()                                                    # what the settling booked is no work of the run's
 
     # ---- the body
     def free(self, design, mass, held=3.0, axes=(1, 0, 1), pull=None):
@@ -367,6 +411,7 @@ def wetted(sheet, areal):
 BURST = 2.0                                                         # how many times the work a beat of a machine's hardest steady work (held in air, held in water, swimming) its muscles may do over a beat.  Typed: no motor has been chosen
 HELD = 0.25                                                         # a way out: the machine is held where it starts until its drives are fully on, so much of a beat of its water stroke (the least over which a drive about its mean goes no faster than in a steady beat)
 GATED = "its muscles would have to do more than they can"
+SETTLE = 6.0                                                        # beats in air a machine's sheets are given, with no fluid, to stand where the means of its drives have them (after one, a DelFly's four wings were still coming to rest, and pushed it up 0.05 wing lengths with its drives held still: 8 cells, 2026-12-24)
 
 
 def crossing(D, cells, at, tip=0.1, ramp=0.125, harsh=None):
@@ -461,11 +506,15 @@ class Cross:
     upright planes and the sheets' points.  The boxes are as large as the machine that needs most room; each starts where `lay` has it.
     A machine on its way out is held there until its drives are fully on (`HELD` of a beat of its water stroke) and let go then (`run`):
     let go from rest with its drives coming on over an eighth of a beat, as until 2026-12-24, some were pushed a fifth of a wing length up
-    by that alone, and their muscles did up to four beats' steady work in it."""
+    by that alone, and their muscles did up to four beats' steady work in it.  And it begins in the posture the means of its drives give
+    it, at rest in still water (``settled``): what comes on while it is held is the swing of its drives."""
 
-    def __init__(self, jobs, cells, backend=None, tip=0.1, looks=24, shots=2, harsh=None, held=True):
+    def __init__(self, jobs, cells, backend=None, tip=0.1, looks=24, shots=2, harsh=None, held=True, settled=True):
         """``harsh``: for each job None or the speed its sheets leave the water at, m/s; ``shots``: a frame of the film every so many looks;
-        ``held``: False for a machine on its way out let go at once, its drives coming on over an eighth of a beat (as `same` has it)."""
+        ``held``: False for a machine on its way out let go at once, its drives coming on over an eighth of a beat (as `same` has it);
+        ``settled``: False for machines whose drives come on from nothing, means and all, in the water (as until 2026-12-24).  Machines that
+        are all on their way out and held begin settled: their sheets stand where the means of their drives have them, at rest in still
+        water (`Sea.settle`), and what comes on while they are held is the swing of their drives alone."""
         self.b = b = backend or globals()["backend"](max(len(E.skins) for E, _ in jobs))
         self.jobs, self.cells = jobs, cells
         lays = [lay(E, cells, b, way) for E, way in jobs]
@@ -488,6 +537,9 @@ class Cross:
                 S.free(d, u["mass"], axes=(1, 0, 1))
                 self.let[d] = 0
         S.set_drive([1.0 if way == "out" else 0.0 for _, way in jobs])
+        self.settled = bool(held and settled and all(way == "out" for _, way in jobs))
+        if self.settled:                                            # so many beats in air of the slowest of them: half for the means to come on, half to come to rest
+            S.settle(int(round(SETTLE * self.T.max())), [u["ramp"] * t for u, t in zip(U, self.T)])
         S.follow = True
         self.log, self.frames, self.seen, self.told0 = [], [], None, np.zeros((len(jobs), 3))
         # the two planes that are filmed: the mirror's, and one half a wing length out; and the nodes over CLEAR

@@ -186,22 +186,25 @@ def test_a_body_that_leans_lies_where_archimedes_has_it():
 def test_the_drives_stand_between_their_two_sets_by_how_wet_the_sheets_are():
     N, depth, T = (32, 32, 32), 16, 300
     k = np.arange(N[2])[:, None, None] + np.zeros((1, N[1], N[0]))
-    air = c3.to_sea(_plate(T, at=(13.0, 3.0, depth + 2.3)))
-    wet = _plate(T, at=(13.0, 3.0, depth + 2.3), mass=0.05, D=(56.0, 11.0, 9.0), flap=[0.1, 0, 0.5, 0, 0], lead=[0, 0.2, 0, 0, 0])
+    air = c3.to_sea(_plate(T, at=(13.0, 3.0, depth + 2.3), gap=2.5, push=0.15))
+    wet = _plate(T, at=(13.0, 3.0, depth + 2.3), mass=0.05, D=(56.0, 11.0, 9.0), flap=[0.1, 0, 0.5, 0, 0], lead=[0, 0.2, 0, 0, 0], gap=2.5, push=0.15)
     S = c3.Sea(N, [dict(sheets=[air], kind="open", at=(0, 0, 0), water=[c3.water_end(air, wet, 0.075, 0.005)])], depth - k, 1e-4, 0.075, 0.005, depth=depth - (k + 0.5), sponge=4, beats=[(T, 0.04)])
     H, P0, Pw = S.A.H[0], air.arrays()[0], wet.arrays()[0]
     skin = H.skin
     S.set_drive(0.0)
     P = S.b.get(S.A.P)[0]
     check("at 0 a sheet has its own drives and mass, and its clock runs as the steps do", np.array_equal(P[list(c3.ROWS)], P0[list(c3.ROWS)]) and abs(H.flap[1] - 0.3) < 1e-7 and float(S.rate[0]) == 1.0, f"flap {H.flap[1]:.2f}, rate {float(S.rate[0]):.3f}")
+    check("  and what keeps its sheets off one another and off a mirror is as stiff as it was built, so much a step", abs(H.push - 0.15) < 1e-7, f"{H.push:.4f}")
     S.set_drive(1.0)
     P = S.b.get(S.A.P)[0]
     check("at 1 its muscles, its root's drives and its mass with the layer it rubs along are the water set's", np.allclose(P[list(c3.ROWS)], Pw[list(c3.ROWS)], rtol=1e-6, atol=1e-9) and abs(H.flap[2] - 0.5) < 1e-6 and abs(H.lead[1] - 0.2) < 1e-6 and abs(H.flap[1]) < 1e-7,
           f"flap {H.flap[0]:.2f} {H.flap[1]:.2f} {H.flap[2]:.2f}, mass row {P[m3.MS].max():.4f} against {Pw[m3.MS].max():.4f}")
     check("  its stiffness is the sheet's own still (one wing), its skin rubs as water's viscosity has it, and its clock runs at the water's beat", np.array_equal(P[m3.K11], P0[m3.K11]) and abs(H.skin / skin - math.sqrt(0.005 / 0.075)) < 1e-5 and abs(float(S.rate[0]) - 0.04) < 1e-6,
           f"skin x {H.skin / skin:.3f}, rate {float(S.rate[0]):.3f}")
+    check("  what keeps its sheets apart goes by that clock, 0.04 squared of what it was built with: as stiff against the wing as in the wing's own trial in water, where a step is 25 of these",
+          abs(H.push / 0.15 / 0.04 ** 2 - 1.0) < 1e-5, f"{H.push:.3e} for {0.15 * 0.04 ** 2:.3e}")
     S.set_drive(0.5)
-    check("half way it stands half way", abs(H.flap[1] - 0.15) < 1e-6 and abs(H.flap[2] - 0.25) < 1e-6 and abs(float(S.rate[0]) - 0.52) < 1e-6, f"flap {H.flap[1]:.3f} {H.flap[2]:.3f}, rate {float(S.rate[0]):.3f}")
+    check("half way it stands half way", abs(H.flap[1] - 0.15) < 1e-6 and abs(H.flap[2] - 0.25) < 1e-6 and abs(float(S.rate[0]) - 0.52) < 1e-6 and abs(H.push / 0.15 / 0.52 ** 2 - 1.0) < 1e-5, f"flap {H.flap[1]:.3f} {H.flap[2]:.3f}, rate {float(S.rate[0]):.3f}, what keeps sheets apart x {H.push / 0.15:.4f}")
     z, y = np.meshgrid(np.linspace(-6, 6, 5), np.linspace(-6, 6, 5), indexing="ij")
     at = (15.5, 15.5, depth - 0.5)
     sh = m3.Sheet.plain(np.stack([0 * y + at[0], y + at[1], z + at[2]], -1), mass=1e-3, D=(100.0, 100.0, 50.0), fixed=np.ones((5, 5), bool), closed=(False, False, False, False))
@@ -225,6 +228,40 @@ def test_the_drives_stand_between_their_two_sets_by_how_wet_the_sheets_are():
     want = (w - 0.1) / 0.5 * (1.0 - (1.0 - 0.5 / T) ** n)
     check("with a rule of its own (twice the delay, from a tenth wet to six tenths) the same sheet's drives are where that rule has them, and not where its wetness alone would",
           abs(at_ - want) < 0.005 and abs(want - w * (1.0 - (1.0 - 0.5 / T) ** n)) > 0.03, f"drives at {at_:.3f} for {want:.3f}")
+
+
+def test_a_machine_begins_where_the_means_of_its_drives_have_it():
+    """A drive that comes on from nothing, mean and all, is a stroke of its own: let go after it, a machine with its drives held still went
+    up a quarter of a wing length (jellyfish, 8 cells, 2026-12-24).  So a machine on its way out is settled first (`Sea.settle`): its sheets
+    go where the means of its drives have them with no fluid about them, and stand still in still water; what comes on after is the swing."""
+    N, depth, T = (32, 32, 32), 30, 300
+    k = np.arange(N[2])[:, None, None] + np.zeros((1, N[1], N[0]))
+    air = c3.to_sea(_plate(T, at=(13.0, 3.0, 14.3), flap=[0.2, 0.3, 0, 0, 0]))
+    wet = _plate(T, at=(13.0, 3.0, 14.3), mass=0.05, D=(56.0, 11.0, 9.0), flap=[0.1, 0, 0.5, 0, 0], lead=[0, 0.2, 0, 0, 0])
+    end = c3.water_end(air, wet, 0.075, 0.005)
+    there = wet.arrays()[0][m3.MS] > 0
+    end["P"][m3.ACT + 10], end["P"][m3.ACT + 11] = 0.002 * there, 0.004 * there       # a twist: its mean, and a swing about it
+    S = c3.Sea(N, [dict(sheets=[air], kind="open", at=(0, 0, 0), water=[end])], depth - k, 1e-4, 0.075, 0.005, depth=depth - (k + 0.5), sponge=4, beats=[(T, 0.5)])
+    H, m0 = S.A.H[0], S.mass()
+    S.set_drive(1.0)
+    X0, skin = S.b.get(S.A.S[S.A.cur][0, :3]).copy(), H.skin
+    S.settle(T, 0.25 * T)
+    X, V = S.b.get(S.A.S[S.A.cur][0, :3]).copy(), S.b.get(S.A.S[S.A.cur][0, 3:6])
+    tip = np.abs(X - X0)[:, :air.n1 * air.n2].reshape(3, air.n1, air.n2)[:, -1].max()
+    check("settled, a plate whose flap has a mean of 0.1 radians stands turned by it: its far end 1.4 cells from where it was built, within a fifth", abs(tip / (0.1 * 14.0) - 1.0) < 0.2, f"{tip:.2f} cells")
+    check("  it stands still, its clock is at 0 and nothing has moved the water", float(np.abs(V).max()) == 0.0 and float(S.A.t[0]) == 0.0 and S.steps == 0 and S.mass() == m0 and float(np.abs(S.water()[..., 1:4]).max()) == 0.0,
+          f"fastest point {np.abs(V).max():.1e}, clock {float(S.A.t[0]):.1f}, water's fastest node {np.abs(S.water()[..., 1:4]).max():.1e}")
+    check("  the mean of its drives is on for good and their swing is off: what the settling booked is no work of the run's", abs(H.flap[0] - 0.1) < 1e-7 and abs(H.flap[2]) < 1e-4 and H.ramp == 0.0 and H.damp == 0.0 and float(np.abs(S.A.read(False)[0, :, :2]).max()) == 0.0,
+          f"flap {H.flap[0]:.2f} + {H.flap[2]:.4f} sin; the drives have booked {np.abs(S.A.read(False)[0, :, :2]).max():.1e}")
+    S.advance(75)                                                   # the clock goes half a step a step: 37.5 of the 75 over which the swing comes on
+    P, half = S.b.get(S.A.P)[0], float(S.amp[0])
+    check("the swing comes on by the clock, the mean as it was: half way through, half of it", abs(half - 0.5) < 0.02 and abs(H.flap[2] / 0.5 - half) < 1e-5 and abs(H.lead[1] / 0.2 - half) < 1e-5 and abs(H.flap[0] - 0.1) < 1e-7,
+          f"swing at {half:.3f}: flap {H.flap[0]:.2f} + {H.flap[2]:.3f} sin, lead {H.lead[1]:.3f} cos")
+    check("  its muscles' likewise, and its skin rubs as it does in water: neither a mean nor the skin is part of the swing", np.allclose(P[m3.ACT + 10], 0.002 * there, rtol=1e-6) and np.allclose(P[m3.ACT + 11], 0.004 * half * there, rtol=1e-5) and abs(H.skin / skin - 1.0) < 1e-6,
+          f"twist {P[m3.ACT + 10].max():.4f} + {P[m3.ACT + 11].max():.5f} cos, skin x {H.skin / skin:.4f}")
+    S.advance(80)
+    P = S.b.get(S.A.P)[0]
+    check("  and all of it from the end of that on", float(S.amp[0]) == 1.0 and abs(H.flap[2] - 0.5) < 1e-6 and abs(H.flap[0] - 0.1) < 1e-7 and np.allclose(P[list(c3.ROWS)], end["P"][list(c3.ROWS)], rtol=1e-6, atol=1e-9), f"swing at {float(S.amp[0]):.3f}")
 
 
 def _fake(way, z, lowest, highest, w, s, fine=True, step=100, R=64.0, muscle=None, wet=None, clock=None, free=None):
@@ -400,6 +437,10 @@ def test_a_machine_that_holds_its_drives_still_does_not_leave_the_water():
     check("both runs are finite to their end", a["fine"] and q["fine"], f"{a['steps']} and {q['steps']} steps; {a['why']}; {q['why']}")
     check("the still machine stays where it was put, within a fiftieth of a wing length, and its number for leaving the water is not above 0.02",
           q["leave"] is not None and q["leave"] <= 0.02 and abs(q["z_end"] - q["z_start"]) < 0.02 and not q["out"], f"{q['leave']:+.3f}, body from {q['z_start']:+.3f} to {q['z_end']:+.3f}, drives at {q['s_end']:.2f}")
+    still, beats = ([look[d] for look in C.log] for d in (1, 0))
+    booked, held = sum(v["muscle"] for v in still), sum(v["muscle"] for v in beats if not v["free"])
+    check("  it began where the means of its drives have it, at rest in still water: from first to last its drives book under a millionth of what the other's book while it is held",
+          C.settled and held > 0.0 and booked < 1e-6 * held, f"{booked:.1e} against {held:.1e}")
     check("the one that beats comes up through the water, and its number is not below the still one's", a["z_end"] - a["z_start"] > 0.05 and a["leave"] is not None and a["leave"] >= q["leave"],
           f"body from {a['z_start']:+.2f} to {a['z_end']:+.2f} wing lengths over the water, {a['leave']:+.3f}; {a['why']}")
 

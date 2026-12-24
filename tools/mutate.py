@@ -393,6 +393,27 @@ MUTATIONS: tuple = (
         defect="the drives' clock does not slow as the sheets get wet: under water a wing is beaten at its rate in air, some twenty-seven times too fast",
         suites=('test_cross3::test_the_drives_stand_between_their_two_sets_by_how_wet_the_sheets_are',), item="sea crossing"),
     Mutation(
+        id='cross3-what-keeps-sheets-apart-is-as-stiff-under-water-as-in-air',
+        path='experiments/field/cross3.py',
+        find='self.Hf[:, self.pcol] = self.push * self.rate[self.of] ** 2',
+        replace='self.Hf[:, self.pcol] = self.push',
+        defect="what keeps a machine's sheets off one another and off a mirror stays so much a step of the box, though under water the drives' clock goes some twenty-seven times slower: it is seven hundred times as stiff against the wing as in the wing's own trial in water, and the muscles are booked six times the work (alcid, 8 cells, 2026-12-24)",
+        suites=('test_cross3::test_the_drives_stand_between_their_two_sets_by_how_wet_the_sheets_are',), item="sea crossing"),
+    Mutation(
+        id='cross3-a-machine-on-its-way-out-is-not-settled',
+        path='experiments/field/cross3.py',
+        find='self.settled = bool(held and settled and all(way == "out" for _, way in jobs))',
+        replace='self.settled = False',
+        defect="a machine's drives come on from nothing in the water, means and all: that is a stroke of its own, and a machine that then holds its drives still is pushed up by it (a jellyfish a quarter of a wing length, 8 cells, 2026-12-24)",
+        suites=('test_cross3::test_a_machine_that_holds_its_drives_still_does_not_leave_the_water',), item="sea crossing"),
+    Mutation(
+        id='cross3-the-means-of-the-drives-come-on-with-their-swing',
+        path='experiments/field/cross3.py',
+        find='dev([0.0, 1.0, 1.0, 1.0, 1.0] * 2 + [0.0], np.float32)',
+        replace='dev([1.0, 1.0, 1.0, 1.0, 1.0] * 2 + [0.0], np.float32)',
+        defect="settled, the root's drives lose their means again while their swing comes on: the machine is taken out of the posture it was settled in and back, in the water",
+        suites=('test_cross3::test_a_machine_begins_where_the_means_of_its_drives_have_it',), item="sea crossing"),
+    Mutation(
         id='cross3-the-drives-do-not-follow-how-wet-the-sheets-are',
         path='experiments/field/cross3.py',
         find='self.s += (((w - self.lo) / self.wide).clip(0.0, 1.0) - self.s) * self.alpha',
