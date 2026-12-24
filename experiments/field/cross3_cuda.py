@@ -11,6 +11,8 @@ HERE = Path(__file__).resolve().parent
 
 
 class Cuda(flow3_cuda.Cuda):
+    program = "cross3.h"
+
     def __init__(self, sheets=2, defines=()):
         super().__init__(0, source=(HERE / "cross3.h").read_text(), defines=("-DSEA=1", f"--include-path={HERE}", *defines), sheets=sheets)
 

@@ -30,6 +30,8 @@ def _nvrtc():
 
 class Cuda:
     name = "cuda"
+    program = "flow3.h"                                             # the name the compiler is given the source under.  It has to be the source's own: a file that the source
+                                                                    # takes in under that name is taken for the source itself, and is not read (cross3.h under "flow3.h", 2026-12-24)
 
     def __init__(self, pack=0, source=None, defines=(), keep=False, sheets=2):
         self.sheets, defines = sheets, (*defines, f"-DSHEETS={sheets}")
@@ -45,7 +47,7 @@ class Cuda:
         major, minor = torch.cuda.get_device_capability()
         opts = [f"--gpu-architecture=compute_{major}{minor}", "--std=c++17", "--use_fast_math", f"-DPACK={pack}", *defines]
         arr = (ct.c_char_p * len(opts))(*[o.encode() for o in opts])
-        assert rtc.nvrtcCreateProgram(ct.byref(prog), src, b"flow3.h", 0, None, None) == 0
+        assert rtc.nvrtcCreateProgram(ct.byref(prog), src, self.program.encode(), 0, None, None) == 0
         t = time.time()
         rc = rtc.nvrtcCompileProgram(prog, len(opts), arr)
         n = ct.c_size_t()

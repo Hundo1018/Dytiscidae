@@ -92,6 +92,13 @@ class Result:
 
 MUTATIONS: tuple = (
     Mutation(
+        id='cross3-the-cards-compiler-is-given-cross3-under-flow3s-name',
+        path='experiments/field/cross3_cuda.py',
+        find='    program = "cross3.h"',
+        replace='    program = "flow3.h"',
+        defect="the card's compiler is given cross3.h under the name flow3.h: where cross3.h takes in flow3.h the compiler takes that for cross3.h itself and reads nothing, and no kernel of the box with a surface compiles (the first paid run, 2026-12-24)",
+        suites=('test_cross3::test_the_cards_compiler_takes_the_kernels',), item="sea crossing"),
+    Mutation(
         id='trial3-the-burst-is-held-against-the-lesser-of-hovering-and-swimming',
         path='experiments/field/trial3.py',
         find='hard = [max(T[i]["air"].get("watt") or 0.0, (T[i].get("swim") or {}).get("watt") or 0.0) or None for i in at]',

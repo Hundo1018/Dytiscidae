@@ -490,7 +490,8 @@ def test_the_cards_compiler_takes_the_kernels():
         return
     rtc, prog = ct.CDLL(libs[0]), ct.c_void_p()
     opts = ["--gpu-architecture=compute_90", "--std=c++17", "--use_fast_math", "-DPACK=0", "-DSEA=1", f"--include-path={here}", "-DSHEETS=2"]
-    assert rtc.nvrtcCreateProgram(ct.byref(prog), (here / "cross3.h").read_text().encode(), b"cross3.h", 0, None, None) == 0
+    import cross3_cuda                                              # (the name the card's backend gives the compiler: under flow3.h's, cross3.h's taking in of flow3.h is taken for cross3.h itself)
+    assert rtc.nvrtcCreateProgram(ct.byref(prog), (here / "cross3.h").read_text().encode(), cross3_cuda.Cuda.program.encode(), 0, None, None) == 0
     rc = rtc.nvrtcCompileProgram(prog, len(opts), (ct.c_char_p * len(opts))(*[o.encode() for o in opts]))
     n = ct.c_size_t()
     rtc.nvrtcGetProgramLogSize(prog, ct.byref(n))
