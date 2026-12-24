@@ -126,6 +126,19 @@ def test_a_designs_numbers_come_out_of_its_seven_runs():
         q = a3.read(D, up, was)
         check(f"{'the beats before the last had the lift`s line' if word else '  and'} {arm_before - 0.03:.3f} wing lengths off: {'settled' if word else 'not settled'}, and told with where it was",
               q["settled"] is word and abs(q["arm_before"] - arm_before) < 1e-9 and abs(q["lift_weight_at"]["6"] - 0.9) < 1e-9 and abs(q["lift_weight_at"]["8"] - 1.0) < 1e-9 and r["settled"] is None and r["arm_before"] is None)
+    one, two = _runs(D, up, 1.0, 0.03), _runs(D, up, 1.0, 0.03)
+    lift_, R_ = float(np.linalg.norm(one["hover"]["force"])), D.size
+    two["up"]["force"] = two["up"]["force"] + np.array([0.0, 0.0, 0.005 * lift_])
+    two["shift"]["moment"] = two["shift"]["moment"] + np.array([9.0, 0.005 * lift_ * R_, 9.0])
+    q = a3.alike(two, one, R_)
+    check("two readings of the same runs half a hundredth apart, in one force and in one pitching moment, are one reading (the other moments are not asked about)", q["passed"] and abs(q["force"] - 0.005) < 1e-9 and abs(q["moment"] - 0.005) < 1e-9, f"{q['force']:.4f}, {q['moment']:.4f}")
+    two["astern"]["moment"] = two["astern"]["moment"] + np.array([0.0, -0.02 * lift_ * R_, 0.0])
+    q = a3.alike(two, one, R_)
+    check("  with one pitching moment two hundredths off they are not", q["passed"] is False and abs(q["moment"] - 0.02) < 1e-9)
+    two = _runs(D, up, 1.0, 0.03)
+    two["down"]["force"] = two["down"]["force"] * np.array([1.0, 1.0, 1.02])
+    check("  nor with one force two hundredths off, nor where a run is missing or could not be had", a3.alike(two, one, R_)["passed"] is False and a3.alike({n: v for n, v in one.items() if n != "more"}, one, R_)["passed"] is False
+          and a3.alike(dict(one, hover=dict(one["hover"], fine=False)), one, R_)["passed"] is False and a3.alike(one, one, R_)["passed"])
     bad = _runs(D, up, 1.0, 0.03)
     bad["down"]["fine"] = False
     none = a3.read(D, up, bad)

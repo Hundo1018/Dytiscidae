@@ -449,6 +449,13 @@ MUTATIONS: tuple = (
         defect="a design whose line of lift is still moving from one pair of beats to the next is told as settled (the butterfly at 16 cells: 0.020 wing lengths)",
         suites=('test_attitude3::test_a_designs_numbers_come_out_of_its_seven_runs',), item="attitude"),
     Mutation(
+        id='attitude3-a-cards-pitching-moments-are-not-held-against-the-processors',
+        path='experiments/field/attitude3.py',
+        find='passed=bool(dF <= force and dM <= moment)',
+        replace='passed=bool(dF <= force)',
+        defect="a card whose pitching moments are another machine's passes as reading what the processor reads: the moments on a card had never been held against anything",
+        suites=('test_attitude3::test_a_designs_numbers_come_out_of_its_seven_runs',), item="attitude"),
+    Mutation(
         id='attitude3-a-bent-moment-is-read-as-a-slope',
         path='experiments/field/attitude3.py',
         find='straight = bool(b is not None and b <= BENT and (',

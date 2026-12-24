@@ -45,6 +45,7 @@ MORE = 0.1                                                          # the share 
 BENT = 0.2                                                          # how far from a straight line through the hover the moments in the two winds may be, for their slope to count (typed; alcid at 12 cells read 0.04 and 0.01, at 16 cells 1.05)
 AGREE = 0.3                                                         # the share by which the pitching slope in half the wind may differ from the one in the whole wind, for it to count (typed: bar A2' of PREREG_ATTITUDE3.md, now for every design)
 REPEAT = 0.01                                                       # wing lengths the lift's line may move between the last beats and the ones before them, to be called settled (typed: bar A3)
+ALIKE = 0.01                                                        # how far a card's reading of the same runs may be from the processor's: of the hover's force, and of that force on a wing's length (typed: bar A5)
 TRIM = 0.3                                                          # radians of shift that count as within a design's reach (typed: a sixth of a stroke of 100 degrees)
 BEATS = (8.0, 2.0)                                                  # as `trial3.BEATS` has for air
 
@@ -188,6 +189,17 @@ def read(D, up, got):
                 gust=None if reach <= 0 or not straight else float(gust / reach),
                 more_lift=float(got["more"]["force"] @ up / lift - 1.0), side=float(F0 @ fwd) / lift, bent=dict(u=bent("ahead", "astern"), w=bent("up", "down")),
                 Mu_half=None if half is None else float(half), agree=agree, arm_before=before, settled=None if before is None else bool(abs(arm - before) <= REPEAT), lift_weight_at=lifts)
+
+
+def alike(got, ref, size, force=ALIKE, moment=ALIKE):
+    """Whether two machines' readings of the same held runs (`held`) are one reading: every part of every force within ``force`` of the hover's
+    whole force, every pitching moment about the body's centre within ``moment`` of that force on an arm of the wing's length (bar A5)."""
+    whole = float(np.linalg.norm(np.asarray(ref["hover"]["force"], float)))
+    if not whole > 0.0 or set(got) != set(ref) or not all(q["fine"] for q in got.values()):
+        return dict(passed=False, force=None, moment=None)
+    dF = max(float(np.abs(np.asarray(got[n]["force"], float) - np.asarray(ref[n]["force"], float)).max()) for n in ref) / whole
+    dM = max(abs(float(np.asarray(got[n]["moment"], float)[1] - np.asarray(ref[n]["moment"], float)[1])) for n in ref) / (whole * size)
+    return dict(passed=bool(dF <= force and dM <= moment), force=dF, moment=dM)
 
 
 def tell(rows):
