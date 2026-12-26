@@ -180,7 +180,24 @@ def test_the_search_reads_a_lift_that_has_settled():
         v3.t3.trial = was
     air = seen.get("beats", {}).get("air")
     check("the search's own trial holds a design in air for eight beats and reads the last two, with the two before them to hold against: not the three it starts in",
-          air == (8.0, 2.0) and air[0] - air[1] >= air[1] + 1 and seen["beats"]["held"] == v3.s3.SHORT["held"] and seen["beats"]["swim"] == v3.s3.SHORT["swim"], f"{air}")
+          air == (8.0, 2.0) and air[0] - air[1] >= air[1] + 1, f"{air}")
+    check("  in water it is held and let swim for the trial's own beats, with a beat before the last of each to hold it against: not the shorter ones of the first search",
+          seen["beats"] == t3.BEATS and seen["beats"]["held"][0] - seen["beats"]["held"][1] >= seen["beats"]["held"][1] and seen["beats"]["swim"][0] >= 2.0 and seen["beats"] != dict(v3.s3.SHORT, air=air), f"{seen['beats']}")
+    old, _ = _run(["hawkmoth"], 2, 5)
+    v3.t3.trial = trial
+    seen.clear()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            old.step(None, 16)
+        went = "went on"
+    except ValueError as e:
+        went = str(e)
+    except Seen:
+        went = "went on"
+    finally:
+        v3.t3.trial = was
+    check("a folder whose designs do not say what beats they were read over is not gone on with: nothing is tried, and the reason is told",
+          "other beats" in went and not seen and v3.stale({}) and v3.stale(dict(read=dict(beats=dict(v3.s3.SHORT)))) and not v3.stale(dict(read=dict(beats={k: list(v) for k, v in v3.BEATS.items()}))), went[:60])
     import observe3 as o3
     check("  and what watches a trial to guide the search reads the air the same way", o3.no_swim()["air"] == air and o3.no_swim()["swim"] == (0.0, 0.0))
 
@@ -231,6 +248,14 @@ def test_the_lift_that_is_told_is_the_lower_of_the_last_beats_and_those_before()
     check("a lift that fell from the beats before is told as it now is, and as not repeating", fell["lift_weight"] == 1.0 and fell["repeats"] is False, f"{fell['lift_weight']}, repeats {fell.get('repeats')}")
     check("a lift that rose is told as it was before, with the watts of now", rose["lift_weight"] == 1.0 and rose["lift_watt"] == 0.5 and rose["repeats"] is False, f"{rose['lift_weight']}, {rose['lift_watt']} N/W")
     check(f"two that agree within {t3.REPEATS:.0%} repeat, and the lower is still the one told", same["repeats"] is True and abs(same["lift_weight"] - 1.45) < 1e-12, f"{same['lift_weight']}")
+    check("  whether each reading stood where the one before it did is told for the lift, and not at all where nothing was read before", fell["settled"] == dict(lift=False, pull=None, speed=None) and same["settled"]["lift"] is True and one["settled"] == dict(lift=None, pull=None, speed=None))
+
+    def wet(pull, before, last, earlier):
+        q = dict(weight=2.0, held=dict(fine=True, force=[pull, 0.0, 0.0], before=[before, 0.0, 0.0]), swim=dict(fine=True, pace=[0.5, 0.0, 0.0], watt=1.0, before=[last, 0.0, 0.0], earlier=[earlier, 0.0, 0.0]))
+        return t3.five(q)
+    a, b = wet(4.0, 4.1, 0.50, 0.49), wet(4.0, 6.0, 0.50, 0.40)
+    check("a pull and a speed within a twentieth of the beat before are settled; a pull that fell by a third and a speed still rising by a quarter are not, and the numbers told are those of the last beats all the same",
+          a["settled"]["pull"] is True and a["settled"]["speed"] is True and b["settled"]["pull"] is False and b["settled"]["speed"] is False and b["pull_weight"] == 2.0 and b["speed"] == 0.5 and a["settled"]["lift"] is None)
 
 
 def test_a_design_is_confirmed_only_if_two_grids_agree():

@@ -117,6 +117,9 @@ def test_watching_changes_nothing():
     plain = t3.trial([G.make(np.zeros(G.n))], _lib(), CELLS, parts=("air", "water"), beats=o3.no_swim(SHORT))
     a, b = np.array(o3.raw(T[0])), np.array(o3.raw(plain[0]))
     check("the run that was watched gives what the trial gives unwatched", np.abs(a / b - 1).max() < 1e-9, f"{np.abs(a / b - 1).max():.1e}")
+    r = plain[0]["read"]
+    check("a trial's numbers carry the grid and the beats they were read over, and its pull the one of the beats before",
+          r["cells"] == CELLS and r["beats"]["air"] == list(SHORT["air"]) and r["beats"]["held"] == list(SHORT["held"]) and r["beats"]["swim"] == [0.0, 0.0] and len(plain[0]["held"]["before"]) == 3 and plain[0]["settled"]["pull"] in (True, False), f"{r}")
 
 
 def test_the_three_numbers_are_the_trials_own():

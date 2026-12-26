@@ -472,9 +472,44 @@ MUTATIONS: tuple = (
     Mutation(
         id='evolve3-the-search-reads-the-lift-of-its-first-three-beats',
         path='experiments/field/evolve3.py',
-        find='BEATS = dict(s3.SHORT, **t3.SURE)',
-        replace='BEATS = dict(s3.SHORT)',
+        find='BEATS = dict(t3.BEATS)  ',
+        replace='BEATS = dict(s3.SHORT)  ',
         defect="the search ranks designs by a lift read while the flow is starting: 10 to 38 % above the settled one on six of ten starts' best, and 1.92 weights for one that cannot carry itself",
+        suites=('test_evolve3::test_the_search_reads_a_lift_that_has_settled',), item="3D search"),
+    Mutation(
+        id='evolve3-the-search-swims-the-short-beats-of-the-first-search',
+        path='experiments/field/evolve3.py',
+        find='BEATS = dict(t3.BEATS)  ',
+        replace='BEATS = dict(s3.SHORT, **t3.SURE)  ',
+        defect="the search's pull is read over the second of two beats and its speed from 1.5 beats after it is let go: against longer runs of the same designs up to twice the pull and 2.4 times the speed",
+        suites=('test_evolve3::test_the_search_reads_a_lift_that_has_settled',), item="3D search"),
+    Mutation(
+        id='trial3-a-pull-that-fell-from-the-beat-before-is-settled',
+        path='experiments/field/trial3.py',
+        find='q["settled"]["pull"] = near(float(np.linalg.norm(q["held"]["force"])), float(np.linalg.norm(q["held"]["before"])))',
+        replace='q["settled"]["pull"] = True',
+        defect="a pull still falling from one beat to the next is told as settled",
+        suites=('test_evolve3::test_the_lift_that_is_told_is_the_lower_of_the_last_beats_and_those_before',), item="3D search"),
+    Mutation(
+        id='trial3-a-speed-still-rising-is-settled',
+        path='experiments/field/trial3.py',
+        find='q["settled"]["speed"] = near(float(np.linalg.norm(q["swim"]["before"])), float(np.linalg.norm(q["swim"]["earlier"])))',
+        replace='q["settled"]["speed"] = True',
+        defect="a machine still gathering speed in its last beat is told as swimming at a settled speed",
+        suites=('test_evolve3::test_the_lift_that_is_told_is_the_lower_of_the_last_beats_and_those_before',), item="3D search"),
+    Mutation(
+        id='trial3-a-trials-numbers-do-not-say-what-they-were-read-over',
+        path='experiments/field/trial3.py',
+        find="beats={k: list(map(float, v)) for k, v in beats.items()})",
+        replace="beats={k: list(map(float, v)) for k, v in BEATS.items()})",
+        defect="every design's numbers are stamped with the trial's usual beats whatever they were read over: the stamp that is to keep a three-beat lift from being taken for an eight-beat one says eight",
+        suites=('test_observe3::test_watching_changes_nothing',), item="3D search"),
+    Mutation(
+        id='evolve3-a-folder-of-other-beats-is-gone-on-with',
+        path='experiments/field/evolve3.py',
+        find='old = 0 if try_ else sum(stale(q) for k in self.kinds.values() for q in k.Q)',
+        replace='old = 0',
+        defect="a search goes on in a folder whose lifts were read over the flow's first three beats: they are ranked with settled ones, the models learn from both and the bars are set by the higher",
         suites=('test_evolve3::test_the_search_reads_a_lift_that_has_settled',), item="3D search"),
     Mutation(
         id='attitude3-a-bent-moment-is-read-as-a-slope',
@@ -780,8 +815,8 @@ MUTATIONS: tuple = (
     Mutation(
         id="trial3-a-lift-that-does-not-repeat-is-said-to",
         path="experiments/field/trial3.py",
-        find='q["repeats"] = bool(abs(lift - before) <= REPEATS * max(lift, before))',
-        replace='q["repeats"] = bool(abs(lift - before) <= 1.0 * max(lift, before))',
+        find='near = lambda a, b: bool(abs(a - b) <= REPEATS * max(a, b))',
+        replace='near = lambda a, b: bool(abs(a - b) <= 1.0 * max(a, b))',
         defect="every lift is said to repeat from one pair of beats to the next, whatever it does: a design whose flow never settles is listed like one whose flow does",
         suites=("test_evolve3::test_the_lift_that_is_told_is_the_lower_of_the_last_beats_and_those_before",), item="3D search"),
     Mutation(

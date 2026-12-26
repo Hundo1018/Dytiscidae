@@ -44,9 +44,17 @@ OPENED = 0.33                                                       # share of d
 DOUBT = 0.8                                                         # how much of its own uncertainty the model takes off what it expects
 HOPE = 0.75                                                         # of the start's fourth best: below that a design's air part ends its trial
 FEW = 160                                                           # designs of a start that the blocks' weights are learned from, at most
-BEATS = dict(s3.SHORT, **t3.SURE)                                   # the beats of the search's own trial: in air eight, read over the last two and the two before (`trial3.SURE`), since 2026-12-26 (the user's decision).
+BEATS = dict(t3.BEATS)                                              # the beats of the search's own trial are the trial's own, in air and in water, since 2026-12-26 (the user's decision): in air eight, read over the last two and the two before.
                                                                     # Until then three, read from 1.5 on, while the flow was still starting: of ten starts' best designs six then read 10 to 38 % more lift than settled,
-                                                                    # one that cannot carry itself read 1.92 weights, and the force stood up to 36 degrees off (PREREG_ATTITUDE3.md).  No worth of before is comparable.
+                                                                    # one that cannot carry itself read 1.92 weights, and the force stood up to 36 degrees off (PREREG_ATTITUDE3.md).  In water it held for two beats and swam three (`first3.SHORT`), now three and four: no worth of before is comparable.
+
+
+def stale(q):
+    """Whether a design's numbers were read over other beats than the search's own are now, or do not say (`trial3.trial` stamps them
+    since 2026-12-26): such a row is not ranked with ones that were, nor taken to the water's surface by what it says of the air."""
+    return (q.get("read") or {}).get("beats") != {k: list(map(float, v)) for k, v in BEATS.items()}
+
+
 GUIDED = 0.15                                                       # of a guided draw's squared length, the share along the way it was given (RESULT_OBSERVE3.md: of 0.5, 0.3, 0.15 the one that cost nothing with a useless way)
 
 
@@ -456,6 +464,7 @@ class Search:
         most among the ones that have all five numbers and a worth of at least what the start has hope for (`Kind.bar`), are then taken to the
         water's surface (`trial3.ashore`)."""
         t = time.time()
+        self.fresh(try_)
         if self.round:
             self.models.learn(list(self.kinds.values()), self.rng)
         asked = {}
@@ -484,9 +493,17 @@ class Search:
         self.save()
         self.say(time.time() - t, thought)
 
+    def fresh(self, try_=None):
+        """Nothing, or a ValueError: a folder whose designs were read over other beats is not gone on with, since what the search ranks, what its
+        models learn and the bars it sets would mix a lift of the flow's first three beats with a settled one (2026-12-26)."""
+        old = 0 if try_ else sum(stale(q) for k in self.kinds.values() for q in k.Q)
+        if old:
+            raise ValueError(f"{old} designs of {self.dir} were read over other beats than the search's are now ({BEATS}), or do not say: begin a new folder, or read them again first")
+
     def ashore(self, b, most=6, try_=None, cells=t3.SURFACE, names=None, film=None):
         """Of every start the ``most`` designs that are worth most and have not been to the water's surface are taken there, and what is known of
         them is written back: the first time, so that a start's best are not ranked behind the first new design that has been."""
+        self.fresh(try_)                                            # (which way up a design goes to the surface, and what work is its hardest, come from what its row says of the air)
         ready = lambda q: q.get("worth") is not None and q.get("leave") is None and t3.flies(q) and (try_ is not None or q.get("air", {}).get("force") is not None)
         jobs = [(n, i) for n, k in self.kinds.items() if names is None or n in names for i in sorted((i for i, q in enumerate(k.Q) if ready(q)), key=lambda i: -k.Q[i]["worth"])[:most]]
         if not jobs:

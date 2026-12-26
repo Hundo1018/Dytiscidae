@@ -10,6 +10,7 @@
 2. **每台照自己的拍數讀、照自己的拍數放開**（`evaluate3.Run.to/span/own`，`trial3.trial`、`free3.fly`、`observe3.observe` 都改了）。讀數視窗的兩端都是一次讀取的邊界，所以同一個計算域裡單獨算與同批算完全相同。
 3. **兩種格子的門檻**（`trial3.settled`、`evolve3.settle`）：五個分數與總分在兩種格子都差 10% 以內才算確認；只有一邊讀得出來的分數算不一致。
 4. **升力往保守讀**（使用者 12-23 16:21）：要算確認的讀數，空中跑 8 拍、讀第 7–8 拍（`trial3.SURE`）；兩種格子取低的那個（`settled` 的 `lift`）。搜尋本身（48 格）還是第 3–4 拍。
+   （**更正 2026-12-26**：搜尋當時用的是 `first3.SHORT`，空中 3 拍讀第 1.5–3 拍、水中固定 2 拍讀第 2 拍、游 3 拍讀第 1.5–3 拍，不是第 3–4 拍；與穩定值的差不是 5%，見 `docs/AUDIT_READINGS_2612.md`。）
 5. **已知答案的天蛾剛度**依文獻的 86 Hz 重新校正（`MOTH_HARD` 1.8284e-3 → 1.9832e-3）。
 
 每一個新的檢查都有一個故意改壞的版本，六個都被測試抓到（`tools/mutate.py`：`flow3-the-points-that-carry-a-frame-feel-nothing`、`flow3-the-steps-matrix-holds-the-frames-still`、`trial3-all-are-read-at-the-slowest-ones-beats`、`trial3-all-are-let-go-when-the-slowest-is`、`trial3-what-one-grid-could-not-read-counts-as-agreed`、`trial3-the-higher-lift-of-two-grids-is-quoted`）。
@@ -80,6 +81,7 @@
 - 所有帶彎曲或不等距薄殼的讀數，修正前後不能比。存檔 51 台（`again51.json`）、搜尋的 3,808 台、第 7 步的自由飛行與影片都是舊彈性力、舊讀法。
 - 十一個起點照存下來的剛度，第一自然頻率現在是每拍 2.81–2.90 次（原本調成 3.0；龍蝨 5.08，原本 5.36）。起點沒有重調。
 - 確認用的升力現在是第 7–8 拍；搜尋的 48 格讀數仍是第 3–4 拍，兩者差約 5%（蜻蜓 24 格）。
+  （**更正 2026-12-26**：搜尋當時用的是 `first3.SHORT`，空中 3 拍讀第 1.5–3 拍、水中固定 2 拍讀第 2 拍、游 3 拍讀第 1.5–3 拍，不是第 3–4 拍；與穩定值的差不是 5%，見 `docs/AUDIT_READINGS_2612.md`。）
 
 ## 還弱的地方與沒有檢查的
 

@@ -34,7 +34,7 @@ import machine3 as m3                                               # noqa: E402
 
 VOLUME, G = 1.0e-5, 9.81                                            # m3 of body (10 g in water's density), m/s2
 CELLS, TIP = 48.0, 0.1                                              # cells a wing length; the tip's mean speed, cells a step
-BEATS = dict(air=(8.0, 2.0), held=(3.0, 1.0), swim=(4.0, 2.0))      # beats of each part, every machine's own, and how many at their end are read.  In air eight since 2026-12-23 (four until then, which `steady` had found within a tenth of eight: but on the high side, see `SURE`); a design costs about a third more for it
+BEATS = dict(air=(8.0, 2.0), held=(3.0, 1.0), swim=(4.0, 2.0))      # beats of each part, every machine's own, and how many at their end are read.  (The search itself read other, shorter beats until 2026-12-26: `first3.SHORT`, docs/AUDIT_READINGS_2612.md.)  In air eight since 2026-12-23 (four until then, which `steady` had found within a tenth of eight: but on the high side, see `SURE`); a design costs about a third more for it
 SURE = dict(air=(8.0, 2.0))                                         # for a design that is to count as confirmed, and since 2026-12-26 for the search itself (`evolve3.BEATS`): its lift is read over beats 7 and 8, where it has all but stopped falling (a dragonfly held in air, beat by beat: 1.52 1.40 1.40 1.39 1.36 1.34 1.33 of its weight; beats 3 and 4 read 5 % more than 7 and 8).  The user, 2026-12-23: rather a lift that is too low than one that is too high
 FIVE = ("lift_weight", "lift_watt", "speed", "metre", "pull_weight")
 SETTLED = 0.10                                                      # by how much each number of a design may differ between two grids, for the design to count as confirmed (`settled`): a tenth, the plan's bar for a reading that has settled
@@ -262,7 +262,10 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), bea
     With "cross" among the ``parts`` a design that has all five numbers is then taken to the water's surface (`ashore`), at ``surface`` cells a
     wing length, unless its worth is below ``shore`` (one number for each design, or None for none); with ``beach``, of the designs of one
     start no more than so many, those worth most (a way out of the water costs some ten times the rest of a trial)."""
-    T, beats = [dict(weight=weight(D), wings=wings(D)) for D in designs], dict(BEATS, **(beats or {}))
+    beats = dict(BEATS, **(beats or {}))
+    # every design's numbers carry what they were read over: a number of one reading is not held against one of another unawares
+    # (an archive's lift of beats 1.5 to 3 was taken for one of beats 7 and 8: PREREG_ATTITUDE3.md, 2026-12-26)
+    T = [dict(weight=weight(D), wings=wings(D), read=dict(cells=float(cells), tip=float(tip), beats={k: list(map(float, v)) for k, v in beats.items()})) for D in designs]
     runs = {}
     for medium in parts:
         if medium == "cross":
@@ -303,15 +306,20 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), bea
             else:
                 (total, last), (swim, tail) = beats["held"], beats["swim"]
                 let = [R.own(d, total) for d in every]
-                marks = [m for d in every for m in R.span(d, last, total)] + [m for d in every for q in (tail, 1.0) for m in R.span(d, q, swim, let[d]) if swim]
+                twice = total - last >= last                        # room for the beats before the last ones: does the pull repeat?
+                marks = [m for d in every for e in ([total, total - last] if twice else [total]) for m in R.span(d, last, e)] + [m for d in every for q in (tail, 1.0) for m in R.span(d, q, swim, let[d]) if swim]
                 wings, then = [T[i]["wings"] for i in at], {}
                 for d in every:
                     then.setdefault(let[d], []).append(lambda d=d: R.free(wings, only=(d,)))
                 R.to(max(let[d] + R.own(d, swim) for d in every), marks, then if swim else None)
                 for d, i in enumerate(at):
                     T[i]["held"] = read(R, d, last, total)
+                    if twice:
+                        T[i]["held"]["before"] = read(R, d, last, total - last)["force"]       # for `five`: told beside the pull, which stays that of the last beats
                     if swim:
                         T[i]["swim"] = dict(read(R, d, tail, swim, let[d]), pace=R.pace(d, tail, swim, let[d]).tolist(), before=R.pace(d, 1.0, swim, let[d]).tolist())
+                        if swim >= 2.0:                             # its last beat (``before``, named so since 2026-12-22) against the beat ahead of that: is it still gathering speed?
+                            T[i]["swim"]["earlier"] = R.pace(d, 1.0, swim - 1.0, let[d]).tolist()
                         five(T[i])
                         if T[i]["speed"] is not None:               # how far from the speed of sound the lattice was asked to go
                             dx, dt, _ = d3.units(designs[i], "water", cells, R.T[d])
@@ -479,18 +487,24 @@ def five(q):
     lift of two beats to tell (the jellyfish start at 24 cells, beats 7-8 against 5-6 in four finest boxes: +4 %, -12 %, -13 %, +23 %; 2026-12-23),
     and the user would rather have a lift that is too low than one that is too high."""
     q.update({k: None for k in FIVE})
+    q["settled"] = dict(lift=None, pull=None, speed=None)           # of each reading, whether it stood within `REPEATS` of the one before it: None where there was none to hold it against
+    near = lambda a, b: bool(abs(a - b) <= REPEATS * max(a, b))
     if q.get("air", {}).get("fine"):
         lift = float(np.linalg.norm(q["air"]["force"]))
         if q["air"].get("before") is not None:                      # the beats before the last ones were read as well: the lower lift is the one told
             before = float(np.linalg.norm(q["air"]["before"]))
-            q["repeats"] = bool(abs(lift - before) <= REPEATS * max(lift, before))
+            q["repeats"] = q["settled"]["lift"] = near(lift, before)
             lift = min(lift, before)
         q["lift_weight"], q["lift_watt"] = lift / q["weight"], lift / max(q["air"]["watt"], 1e-9)
     if q.get("held", {}).get("fine"):
         q["pull_weight"] = float(np.linalg.norm(q["held"]["force"])) / q["weight"]
+        if q["held"].get("before") is not None:
+            q["settled"]["pull"] = near(float(np.linalg.norm(q["held"]["force"])), float(np.linalg.norm(q["held"]["before"])))
     if q.get("swim", {}).get("fine") and np.isfinite(q["swim"]["pace"]).all():
         q["speed"] = float(np.linalg.norm(q["swim"]["pace"]))
         q["metre"] = q["swim"]["watt"] / max(q["speed"], 1e-3)
+        if q["swim"].get("earlier") is not None and q["swim"].get("before") is not None:
+            q["settled"]["speed"] = near(float(np.linalg.norm(q["swim"]["before"])), float(np.linalg.norm(q["swim"]["earlier"])))
     q["worth"] = worth(q)
     return q
 
