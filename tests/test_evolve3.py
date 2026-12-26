@@ -56,6 +56,25 @@ def test_zeros_are_the_start_and_the_body_stays():
         check("  a longer wing on the same 10 cm3 of body", E.size > 1.2 * B.size and abs(np.prod(E.body) * E.size ** 3 / (np.prod(B.body) * B.size ** 3) - 1) < 1e-9, f"{E.size * 1000:.0f} mm for {B.size * 1000:.0f}")
 
 
+def test_a_lighter_wing_is_a_thinner_one():
+    """A design is of its start's material: its stiffness may be no more than the cube of its mass over the start's allows, anywhere."""
+    for name in ("alcid", "delfly"):
+        G = g3.Genome(name)
+        B, m = G.base, G.at["machine"].start
+        over = lambda D: max(float((np.log(D.hard / B.hard) + (q.stiff - q0.stiff) - g3.THIN * (np.log(D.areal / B.areal) + (q.mass - q0.mass) - np.log(np.exp(q.mass).mean() / np.exp(q0.mass).mean()))[..., None]).max()) for q, q0 in zip(D.skins, B.skins))
+        x = np.zeros(G.n)
+        x[m + 3] = -6.0
+        D = G.make(x)
+        got = float(np.exp(D.skins[0].stiff - B.skins[0].stiff).mean())
+        check(f"{name}: the lightest wing with the stiffness asked to stay is softer by the cube", abs(got / (D.areal / B.areal) ** 3 - 1) < 1e-9 and D.areal < 0.5 * B.areal, f"mass x {D.areal / B.areal:.3f}, stiffness x {got:.4f}")
+        x = np.zeros(G.n)
+        x[m + 3], x[m + 2] = 4.0, 2.0
+        D = G.make(x)
+        check("  heavier and stiffer by less than the cube is left as asked", max(np.abs(q.stiff - q0.stiff).max() for q, q0 in zip(D.skins, B.skins)) == 0.0 and D.hard > 2 * B.hard)
+        worst = max(over(G.make(0.6 * np.random.default_rng(i).normal(size=G.n))) for i in range(6))
+        check("  and of six designs drawn at random none is stiffer anywhere than its mass there allows", worst < 1e-9, f"{worst:.1e}")
+
+
 def test_openings_are_counted_and_loose_pieces_taken_away():
     G = g3.Genome("bat")
     x = np.zeros(G.n)
@@ -198,8 +217,11 @@ def test_the_search_reads_a_lift_that_has_settled():
         went = "went on"
     finally:
         v3.t3.trial = was
+    now = dict(beats={k: list(v) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN)
     check("a folder whose designs do not say what beats they were read over is not gone on with: nothing is tried, and the reason is told",
-          "other beats" in went and not seen and v3.stale({}) and v3.stale(dict(read=dict(beats=dict(v3.s3.SHORT)))) and not v3.stale(dict(read=dict(beats={k: list(v) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}))) and v3.stale(dict(read=dict(beats={k: list(v) for k, v in v3.BEATS.items()}))), went[:60])
+          "other beats" in went and not seen and v3.stale({}) and v3.stale(dict(read=dict(beats=dict(v3.s3.SHORT)))) and not v3.stale(dict(read=now)) and v3.stale(dict(read=dict(beats={k: list(v) for k, v in v3.BEATS.items()}))), went[:60])
+    check("nor one read on another grid, with another step, or of a genome that tied stiffness to mass otherwise",
+          v3.stale(dict(read=dict(now, cells=24.0))) and v3.stale(dict(read=dict(now, tip=0.05))) and v3.stale(dict(read=dict(now, thin=0.0))) and v3.stale(dict(read={k: v for k, v in now.items() if k != "thin"})))
     class Row(dict):
         pass
     S2 = v3.Search(tempfile.mkdtemp(), ["hawkmoth"], seed=3)
@@ -208,7 +230,7 @@ def test_the_search_reads_a_lift_that_has_settled():
     def twice(D, b, **k):                                           # every design a worth, by the order it stands in; the second call is the check
         calls.append(dict(k, n=len(D)))
         return [dict(read=dict(beats={a: list(v) for a, v in v3.BEATS.items()}, settle={a: list(map(float, v)) for a, v in v3.SETTLE.items()}), weight=1.0, wings=1e-4,
-                     air=dict(fine=True, force=[0.0, 0.0, 1.5]), **{f: 1.0 + 0.01 * j + (0.1 if "tip" in k else 0.0) for f in t3.FIVE}, worth=0.5 + 0.001 * j, settled={}) for j in range(len(D))]
+                     air=dict(fine=True, force=[0.0, 0.0, 1.5]), **{f: 1.0 + 0.01 * j + (0.1 if k.get("tip", v3.TIP) != v3.TIP else 0.0) for f in t3.FIVE}, worth=0.5 + 0.001 * j, settled={}) for j in range(len(D))]
     v3.t3.trial, cell, count = twice, v3.s3.cell, v3.g3.count
     v3.s3.cell, v3.g3.count = (lambda q, d: (0, 0, 1)), (lambda d: (0, 2))
     try:

@@ -31,6 +31,7 @@ import design3 as d3                                                # noqa: E402
 import trial3 as t3                                                 # noqa: E402
 
 BLOCKS = dict(edge=35, holes=15, plan=3, bulge=20, form=4, mass=12, stiff=14, mount=7, air_root=10, water_root=10, air_act=45, water_act=45)
+THIN = 3.0                                                          # a plate's bending stiffness is E t^3 / 12 (1 - nu^2) and its mass a unit of area rho t (Kirchhoff plate; Timoshenko and Woinowsky-Krieger, Theory of Plates and Shells, 1959): the power of the one over the other
 MACHINE = 9                                                         # log speed in air, in water, log stiffness, log mass, log wing length; at the surface: log delay, middle and sharpness of the change of drives, phase at the start
 
 
@@ -122,6 +123,14 @@ class Genome:
         D = t3.carry(D)                                             # the same body, in lengths of the new wing
         for k, q in enumerate(D.skins):
             self._skin(D, k, q, g)
+            # A design is of its start's material and build: where it is lighter than its start it is thinner, and a plate's bending
+            # stiffness goes with the cube of its thickness as its mass goes with the thickness itself (`THIN`).  What the genome asks of the
+            # stiffness beyond that, anywhere and along any way, is taken off.  Before 2026-12-26 the two were free of each other, and the best
+            # tenth of a start's designs stood at the lightest the genome allows with the stiffness kept (docs/CHOICES_3D_2612.md).
+            q0 = self.base.skins[k]
+            more = 0.15 * np.clip(m[3], -6, 6) + (q.mass - q0.mass) - np.log(np.exp(q.mass).mean() / np.exp(q0.mass).mean())      # log of the mass here over the start's
+            room = THIN * more - 0.4 * np.clip(m[2], -10, 10)
+            q.stiff = q.stiff - np.maximum(0.0, (q.stiff - q0.stiff) - room[..., None])
         return D
 
     def _skin(self, D, k, q, g):

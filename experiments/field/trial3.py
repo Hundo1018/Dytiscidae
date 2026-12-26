@@ -298,6 +298,17 @@ def twist(R, d, beats=1.0, end=None, since=0):
     return -R.sums(d, beats, end, since)[:, 6:9].sum(0) * rho * dx ** 5 / dt ** 2 * ((0.0, n, 0.0) if n > 1 else (1.0, 1.0, 1.0))
 
 
+def ledger(R, d, beats, end, since=0):
+    """The books of what was read of machine ``d`` over its last ``beats``, to go with the reading so that a run that went wrong shows in its
+    own row and need not be run again to be found (CLAUDE.md, measurement rule 12): dict(work: what the drives spent, net, over what the
+    fluid was handed, less 1 (once the motion repeats the sheets' own energy is back where it was, and for a body that is held or has
+    reached its speed the two are one: `tests/test_flow3.py`); None where nothing was handed over), outside: markers that stood outside the
+    box, a step; solver: the sheets' solver steps a step, the most of any sheet)."""
+    S = R.sums(d, beats, end, since)
+    spent, handed = float(S[:-1, 1].sum()), float(S[:, 9].sum())
+    return dict(work=(spent / handed - 1.0) if handed > 0 else None, outside=float(S[:, 2].sum()), solver=float(S[:-1, 10].max()))
+
+
 def kept(R, d, k, since=0, pace=False):
     """What machine ``d`` did in each of its ``k`` beats, to be read again another way without being run again (CLAUDE.md, measurement rule 12):
     dict(force N [k, 3], moment N m [k, 3] (`twist`), watt [k], and with ``pace`` its velocity m/s [k, 3])."""
@@ -367,14 +378,14 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), bea
                 k, Y = beat_by_beat(R, every, *way["air"], lambda d, e: norm(R.reading(d, 1.0, float(e))["force"]), lambda d, e: R.span(d, 1.0, float(e)))
                 for d, i in enumerate(at):
                     t = told(Y[d])
-                    T[i]["air"] = dict(read(R, d, float(k - t["since"]), float(k)), told=t, each=kept(R, d, k))
+                    T[i]["air"] = dict(read(R, d, float(k - t["since"]), float(k)), told=t, each=kept(R, d, k), ledger=ledger(R, d, float(k - t["since"]), float(k)))
                     raw(d, i, "air")
             elif medium == "water" and "held" in way:
                 wings = [T[i]["wings"] for i in at]
                 k, Y = beat_by_beat(R, every, *way["held"], lambda d, e: norm(R.reading(d, 1.0, float(e))["force"]), lambda d, e: R.span(d, 1.0, float(e)))
                 for d, i in enumerate(at):
                     t = told(Y[d])
-                    T[i]["held"] = dict(read(R, d, float(k - t["since"]), float(k)), told=t, each=kept(R, d, k))
+                    T[i]["held"] = dict(read(R, d, float(k - t["since"]), float(k)), told=t, each=kept(R, d, k), ledger=ledger(R, d, float(k - t["since"]), float(k)))
                 go = int(R.B.fl.steps)                              # all let go here: the slowest has been held its beats, the others longer
                 if "swim" in way:
                     R.free(wings)
@@ -382,7 +393,7 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), bea
                     for d, i in enumerate(at):
                         t = told(Y[d])
                         n = float(k - t["since"])
-                        T[i]["swim"] = dict(read(R, d, n, float(k), go), pace=R.pace(d, n, float(k), go).tolist(), before=R.pace(d, 1.0, float(k), go).tolist(), told=t, each=kept(R, d, k, go, pace=True))
+                        T[i]["swim"] = dict(read(R, d, n, float(k), go), pace=R.pace(d, n, float(k), go).tolist(), before=R.pace(d, 1.0, float(k), go).tolist(), told=t, each=kept(R, d, k, go, pace=True), ledger=ledger(R, d, n, float(k), go))
                         five(T[i])
                         if T[i]["speed"] is not None:
                             dx, dt, _ = d3.units(designs[i], "water", cells, R.T[d])

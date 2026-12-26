@@ -862,6 +862,20 @@ MUTATIONS: tuple = (
         defect="a machine that lifts 0.4 of its weight counts nearly as much as one that lifts it all, and the search goes for cheap lift that carries nothing",
         suites=("test_evolve3::test_one_number_of_five",), item="3D search"),
     Mutation(
+        id="evolve3-stiffness-free-of-mass",
+        path="experiments/field/genome3.py",
+        find="            q.stiff = q.stiff - np.maximum(0.0, (q.stiff - q0.stiff) - room[..., None])\n",
+        replace="",
+        defect="a design may be as light as the genome allows and keep its start's stiffness: a material that no wing is made of",
+        suites=("test_evolve3::test_a_lighter_wing_is_a_thinner_one",), item="3D search"),
+    Mutation(
+        id="evolve3-another-grid-is-gone-on-with",
+        path="experiments/field/evolve3.py",
+        find=' or r.get("cells") != float(CELLS) or r.get("tip") != float(TIP) or r.get("thin") != g3.THIN',
+        replace="",
+        defect="a folder read on a coarser grid, with another step or of another genome rule is gone on with as if its numbers were the search's own",
+        suites=("test_evolve3::test_the_search_reads_a_lift_that_has_settled",), item="3D search"),
+    Mutation(
         id="evolve3-a-loose-tip-stays",
         path="experiments/field/genome3.py",
         find='            D.act[medium][k] += 0.08 * at(medium + "_act").reshape(3, 3, 5)\n        trim(q)\n',

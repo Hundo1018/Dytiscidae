@@ -50,16 +50,19 @@ BEATS = dict(t3.BEATS)                                              # the beats 
 SETTLE = dict(air=(2 * t3.KEEP, 14), held=(2 * t3.KEEP, 14), swim=(2 * t3.KEEP, 20))      # (least, most) beats each part is run for until its reading stands still (`trial3.beat_by_beat`).  The least is what
                                                                     # `trial3.enough` asks; the most is what a design may cost, not a reading's length: one that has not settled by then has no number.
                                                                     # A machine let go gathers speed for longer than a held one's flow takes to form (two starts at 8 cells still drifted after 6 beats, 2026-12-26), hence 20.  Typed until designs' own series say how long it takes.
+CELLS, TIP = t3.CELLS, t3.TIP                                       # the grid and the step of the search's trial: the trial's own; a run on the processor before a paid one sets a coarser grid (`cells=`), and its folder is not gone on with at another
 AGAIN = 4                                                           # designs of every round that are tried once more with half the step, drawn among those that have a worth: the check on the
                                                                     # step that rides along with the search in place of a paid run of its own (CLAUDE.md, measurement rule 11).  Four of a
                                                                     # round's 176 is 2 % of its designs at twice their cost; typed, until `halved` of a folder says how many it takes to see a drift
 
 
 def stale(q):
-    """Whether a design's numbers were read over other beats than the search's own are now, or do not say (`trial3.trial` stamps them
-    since 2026-12-26): such a row is not ranked with ones that were, nor taken to the water's surface by what it says of the air."""
+    """Whether a design's numbers were read over other beats than the search's own are now, on another grid or with another step, or of a
+    genome that ties the stiffness to the mass otherwise (`genome3.THIN`: the same numbers were another machine), or do not say
+    (`trial3.trial` stamps them since 2026-12-26): such a row is not ranked with ones that were, nor taken to the water's surface by what it
+    says of the air."""
     r = q.get("read") or {}
-    return r.get("beats") != {k: list(map(float, v)) for k, v in BEATS.items()} or r.get("settle") != {k: list(map(float, v)) for k, v in SETTLE.items()}
+    return r.get("beats") != {k: list(map(float, v)) for k, v in BEATS.items()} or r.get("settle") != {k: list(map(float, v)) for k, v in SETTLE.items()} or r.get("cells") != float(CELLS) or r.get("tip") != float(TIP) or r.get("thin") != g3.THIN
 
 
 GUIDED = 0.15                                                       # of a guided draw's squared length, the share along the way it was given (RESULT_OBSERVE3.md: of 0.5, 0.3, 0.15 the one that cost nothing with a useless way)
@@ -105,6 +108,10 @@ def blocks(G):
     """[(the numbers of a block, both sheets' together)]; the machine's own numbers one by one."""
     out = [np.concatenate([np.arange(G.at[i, b].start, G.at[i, b].stop) for i in range(G.own)]) for b in g3.BLOCKS]
     return out + [np.array([i]) for i in range(G.at["machine"].start, G.at["machine"].stop)]
+
+
+MODEL = True                                                        # whether a round asks the model for designs (`Kind.ask`).  On ten made-up landscapes at a real search's budget the search without it had the lower best tenth on all ten, by 0.123 (2026-12-26, `bench_search.py`, docs/SURVEY_2612.md)
+LIBRARY = None                                                      # None: the diagonal CMA-ES written here (`Normal`); a width: the `cmaes` package's separable CMA-ES begun at it (`Library`), which on the same ten landscapes was no better at 0.25 and worse at 0.6 (2026-12-26, docs/SURVEY_2612.md)
 
 
 class Normal:
@@ -174,6 +181,29 @@ _BLOCK = [*g3.BLOCKS, "air", "water", "hard", "mass", "size", "surface_delay", "
 # and that what is done in water does not change what happens in air, nor the other way round, and that how the drives change at the water's
 # surface changes neither: the blocks each of the five can depend on
 SEES = [[i for i, b in enumerate(_BLOCK) if not b.startswith(("water" if c < 2 else "air", "surface"))] for c in range(5)]
+
+
+class Library(Normal):
+    """The separable CMA-ES of the `cmaes` package (Ros & Hansen 2008) in the place of `Normal`: a draw changes every number, and what is
+    learned is the package's own.  It is told what was tried, cut or not, in the place of what it asked for."""
+
+    def __init__(self, n, blocks, width, seed):
+        super().__init__(n, blocks, width)
+        self.n_, self.width, self.seed, self.es = n, width, seed, None
+
+    def draw(self, rng, k, way=None, share=GUIDED):
+        from cmaes import SepCMA
+        if self.es is None or self.es.population_size != k:
+            self.es = SepCMA(mean=np.array(self.m, float), sigma=float(self.width), population_size=int(k), seed=int(self.seed))
+        return np.array([self.es.ask() for _ in range(k)])
+
+    def learn(self, X, f):
+        f = np.asarray(f, float)
+        if self.es is None or len(f) != self.es.population_size:
+            return
+        low = np.min(f[np.isfinite(f)]) - 1.0
+        self.es.tell([(np.asarray(x, float), -float(v if np.isfinite(v) else low)) for x, v in zip(X, f)])
+        self.m, self.width = np.array(self.es._mean), float(self.es._sigma)
 
 
 def _d2(A, B):
@@ -317,7 +347,7 @@ class Kind:
 
     def __init__(self, name, seed):
         self.name, self.G, self.rng = name, g3.Genome(name), np.random.default_rng(seed)
-        self.cma, self.X, self.Q, self.how, self.round = Normal(self.G.n, blocks(self.G)), [], [], [], []
+        self.cma, self.X, self.Q, self.how, self.round = (Normal(self.G.n, blocks(self.G)) if LIBRARY is None else Library(self.G.n, blocks(self.G), LIBRARY, seed)), [], [], [], []
         self.way, self.share = None, GUIDED                         # a way uphill for the draws, if someone has one (`observe3.guide`): none unless it is set
 
     def cut(self, x):
@@ -382,7 +412,7 @@ class Kind:
         rest, r = k - control, self.rng
         first = Normal(self.G.n, self.cma.blocks)
         out = [("control", x) for x in first.draw(r, control)]
-        ready = len(self.good(12)) >= 12 and models.p[-1] is not None
+        ready = MODEL and len(self.good(12)) >= 12 and models.p[-1] is not None
         cma = int(np.ceil(0.4 * rest)) if ready else rest
         out += [("cma" if self.way is None else "cma-way", x) for x in self.cma.draw(r, cma, self.way, self.share)]
         if ready:
@@ -428,6 +458,7 @@ class Search:
         self.names = list(names or d3.HOW)
         self.kinds = {n: Kind(n, seed + 1000 * i) for i, n in enumerate(self.names)}
         self.round, self.log, self.models, self.rng = 0, self.dir / "designs.jsonl", Models(), np.random.default_rng(seed)
+        self.seed = int(seed)
         if self.log.exists():
             self._again()
 
@@ -485,18 +516,25 @@ class Search:
         bar = [None if h.startswith("control") else bars[n] for n, h, _ in jobs]                   # (the control learns from nothing, so it pays for everything)
         shore = [bars[n][1] if bars[n] else None for n, _, _ in jobs] if surface else None
         seen = {}                                                   # all that the round's runs counted, at every look: kept beside the rows (CLAUDE.md, measurement rule 12)
-        Q = (try_(jobs, bar, shore, surface) if surface else try_(jobs, bar)) if try_ else t3.trial(D, b, bar=bar, say=True, beats=BEATS, settle=SETTLE, looks=lambda i, part, a: seen.update({f"{i}_{part}_{k}": v for k, v in a.items()}), **(dict(parts=("air", "water", "cross"), shore=shore, beach=surface) if surface else {}))
+        Q = (try_(jobs, bar, shore, surface) if surface else try_(jobs, bar)) if try_ else t3.trial(D, b, cells=CELLS, tip=TIP, bar=bar, say=True, beats=BEATS, settle=SETTLE, looks=lambda i, part, a: seen.update({f"{i}_{part}_{k}": v for k, v in a.items()}), **(dict(parts=("air", "water", "cross"), shore=shore, beach=surface) if surface else {}))
         if not try_ and AGAIN:                                      # the same designs with half the step: the five numbers again, beside the first
             full = [i for i, q in enumerate(Q) if q.get("worth") is not None]
-            some = sorted(self.rng.choice(full, min(AGAIN, len(full)), replace=False).tolist()) if full else []
+            # half of them the designs whose books stand furthest from the round's (`trial3.ledger`: work spent over work handed to the fluid),
+            # the rest by lot: what may have gone wrong is looked at first, and the lot says how the round's readings stand as a whole
+            odd = odd_ones(Q, full)
+            first = odd[:AGAIN // 2]
+            rest = [i for i in full if i not in first]
+            some = sorted(first + (self.rng.choice(rest, min(AGAIN - len(first), len(rest)), replace=False).tolist() if rest else []))
             if some:
-                for i, q in zip(some, t3.trial([D[i] for i in some], b, tip=0.5 * t3.TIP, say=True, beats=BEATS, settle=SETTLE)):
-                    Q[i]["again"] = dict({f: q.get(f) for f in (*t3.FIVE, "worth", "settled")}, tip=0.5 * t3.TIP)
+                for i, q in zip(some, t3.trial([D[i] for i in some], b, cells=CELLS, tip=0.5 * TIP, say=True, beats=BEATS, settle=SETTLE)):
+                    Q[i]["again"] = dict({f: q.get(f) for f in (*t3.FIVE, "worth", "settled")}, tip=0.5 * TIP)
         rows, k = [], 0
         for (n, h, x), d, q in zip(jobs, D, Q):
+            if "read" in q:
+                q["read"] = dict(q["read"], thin=g3.THIN)        # (of which genome the numbers were this machine: `stale`)
             if not try_:
                 q["cell"], (q["holes"], q["lobes"]) = s3.cell(q, d), g3.count(d)
-            rows.append(dict(name=n, how=h, round=self.round, g=np.round(x, 4).tolist(), **q))
+            rows.append(dict(name=n, how=h, round=self.round, seed=self.seed, g=np.round(x, 4).tolist(), **q))
         with self.log.open("a") as f:
             f.writelines(json.dumps(r, default=s3.plain) + "\n" for r in rows)
         if seen:                                                    # "<place in the round>_<part>_<what>": the rows of this round stand in the log in that order
@@ -633,6 +671,23 @@ def tell_shore(r):
     print("what each grid reads of a design's power over what the trial read (in air over its hovering | under water over its swimming):")
     for q in r["designs"]:
         print(f"  {q['name']:11s} #{q['index']:<4d} " + ";  ".join(f"{r[k]:.0f} cells {part(q['power'][w]['air'])} | {part(q['power'][w]['water'])}" for k, w in (("coarse", "coarse"), *((("fine", "finer"),) if fine else ()))))
+
+
+def odd_ones(Q, among):
+    """Of the rows ``among``, those whose books stand apart from the round's, furthest first: the greatest, over a design's parts, of how
+    far its work spent over work handed on lies from the round's median for that part, in the round's own spread (1.4826 of the median
+    distance from the median).  A row without books, or a part that fewer than four rows have, counts nothing."""
+    far = {i: 0.0 for i in among}
+    for part in ("air", "held", "swim"):
+        w = {i: (Q[i].get(part) or {}).get("ledger", {}).get("work") for i in among}
+        w = {i: v for i, v in w.items() if v is not None}
+        if len(w) >= 4:
+            v = np.array(list(w.values()))
+            mid = np.median(v)
+            wide = 1.4826 * np.median(np.abs(v - mid)) + 1e-12
+            for i, x in w.items():
+                far[i] = max(far[i], abs(x - mid) / wide)
+    return [i for i in sorted(far, key=lambda i: -far[i]) if far[i] > 0]
 
 
 def halved(S):
@@ -927,6 +982,8 @@ if __name__ == "__main__":
         r = shore_bars(S, b, float(k.get("cells", t3.SURFACE)), float(k.get("fine", 48)) or None, int(k.get("most", 8)), keep=arg[1] + ".part", free=k.get("free", "0") == "1")
         Path(arg[1]).write_text(json.dumps(r, default=s3.plain))
         sys.exit(tell_shore(r))
+    if "cells" in k and what == "run":
+        CELLS = float(k["cells"])
     if what == "run":                                               # .. [surface=3]: with so many designs of a start a round taken to the water's surface
         until = time.time() + float(k.get("seconds", 1e9))
         t = 0.0
