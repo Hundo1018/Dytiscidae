@@ -60,7 +60,7 @@ GROUPS = dict(shape=("edge", "holes", "plan", "bulge", "form", "mount"), materia
 
 def no_swim(beats=None):
     """The beats of a trial that stops before the machine is let go."""
-    return dict(s3.SHORT, **(beats or {}), swim=(0.0, 0.0))
+    return dict(ev.BEATS, **(beats or {}), swim=(0.0, 0.0))             # in air as the search reads it: settled (`evolve3.BEATS`)
 
 
 # ---------------------------------------------------------------- a sheet's markers

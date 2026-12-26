@@ -470,6 +470,13 @@ MUTATIONS: tuple = (
         defect="a machine whose own forward is as much the winds' up as their ahead has its upset told from a pair of winds whose moments are no straight line",
         suites=('test_attitude3::test_a_designs_numbers_come_out_of_its_seven_runs',), item="attitude"),
     Mutation(
+        id='evolve3-the-search-reads-the-lift-of-its-first-three-beats',
+        path='experiments/field/evolve3.py',
+        find='BEATS = dict(s3.SHORT, **t3.SURE)',
+        replace='BEATS = dict(s3.SHORT)',
+        defect="the search ranks designs by a lift read while the flow is starting: 10 to 38 % above the settled one on six of ten starts' best, and 1.92 weights for one that cannot carry itself",
+        suites=('test_evolve3::test_the_search_reads_a_lift_that_has_settled',), item="3D search"),
+    Mutation(
         id='attitude3-a-bent-moment-is-read-as-a-slope',
         path='experiments/field/attitude3.py',
         find='straight = bool(bu is not None and bu <= BENT and (',

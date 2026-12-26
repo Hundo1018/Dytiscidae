@@ -44,6 +44,9 @@ OPENED = 0.33                                                       # share of d
 DOUBT = 0.8                                                         # how much of its own uncertainty the model takes off what it expects
 HOPE = 0.75                                                         # of the start's fourth best: below that a design's air part ends its trial
 FEW = 160                                                           # designs of a start that the blocks' weights are learned from, at most
+BEATS = dict(s3.SHORT, **t3.SURE)                                   # the beats of the search's own trial: in air eight, read over the last two and the two before (`trial3.SURE`), since 2026-12-26 (the user's decision).
+                                                                    # Until then three, read from 1.5 on, while the flow was still starting: of ten starts' best designs six then read 10 to 38 % more lift than settled,
+                                                                    # one that cannot carry itself read 1.92 weights, and the force stood up to 36 degrees off (PREREG_ATTITUDE3.md).  No worth of before is comparable.
 GUIDED = 0.15                                                       # of a guided draw's squared length, the share along the way it was given (RESULT_OBSERVE3.md: of 0.5, 0.3, 0.15 the one that cost nothing with a useless way)
 
 
@@ -465,7 +468,7 @@ class Search:
         bars = {n: k.bar() for n, k in self.kinds.items()}
         bar = [None if h.startswith("control") else bars[n] for n, h, _ in jobs]                   # (the control learns from nothing, so it pays for everything)
         shore = [bars[n][1] if bars[n] else None for n, _, _ in jobs] if surface else None
-        Q = (try_(jobs, bar, shore, surface) if surface else try_(jobs, bar)) if try_ else t3.trial(D, b, bar=bar, say=True, beats=s3.SHORT, **(dict(parts=("air", "water", "cross"), shore=shore, beach=surface) if surface else {}))
+        Q = (try_(jobs, bar, shore, surface) if surface else try_(jobs, bar)) if try_ else t3.trial(D, b, bar=bar, say=True, beats=BEATS, **(dict(parts=("air", "water", "cross"), shore=shore, beach=surface) if surface else {}))
         rows, k = [], 0
         for (n, h, x), d, q in zip(jobs, D, Q):
             if not try_:

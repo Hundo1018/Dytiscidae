@@ -161,6 +161,30 @@ def test_the_control_learns_from_nothing():
     check("and it pays for every one of them", all(p["worth"] is not None for p in q))
 
 
+def test_the_search_reads_a_lift_that_has_settled():
+    class Seen(Exception):
+        pass
+    seen = {}
+
+    def trial(D, b, **k):
+        seen.update(k)
+        raise Seen
+    S, was = v3.Search(tempfile.mkdtemp(), ["hawkmoth"], seed=3), v3.t3.trial
+    v3.t3.trial = trial
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            S.step(None, 16)
+    except Seen:
+        pass
+    finally:
+        v3.t3.trial = was
+    air = seen.get("beats", {}).get("air")
+    check("the search's own trial holds a design in air for eight beats and reads the last two, with the two before them to hold against: not the three it starts in",
+          air == (8.0, 2.0) and air[0] - air[1] >= air[1] + 1 and seen["beats"]["held"] == v3.s3.SHORT["held"] and seen["beats"]["swim"] == v3.s3.SHORT["swim"], f"{air}")
+    import observe3 as o3
+    check("  and what watches a trial to guide the search reads the air the same way", o3.no_swim()["air"] == air and o3.no_swim()["swim"] == (0.0, 0.0))
+
+
 def test_a_design_without_hope_is_not_taken_to_the_water():
     S, made = _run(["hawkmoth"], 4, 11)
     k = S.kinds["hawkmoth"]
