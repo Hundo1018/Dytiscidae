@@ -49,7 +49,8 @@ def constants(path):
 
 
 def basis(comment):
-    return "typed" if TYPED.search(comment) and not MEASURED.search(comment) else "measured" if MEASURED.search(comment) else "typed" if TYPED.search(comment) else "none"
+    strong = re.search(r"20\d\d-\d\d-\d\d|RESULT_|PREREG_|et al\.", comment)          # a dated measurement, a record of one, or a source: a pointer to a rule or a document alone is not one
+    return "measured" if strong and not (TYPED.search(comment) and not re.search(r"RESULT_|PREREG_|et al\.", comment) and "typed until" in comment.lower()) else "typed" if TYPED.search(comment) else "measured" if MEASURED.search(comment) else "none"
 
 
 def table():

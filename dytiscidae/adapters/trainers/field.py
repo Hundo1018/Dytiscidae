@@ -95,3 +95,73 @@ class FieldSearchTrainer:
             if deadline is not None and time.monotonic() >= deadline and not finished:   # a run that is done is done, not paused
                 return out(StopReason.BUDGET_SECONDS)
         return out(StopReason.COMPLETED)
+
+
+class Rounds3:
+    """The 3D search (``experiments/field/evolve3.py``) with the four things `FieldSearchTrainer.train` asks of a search: done(), round(),
+    files(), restore().  Its state is its folder: the rows of every design and the strategies' state, which is what a checkpoint holds.
+    What every look of a round counted (``looks/``) stays in the folder and is not in the checkpoint: it is large, and nothing resumes from it."""
+
+    arms = ("search",)
+
+    def __init__(self, hp, seed, try_=None, field_dir=None):
+        here = Path(field_dir or hp.get("field_dir") or Path(__file__).resolve().parents[3] / "experiments" / "field")
+        if str(here) not in sys.path:
+            sys.path.insert(0, str(here))
+        import evolve3
+        self._v3, self.out, self.seed = evolve3, Path(hp["out"]), seed
+        self.names = str(hp["starts"]).split(",") if hp.get("starts") else None
+        self.rounds, self.each, self.surface = int(hp.get("rounds", 12)), int(hp.get("each", 16)), int(hp.get("surface", 0))
+        self._try, self._card = try_, None
+        self.reload()
+
+    def reload(self):
+        self.S = self._v3.Search(self.out, self.names, seed=self.seed)
+
+    def done(self):
+        return self.S.round >= self.rounds
+
+    def _files(self):
+        return [self.out / "designs.jsonl", self.out / "state.json"]
+
+    def files(self):
+        return {p.name: (p.read_bytes() if p.exists() else b"") for p in self._files()}
+
+    def restore(self, files):
+        self.out.mkdir(parents=True, exist_ok=True)
+        for p in self._files():
+            if files.get(p.name):
+                p.write_bytes(bytes(files[p.name]))
+            else:
+                p.unlink(missing_ok=True)                           # a checkpoint from before the first round
+        self.reload()
+
+    def round(self):
+        if self._try is None and self._card is None:
+            import trial3
+            self._card = trial3.ready()
+        t, before = time.time(), sum(len(k.Q) for k in self.S.kinds.values())
+        self.S.step(self._card, self.each, self._try, self.surface)
+        Q = [q for k in self.S.kinds.values() for q in k.Q]
+        worth = [q["worth"] for q in Q if q.get("worth") is not None]
+        new = len(Q) - before
+        arm = dict(n=len(Q), computed=len(worth), cells=len(self.S.archive()), best=max(worth) if worth else None)
+        return {"search": arm, "designs": new, "s_per_design": (time.time() - t) / max(new, 1)}
+
+
+class Field3Trainer(FieldSearchTrainer):
+    """The 3D search of flapping machines as a job: recorded, paused between rounds and gone on with by name, like any other training here.
+
+    Hyperparameters: ``out`` folder of the search (required); ``rounds`` it ends after (default 12); ``each`` designs of every start a round
+    (16); ``starts`` with commas between them (all); ``surface`` designs of every start a round that are taken to the water's surface (0)."""
+
+    name = "field3"
+
+    def capabilities(self) -> TrainerCapabilities:
+        return TrainerCapabilities(
+            step_unit="round", cooperative_stop=True, checkpoints=True, resumes=True, exports=False, deterministic=False,
+            description="search over flapping machines in the 3D flow (experiments/field/evolve3.py); one round is some designs of every start. "
+                        "Not claimed deterministic across resumes")
+
+    def _search(self, hp, seed):
+        return self._factory(hp, seed) if self._factory is not None else Rounds3(hp, seed)

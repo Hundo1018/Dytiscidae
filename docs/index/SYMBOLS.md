@@ -200,10 +200,19 @@ Search this file before writing a new function.  The reuse ladder is in `CLAUDE.
 
 | symbol | kind | line | signature | summary |
 |---|---|---:|---|---|
+| `Field3Trainer` | class | 152 | `(FieldSearchTrainer)` | The 3D search of flapping machines as a job: recorded, paused between rounds and gone on with by name, like any other training here. |
 | `FieldSearchTrainer` | class | 30 | — | — |
+| `Rounds3` | class | 100 | — | The 3D search (``experiments/field/evolve3.py``) with the four things `FieldSearchTrainer.train` asks of a search: done(), round(), |
+| `Field3Trainer.capabilities` | method | 160 | `(self) -> TrainerCapabilities` | — |
 | `FieldSearchTrainer.__init__` | method | 33 | `(self, search_factory=None)` | — |
 | `FieldSearchTrainer.capabilities` | method | 37 | `(self) -> TrainerCapabilities` | — |
 | `FieldSearchTrainer.train` | method | 53 | `(self, context: TrainingContext) -> TrainingOutcome` | — |
+| `Rounds3.__init__` | method | 107 | `(self, hp, seed, try_=None, field_dir=None)` | — |
+| `Rounds3.done` | method | 121 | `(self)` | — |
+| `Rounds3.files` | method | 127 | `(self)` | — |
+| `Rounds3.reload` | method | 118 | `(self)` | — |
+| `Rounds3.restore` | method | 130 | `(self, files)` | — |
+| `Rounds3.round` | method | 139 | `(self)` | — |
 
 ## `adapters.trainers.search` — `dytiscidae/adapters/trainers/search.py`
 

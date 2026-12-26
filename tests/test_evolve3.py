@@ -225,6 +225,44 @@ def test_the_search_reads_a_lift_that_has_settled():
     check("  and what watches a trial to guide the search reads the air the same way", o3.no_swim()["air"] == air and o3.no_swim()["swim"] == (0.0, 0.0))
 
 
+def test_the_search_runs_as_a_job_that_is_paused_and_gone_on_with():
+    """Until 2026-12-26 a round of the 3D search was started by hand, each time: nothing recorded it, paused it or went on with it."""
+    import shutil
+    sys.path.insert(0, str(ROOT))
+    from dytiscidae.adapters import trainers
+    from dytiscidae.adapters.composition import build
+    from dytiscidae.adapters.trainers.field import Field3Trainer, Rounds3
+    from dytiscidae.application import CreateExperimentRequest, LoadCheckpointRequest, ResumeTrainingRequest, StartTrainingRequest
+    from dytiscidae.domain import JobStatus, TrainingBudget, TrainingPlan
+    root = Path(tempfile.mkdtemp())
+    made = {}
+
+    def search(hp, seed):
+        R = Rounds3(hp, seed, try_=lambda *a: None)
+        made.setdefault("m", v3.Made(R.S.kinds, seed))
+        R._try = made["m"]
+        return R
+    trainers.register("field3", lambda: Field3Trainer(search), replace=True)
+    with contextlib.redirect_stdout(io.StringIO()):
+        app, _ = build(tempfile.mkdtemp(), store="files")
+        plan = TrainingPlan(trainer="field3", seed=3, hyperparameters={"out": str(root / "job"), "rounds": 3, "starts": "hawkmoth,bat"}, budget=TrainingBudget(max_steps=3, max_seconds=1e-6))
+        exp = app.create(CreateExperimentRequest(name="field3", plan=plan)).experiment
+        job = app.start(StartTrainingRequest(experiment_id=exp.experiment_id, inline=True)).job
+        report = app.status(job.job_id)
+    check("out of time after one round, the job is paused, not failed and not done", report.job.status is JobStatus.PAUSED and report.state.step == 1, f"{report.job.status} step {report.state.step}")
+    with contextlib.redirect_stdout(io.StringIO()):
+        loaded = app.load(LoadCheckpointRequest(job_id=job.job_id))
+        rows = len(bytes(loaded.payload["designs.jsonl"]).splitlines())
+        shutil.rmtree(root / "job")                                 # the folder is gone: only the checkpoint is left
+        second = app.resume(ResumeTrainingRequest(job_id=job.job_id, inline=True))
+        app.resume(ResumeTrainingRequest(job_id=job.job_id, inline=True))
+        report = app.status(job.job_id)
+    S = v3.Search(root / "job", ["hawkmoth", "bat"], seed=3)
+    check("its checkpoint holds the round's designs, and with the folder gone the job goes on from it to the end", rows == 32 and second.resumed_from is not None and second.resumed_from.step == 1
+          and report.job.status is JobStatus.SUCCEEDED and report.state.step == 3 and S.round == 3 and sum(len(k.Q) for k in S.kinds.values()) == 96, f"{rows} rows; {report.job.status} step {report.state.step}; {sum(len(k.Q) for k in S.kinds.values())} designs")
+    check("  and what it has come to is told as it goes: designs, how many have a worth, the best", report.state.metrics.get("designs") == 96.0 and report.state.metrics.get("best", 0) > 0, f"{dict(report.state.metrics)}")
+
+
 def test_a_design_without_hope_is_not_taken_to_the_water():
     S, made = _run(["hawkmoth"], 4, 11)
     k = S.kinds["hawkmoth"]

@@ -841,6 +841,14 @@ SearchTrainer:
     - tests.test_search_adapter
     - tests.test_search_adapter::test_the_plan_translates_into_a_search_config
 
+Field3Trainer:
+  implementation:
+    - adapters.trainers.field.Field3Trainer
+    - adapters.trainers.field.Rounds3
+  tests:
+    - tests.test_evolve3
+    - tests.test_evolve3::test_the_search_runs_as_a_job_that_is_paused_and_gone_on_with
+
 FieldSearchTrainer:
   implementation:
     - adapters.trainers.field.FieldSearchTrainer
