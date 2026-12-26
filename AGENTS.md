@@ -32,6 +32,12 @@ is set here.
   list it). Other work worth doing goes in a list at the end and is left alone.
 - Given a goal and a way to score it, choose the method yourself. Ask when the
   goal is unclear, when money is to be spent, or when a step cannot be undone.
+- A paid measurement is not the way to every decision (the user, 2026-12-26).
+  First: can the stored data answer it, can a rule decide it as the run goes,
+  does the result turn on it at all? Ask for money when none of these does.
+- When something has gone wrong: say why, then look through the whole of the
+  research for the same kind of fault and mend all of it at once, not the one
+  place it showed (the user, 2026-12-26; `CLAUDE.md`, rules 10 to 12).
 
 ## Saying where things stand
 

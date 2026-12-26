@@ -471,6 +471,36 @@ Each rule below was paid for by a score that rewarded the wrong thing.
    positive still draws on three populations), so a positive pair mean over
    K fresh draws is evidence of reading the command; a population quantile
    always yields a number and is not a bar.
+10. **A reading counts only once it is shown to have settled, and a number
+    carries how it was read.** 2026-12-26 (`docs/AUDIT_READINGS_2612.md`): the
+    3D search read lift over beats 1.5-3 of three, while the flow was starting;
+    settled, six of ten starts' best lifted 10-38 % less, one could not carry
+    itself (1.92 → 0.24), and the force stood up to 36° off. Pull and speed
+    were read the same way. The gap had been seen three days earlier and put
+    down as "about 5 %" from one design on one grid; three documents named the
+    wrong beats; the archive's rows did not say how they were read, and were
+    quoted and compared as settled. So: read beat by beat and stop when the
+    reading stands still (`trial3.told`/`enough`), with a cap; one that does
+    not settle has no score, which is not a low score. Every result carries
+    its grid, step, beats and code version, and code that compares two numbers
+    compares those first. Before quoting a stored number, find the command
+    that wrote it.
+11. **Set a number from data, not by feel, and say which it was.** 2026-12-26
+    (`docs/CHOICES_3D_2612.md`): of 55 groups of numbers that shape the 3D
+    scores, 7 had a measured basis. A threshold, window or weight is set by a
+    rule whose error rates were measured (made-up series will do to begin
+    with), by the measured distribution (rule 5), or by showing the result
+    does not turn on it (`experiments/field/sense3.py`: ranks held at 0.98
+    under a 1.5× change of every weight, the single best of a start did not).
+    One design on one grid is not a basis. Report the leading group, not one
+    winner. A check goes into the loop (each round, a few designs again at
+    twice the beats and half the step) rather than into a paid run of its own.
+12. **Keep what a run saw.** Every evaluation writes its raw series (force,
+    moment, power, body motion at every look), its solver's state and what it
+    cost, beside the means. The same designs were computed five times in
+    December because a reading upstream changed and the series were gone; the
+    one run that had kept them (attitude, 2026-12-24) was read again with a
+    corrected axis for nothing.
 
 ## Where things are
 
