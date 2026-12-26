@@ -46,6 +46,7 @@ BENT = 0.2                                                          # how far fr
 AGREE = 0.3                                                         # the share by which the pitching slope in half the wind may differ from the one in the whole wind, for it to count (typed: bar A2' of PREREG_ATTITUDE3.md, now for every design)
 REPEAT = 0.01                                                       # wing lengths the lift's line may move between the last beats and the ones before them, to be called settled (typed: bar A3)
 ALIKE = 0.01                                                        # how far a card's reading of the same runs may be from the processor's: of the hover's force, and of that force on a wing's length (typed: bar A5)
+LEANT = 0.1                                                         # the sine of how far a machine's own up may stand from the winds' before the other pair of winds has to be a straight line too (typed)
 TRIM = 0.3                                                          # radians of shift that count as within a design's reach (typed: a sixth of a stroke of 100 degrees)
 BEATS = (8.0, 2.0)                                                  # as `trial3.BEATS` has for air
 
@@ -144,7 +145,10 @@ def held(designs, ups, b, cells=16.0, tip=t3.TIP, beats=BEATS, room=0.08, say=Fa
 
 
 def read(D, up, got):
-    """A design's numbers from its seven held runs (`held`).  A number that could not be had is None, which is not 0."""
+    """A design's numbers from its seven held runs (`held`).  A number that could not be had is None, which is not 0.
+    ``up``: the way the winds were given along (`variants`).  The machine's own up is where its mean force at the hover points, whatever
+    that was taken for beforehand: it flies turned so, ``turned`` degrees from ``up`` towards ahead, and what the winds did is turned with it
+    (the archive's force, read over a search's first three beats, stood up to 36 degrees from the settled one: 48 cells, 2026-12-24)."""
     if not all(q["fine"] for q in got.values()):
         return dict(name=D.name, fine=False)
     up = np.asarray(up, float)
@@ -152,9 +156,12 @@ def read(D, up, got):
     m, c, I = mass(D)
     W, R = m * G, D.size
     F0, M0 = got["hover"]["force"], about(got["hover"]["moment"], got["hover"]["force"], c)
-    lift = float(F0 @ up)
-    if lift <= 0.0:
+    lift = float(np.linalg.norm(F0 * (1.0, 0.0, 1.0)))             # it turns itself until that force stands against its weight
+    if lift <= 1e-9 * W:
         return dict(name=D.name, fine=False, lift_weight=lift / W)
+    own = F0 * (1.0, 0.0, 1.0) / lift
+    cos, sin = float(own @ up), float(own @ fwd)                    # its own up in the winds' axes
+    along = lambda F: float(np.linalg.norm(np.asarray(F, float) * (1.0, 0.0, 1.0)))
     k = W / lift                                                    # forces at the hover over forces at the stroke it was given: the beat's square
     beat = got["hover"]["beat"] * np.sqrt(k)
 
@@ -168,18 +175,21 @@ def read(D, up, got):
         return None if abs(a - b) < 1e-30 else abs(a + b - 2.0 * float(M0 @ y)) / abs(a - b)
 
     v = float(np.linalg.norm(got["ahead"]["wind"]))
-    Xu, Zu, Mu = slope("ahead", "astern", v)                        # a wind from ahead is the machine going forward
-    Xw, Zw, Mw = slope("up", "down", v)                             # and one from below, the machine going down: so "up" (a wind from above, going up) less "down"
+    a, b = slope("ahead", "astern", v), slope("up", "down", v)     # a wind from ahead is the machine going forward; one from below, the machine going down: so "up" (a wind from above, going up) less "down"
+    turned = lambda q: np.array([cos * q[0] - sin * q[1], sin * q[0] + cos * q[1], q[2]])      # a force along the winds' ahead and up, along the machine's own
+    Xu, Zu, Mu = turned(cos * a - sin * b)                          # the machine going its own way forward is so much of each wind
+    Xw, Zw, Mw = turned(sin * a + cos * b)
     arm = float(M0 @ y) / (lift * R)
-    turn = (float(about(got["shift"]["moment"], got["shift"]["force"], c) @ y) / (float(got["shift"]["force"] @ up) * R) - arm) / SHIFT
+    turn = (float(about(got["shift"]["moment"], got["shift"]["force"], c) @ y) / (along(got["shift"]["force"]) * R) - arm) / SHIFT
     rates = modes(m, I, Xu, Xw, Zu, Zw, Mu, Mw)
-    b = bent("ahead", "astern")                                     # the slope the upset turns on: read only where the moment is a straight line in the wind
+    bu = bent("ahead", "astern")                                    # the slope the upset turns on: read only where the moment is a straight line in the wind
     half = slope("ahead_half", "astern_half", 0.5 * v)[2] if "ahead_half" in got and "astern_half" in got else None
-    agree = None if half is None or max(abs(half), abs(Mu)) < 1e-30 else float(abs(half - Mu) / max(abs(half), abs(Mu)))      # and, where it was held in half the wind too, the same there
-    straight = bool(b is not None and b <= BENT and (half is None or (agree is not None and agree <= AGREE)))
-    lifts = {e: float(np.asarray(w["force"], float) @ up) / W for e, w in got["hover"].get("windows", {}).items()}
-    before = None if "force_before" not in got["hover"] or float(np.asarray(got["hover"]["force_before"], float) @ up) <= 0.0 else \
-        float(about(got["hover"]["moment_before"], got["hover"]["force_before"], c) @ y) / (float(np.asarray(got["hover"]["force_before"], float) @ up) * R)
+    agree = None if half is None or max(abs(half), abs(a[2])) < 1e-30 else float(abs(half - a[2]) / max(abs(half), abs(a[2])))      # and, where it was held in half the wind too, the same there: along the wind it was held in
+    bw = bent("up", "down")
+    straight = bool(bu is not None and bu <= BENT and (half is None or (agree is not None and agree <= AGREE)) and (abs(sin) <= LEANT or (bw is not None and bw <= BENT)))      # turned far from the winds' axes, its slope is as much the other pair's
+    lifts = {e: along(w["force"]) / W for e, w in got["hover"].get("windows", {}).items()}
+    before = None if "force_before" not in got["hover"] or along(got["hover"]["force_before"]) <= 1e-9 * W else \
+        float(about(got["hover"]["moment_before"], got["hover"]["force_before"], c) @ y) / (along(got["hover"]["force_before"]) * R)
     gust = abs(Mu) * (GUST / WIND) * v * np.sqrt(k)                 # N m: a gust of a tenth of its tip's speed at the hover, by the slope (at that speed the moment is no longer a straight line: alcid, 12 cells)
     reach = abs(turn) * TRIM * W * R
     return dict(name=D.name, fine=True, lift_weight=lift / W, hover_beat=float(beat), mass=m, inertia=I, centre=c.tolist(), arm=arm, arm_a_radian=float(turn),
@@ -187,7 +197,7 @@ def read(D, up, got):
                 slopes=dict(Xu=float(Xu), Xw=float(Xw), Zu=float(Zu), Zw=float(Zw), Mu=float(Mu), Mw=float(Mw)),
                 rates=[[float(x.real), float(x.imag)] for x in rates], straight=straight, double=doubles(rates, beat) if straight else None, dies_away=bool(straight and doubles(rates, beat) is None),
                 gust=None if reach <= 0 or not straight else float(gust / reach),
-                more_lift=float(got["more"]["force"] @ up / lift - 1.0), side=float(F0 @ fwd) / lift, bent=dict(u=bent("ahead", "astern"), w=bent("up", "down")),
+                more_lift=along(got["more"]["force"]) / lift - 1.0, turned=float(np.degrees(np.arctan2(sin, cos))), bent=dict(u=bu, w=bw), Mu_along_the_wind=float(a[2]),
                 Mu_half=None if half is None else float(half), agree=agree, arm_before=before, settled=None if before is None else bool(abs(arm - before) <= REPEAT), lift_weight_at=lifts)
 
 

@@ -143,8 +143,37 @@ def test_a_designs_numbers_come_out_of_its_seven_runs():
     bad["down"]["fine"] = False
     none = a3.read(D, up, bad)
     check("a run that could not be had gives no numbers: not measured is not 0", none["fine"] is False and "double" not in none and "arm" not in none)
-    sinks = a3.read(D, up, _runs(D, up, lift=-0.2, arm=0.03))
-    check("  nor does a design that pushes itself down: there is no hover to ask about", sinks["fine"] is False and "double" not in sinks and sinks["lift_weight"] < 0)
+    limp = a3.read(D, up, _runs(D, up, lift=0.0, arm=0.03))
+    check("  nor does a design that makes no force: there is no hover to ask about", limp["fine"] is False and "double" not in limp and limp["lift_weight"] == 0.0)
+    over = a3.read(D, up, _runs(D, up, lift=-0.5, arm=0.03, turn=-0.2))
+    check("one whose force comes out the other way from what it was taken for flies turned over: half its weight, and told as turned half round", over["fine"] and abs(over["lift_weight"] - 0.5) < 1e-9 and abs(abs(over["turned"]) - 180.0) < 1e-6)
+    # winds given along axes that stand 30 degrees from the machine's own up: what going its own way forward and up does to it comes out all the same
+    y_, own = np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, 1.0])
+    ahead = np.cross(y_, own)
+    th = np.radians(30.0)
+    axes = np.cos(th) * own - np.sin(th) * ahead                    # the winds' up; the machine's own stands 30 degrees from it towards ahead
+    wfwd = np.cross(y_, axes)
+    A = dict(Xu=-3e-3, Zu=1e-3, Mu=2e-4, Xw=5e-4, Zw=-2e-3, Mw=-7e-5)
+    Wt = m * a3.G
+
+    def held_at(vel, lift=1.0, more=1.0):                           # the machine going at ``vel``: forces and the moment about its centre of mass, by A
+        u, w = vel @ ahead, vel @ own
+        F = lift * more * Wt * own + (A["Xu"] * u + A["Xw"] * w) * ahead + (A["Zu"] * u + A["Zw"] * w) * own
+        M = (0.03 * lift * more * Wt * D.size + A["Mu"] * u + A["Mw"] * w) * y_ + np.cross(c, F)
+        return dict(force=F, moment=M, wind=-vel, watt=1.0, beat=40.0, fine=True)
+    g = dict(hover=held_at(0 * own), ahead=held_at(wfwd), astern=held_at(-wfwd), down=held_at(-axes), up=held_at(axes), shift=held_at(0 * own), more=held_at(0 * own, more=1.1))
+    q = a3.read(D, axes, g)
+    check("held in winds along axes 30 degrees off its own up, a machine's slopes come out along its own forward and up, and how far it was turned is told",
+          all(abs(q["slopes"][k] - v) < 1e-12 for k, v in A.items()) and abs(q["turned"] - 30.0) < 1e-6 and abs(q["arm"] - 0.03) < 1e-9 and abs(q["lift_weight"] - 1.0) < 1e-9 and abs(q["more_lift"] - 0.1) < 1e-9 and q["straight"],
+          f"turned {q['turned']:.1f}, Mu {q['slopes']['Mu']:.1e} (along the wind {q['Mu_along_the_wind']:.1e})")
+    g["up"]["moment"] = g["up"]["moment"] + 5e-5 * y_
+    g["down"]["moment"] = g["down"]["moment"] + 5e-5 * y_
+    q = a3.read(D, axes, g)
+    check("  where the winds from above and below then give it moments that are no straight line, how fast its upset grows is not read: its own forward is half made of them",
+          q["straight"] is False and q["double"] is None and q["bent"]["w"] > a3.BENT and q["bent"]["u"] < 1e-9)
+    g2 = dict(hover=held_at(0 * own), ahead=held_at(ahead), astern=held_at(-ahead), down=held_at(-own), up=held_at(own), shift=held_at(0 * own), more=held_at(0 * own, more=1.1))
+    g2["up"]["moment"], g2["down"]["moment"] = g2["up"]["moment"] + 5e-5 * y_, g2["down"]["moment"] + 5e-5 * y_
+    check("  held along its own axes, those winds do not come into it", a3.read(D, own, g2)["straight"] and abs(a3.read(D, own, g2)["turned"]) < 1e-9)
 
 
 def main() -> int:

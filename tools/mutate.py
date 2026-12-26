@@ -400,11 +400,11 @@ MUTATIONS: tuple = (
         defect="what keeps a machine's sheets off one another and off a mirror stays so much a step of the box, though under water the drives' clock goes some twenty-seven times slower: it is seven hundred times as stiff against the wing as in the wing's own trial in water, and the muscles are booked six times the work (alcid, 8 cells, 2026-12-24)",
         suites=('test_cross3::test_the_drives_stand_between_their_two_sets_by_how_wet_the_sheets_are',), item="sea crossing"),
     Mutation(
-        id='attitude3-a-design-that-pushes-itself-down-has-a-hover',
+        id='attitude3-a-design-that-makes-no-force-has-a-hover',
         path='experiments/field/attitude3.py',
-        find='    if lift <= 0.0:\n',
+        find='    if lift <= 1e-9 * W:\n',
         replace='    if False:\n',
-        defect='a design whose mean force points down is brought to a hover by a negative square of the beat: its numbers are of no machine, and read as measured',
+        defect='a design that makes no force is brought to a hover by a beat without end: its numbers are of no machine, and read as measured',
         suites=('test_attitude3::test_a_designs_numbers_come_out_of_its_seven_runs',), item="attitude"),
     Mutation(
         id='attitude3-an-upset-that-dies-away-doubles',
@@ -437,8 +437,8 @@ MUTATIONS: tuple = (
     Mutation(
         id='attitude3-a-slope-that-is-another-in-half-the-wind-counts',
         path='experiments/field/attitude3.py',
-        find='and (half is None or (agree is not None and agree <= AGREE)))',
-        replace=')',
+        find='and (half is None or (agree is not None and agree <= AGREE)) and',
+        replace='and',
         defect="how fast an upset grows is told from a pitching slope that half the wind gives twice as steep: the check each design is held nine ways for",
         suites=('test_attitude3::test_a_designs_numbers_come_out_of_its_seven_runs',), item="attitude"),
     Mutation(
@@ -456,9 +456,23 @@ MUTATIONS: tuple = (
         defect="a card whose pitching moments are another machine's passes as reading what the processor reads: the moments on a card had never been held against anything",
         suites=('test_attitude3::test_a_designs_numbers_come_out_of_its_seven_runs',), item="attitude"),
     Mutation(
+        id='attitude3-the-winds-axes-are-taken-for-the-machines-own',
+        path='experiments/field/attitude3.py',
+        find='cos, sin = float(own @ up), float(own @ fwd)',
+        replace='cos, sin = 1.0, 0.0',
+        defect="what going forward does to a machine is read along the way the winds were given, which came from the archive's first three beats: up to 36 degrees from where its settled force points (manta, 48 cells)",
+        suites=('test_attitude3::test_a_designs_numbers_come_out_of_its_seven_runs',), item="attitude"),
+    Mutation(
+        id='attitude3-a-machine-turned-far-from-the-winds-needs-one-pair-straight',
+        path='experiments/field/attitude3.py',
+        find='and (abs(sin) <= LEANT or (bw is not None and bw <= BENT)))',
+        replace=')',
+        defect="a machine whose own forward is as much the winds' up as their ahead has its upset told from a pair of winds whose moments are no straight line",
+        suites=('test_attitude3::test_a_designs_numbers_come_out_of_its_seven_runs',), item="attitude"),
+    Mutation(
         id='attitude3-a-bent-moment-is-read-as-a-slope',
         path='experiments/field/attitude3.py',
-        find='straight = bool(b is not None and b <= BENT and (',
+        find='straight = bool(bu is not None and bu <= BENT and (',
         replace='straight = bool((',
         defect="how fast an upset grows is told from a pitching moment that is no straight line in the wind: at 16 cells the alcid's slope had the other sign from 12 cells, with the two winds' moments nowhere near each other's mirror",
         suites=('test_attitude3::test_a_designs_numbers_come_out_of_its_seven_runs',), item="attitude"),
