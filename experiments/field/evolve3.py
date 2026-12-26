@@ -50,6 +50,9 @@ BEATS = dict(t3.BEATS)                                              # the beats 
 SETTLE = dict(air=(2 * t3.KEEP, 14), held=(2 * t3.KEEP, 14), swim=(2 * t3.KEEP, 20))      # (least, most) beats each part is run for until its reading stands still (`trial3.beat_by_beat`).  The least is what
                                                                     # `trial3.enough` asks; the most is what a design may cost, not a reading's length: one that has not settled by then has no number.
                                                                     # A machine let go gathers speed for longer than a held one's flow takes to form (two starts at 8 cells still drifted after 6 beats, 2026-12-26), hence 20.  Typed until designs' own series say how long it takes.
+AGAIN = 4                                                           # designs of every round that are tried once more with half the step, drawn among those that have a worth: the check on the
+                                                                    # step that rides along with the search in place of a paid run of its own (CLAUDE.md, measurement rule 11).  Four of a
+                                                                    # round's 176 is 2 % of its designs at twice their cost; typed, until `halved` of a folder says how many it takes to see a drift
 
 
 def stale(q):
@@ -483,6 +486,12 @@ class Search:
         shore = [bars[n][1] if bars[n] else None for n, _, _ in jobs] if surface else None
         seen = {}                                                   # all that the round's runs counted, at every look: kept beside the rows (CLAUDE.md, measurement rule 12)
         Q = (try_(jobs, bar, shore, surface) if surface else try_(jobs, bar)) if try_ else t3.trial(D, b, bar=bar, say=True, beats=BEATS, settle=SETTLE, looks=lambda i, part, a: seen.update({f"{i}_{part}_{k}": v for k, v in a.items()}), **(dict(parts=("air", "water", "cross"), shore=shore, beach=surface) if surface else {}))
+        if not try_ and AGAIN:                                      # the same designs with half the step: the five numbers again, beside the first
+            full = [i for i, q in enumerate(Q) if q.get("worth") is not None]
+            some = sorted(self.rng.choice(full, min(AGAIN, len(full)), replace=False).tolist()) if full else []
+            if some:
+                for i, q in zip(some, t3.trial([D[i] for i in some], b, tip=0.5 * t3.TIP, say=True, beats=BEATS, settle=SETTLE)):
+                    Q[i]["again"] = dict({f: q.get(f) for f in (*t3.FIVE, "worth", "settled")}, tip=0.5 * t3.TIP)
         rows, k = [], 0
         for (n, h, x), d, q in zip(jobs, D, Q):
             if not try_:
@@ -626,6 +635,26 @@ def tell_shore(r):
         print(f"  {q['name']:11s} #{q['index']:<4d} " + ";  ".join(f"{r[k]:.0f} cells {part(q['power'][w]['air'])} | {part(q['power'][w]['water'])}" for k, w in (("coarse", "coarse"), *((("fine", "finer"),) if fine else ()))))
 
 
+def halved(S):
+    """What the designs that were tried once more with half the step say (`AGAIN`): for each of the five numbers and the worth the ratio of
+    the second reading to the first over all of them (n, median, lowest, highest), the rank correlation of the two worths, and how many had
+    a worth the first time and none the second.  {} where none were."""
+    P = [(q, q["again"]) for k in S.kinds.values() for q in k.Q if q.get("again")]
+    if not P:
+        return {}
+    out = {}
+    for f in (*t3.FIVE, "worth"):
+        r = np.array([b[f] / a[f] for a, b in P if a.get(f) and b.get(f)])
+        out[f] = None if not len(r) else dict(n=len(r), median=float(np.median(r)), low=float(r.min()), high=float(r.max()))
+    both = np.array([(a["worth"], b["worth"]) for a, b in P if a.get("worth") is not None and b.get("worth") is not None])
+    if len(both) >= 4:
+        from scipy.stats import spearmanr
+        out["rank"] = float(spearmanr(*both.T).statistic)
+    out["lost"] = sum(a.get("worth") is not None and b.get("worth") is None for a, b in P)
+    out["designs"] = len(P)
+    return out
+
+
 def fair(S):
     """The search against the control at the same number of designs: of each start the control's all, and the search's first as many.
     {start: dict(n, control=(median, best), search=(median, best))}, and the same over all starts under ``all``; a design that was not taken to
@@ -647,6 +676,10 @@ def tell(S, full=True):
         Q = [q for k in S.kinds.values() for q, h in zip(k.Q, k.how) if h.startswith(how)]
         x = np.array([value(q) for q in Q] or [0.0])
         print(f"  {how:8s} {len(Q):5d} tried, {sum(q.get('worth') is not None for q in Q)} taken all the way; worth: median {np.median(x):.3f}, best tenth {np.quantile(x, 0.9):.3f}, best {x.max():.3f}")
+    A = halved(S)
+    if A:
+        print(f"  tried once more with half the step: {A['designs']} designs, {A['lost']} without a worth the second time" + (f", rank correlation of the two worths {A['rank']:.3f}" if "rank" in A else ""))
+        print("    second reading over the first (median, lowest .. highest): " + "; ".join(f"{f} {v['median']:.3f} ({v['low']:.3f} .. {v['high']:.3f})" for f, v in A.items() if isinstance(v, dict)))
     F = fair(S)
     base = {m: next(q for q, h in zip(k.Q, k.how) if h == "start") for m, k in S.kinds.items()}
     print("at the same number of designs (median/best), and the best of all:")

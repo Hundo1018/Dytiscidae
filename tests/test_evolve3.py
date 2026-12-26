@@ -200,6 +200,27 @@ def test_the_search_reads_a_lift_that_has_settled():
         v3.t3.trial = was
     check("a folder whose designs do not say what beats they were read over is not gone on with: nothing is tried, and the reason is told",
           "other beats" in went and not seen and v3.stale({}) and v3.stale(dict(read=dict(beats=dict(v3.s3.SHORT)))) and not v3.stale(dict(read=dict(beats={k: list(v) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}))) and v3.stale(dict(read=dict(beats={k: list(v) for k, v in v3.BEATS.items()}))), went[:60])
+    class Row(dict):
+        pass
+    S2 = v3.Search(tempfile.mkdtemp(), ["hawkmoth"], seed=3)
+    calls = []
+
+    def twice(D, b, **k):                                           # every design a worth, by the order it stands in; the second call is the check
+        calls.append(dict(k, n=len(D)))
+        return [dict(read=dict(beats={a: list(v) for a, v in v3.BEATS.items()}, settle={a: list(map(float, v)) for a, v in v3.SETTLE.items()}), weight=1.0, wings=1e-4,
+                     air=dict(fine=True, force=[0.0, 0.0, 1.5]), **{f: 1.0 + 0.01 * j + (0.1 if "tip" in k else 0.0) for f in t3.FIVE}, worth=0.5 + 0.001 * j, settled={}) for j in range(len(D))]
+    v3.t3.trial, cell, count = twice, v3.s3.cell, v3.g3.count
+    v3.s3.cell, v3.g3.count = (lambda q, d: (0, 0, 1)), (lambda d: (0, 2))
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            S2.step(None, 16)
+    finally:
+        v3.t3.trial, v3.s3.cell, v3.g3.count = was, cell, count
+    A = v3.halved(S2)
+    check(f"of every round {v3.AGAIN} designs are tried once more with half the step, and what they then read stands beside what they read first",
+          len(calls) == 2 and calls[1]["n"] == v3.AGAIN and calls[1]["tip"] == 0.5 * t3.TIP and calls[1]["settle"] == v3.SETTLE and A["designs"] == v3.AGAIN and A["lost"] == 0 and A["lift_weight"]["n"] == v3.AGAIN and 1.05 < A["lift_weight"]["median"] < 1.11,
+          f"{A.get('designs')} designs, lift again over first {A['lift_weight']['median']:.3f}")
+    check("  a folder without any says nothing of it", v3.halved(v3.Search(tempfile.mkdtemp(), ["hawkmoth"], seed=3)) == {})
     import observe3 as o3
     check("  and what watches a trial to guide the search reads the air the same way", o3.no_swim()["air"] == air and o3.no_swim()["swim"] == (0.0, 0.0))
 

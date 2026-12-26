@@ -1,11 +1,12 @@
 """What an archive itself can say about the search that wrote it, with nothing run again.
 
-    python experiments/field/audit3.py DIR [draws=2000] [seed=0]
+    python experiments/field/audit3.py DIR [DIR ...] [draws=2000] [seed=0]
 
   versus   the search against its control at the same number of designs (`evolve3.fair`), with an interval: designs are drawn again with
            replacement inside each start and side, ``draws`` times; told are the difference of the medians and of the best tenths, each
            with the middle 95 % of its draws, for every start and for all together, and in how many starts the interval lies above nothing.
            One search and one seed stand behind it: the interval is of which designs were drawn, not of what another seed would have done.
+           With several folders, searches of the same starts with a seed each, what each says is told side by side (`seeds`).
   limits   of each number of the machine that `genome3.Genome.make` holds between limits (speeds, stiffness, areal mass, size, the switch):
            the share of the designs that stand at a limit or past it, among all and among each start's best tenth.  Where the best crowd a
            limit, the limit and not the flow has chosen them.
@@ -68,8 +69,24 @@ def tell(V, L):
         print(f"  {name:18s} limit {lim:4.0f}: all {a.mean():.1%}, best tenth {b.mean():.1%}; most among the best: {worst} {L[worst][name][1]:.0%}")
 
 
+def seeds(V):
+    """Of several searches of the same starts, each with a seed of its own (`versus` of each): for every start and for all, the difference of
+    the medians in each search, and whether every one of them lies on the same side of nothing.  This, not the interval inside one search,
+    says what another seed does."""
+    names = [n for n in V[0] if all(n in v for v in V)]
+    return {n: dict(each=[v[n]["now"][0] for v in V], agree=bool(all(v[n]["now"][0] > 0 for v in V) or all(v[n]["now"][0] < 0 for v in V))) for n in names}
+
+
 if __name__ == "__main__":
-    folder, *arg = sys.argv[1:]
-    k = dict(a.split("=") for a in arg)
-    S = v3.Search(folder)
-    tell(versus(S, int(k.get("draws", 2000)), int(k.get("seed", 0))), limits(S))
+    arg = sys.argv[1:]
+    folders, k = [a for a in arg if "=" not in a], dict(a.split("=") for a in arg if "=" in a)
+    V = []
+    for f in folders:
+        S = v3.Search(f)
+        V.append(versus(S, int(k.get("draws", 2000)), int(k.get("seed", 0))))
+        print(f)
+        tell(V[-1], limits(S))
+    if len(V) > 1:
+        print(f"over the {len(V)} searches, the search's median less its control's in each:")
+        for n, q in seeds(V).items():
+            print(f"  {n:11s} " + " ".join(f"{x:+.3f}" for x in q["each"]) + ("   the same side in all" if q["agree"] else "   not the same side in all"))

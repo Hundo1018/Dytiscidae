@@ -533,6 +533,13 @@ MUTATIONS: tuple = (
         defect="the search runs every part for a number of beats somebody chose, settled or not",
         suites=('test_evolve3::test_the_search_reads_a_lift_that_has_settled',), item="3D search"),
     Mutation(
+        id='evolve3-no-design-is-tried-again-with-half-the-step',
+        path='experiments/field/evolve3.py',
+        find='if not try_ and AGAIN:',
+        replace='if False:',
+        defect="a search runs for rounds with nothing held against a finer step: whether its numbers turn on the step is found out by a paid run afterwards, or not at all",
+        suites=('test_evolve3::test_the_search_reads_a_lift_that_has_settled',), item="3D search"),
+    Mutation(
         id='evolve3-a-folder-of-other-beats-is-gone-on-with',
         path='experiments/field/evolve3.py',
         find='old = 0 if try_ else sum(stale(q) for k in self.kinds.values() for q in k.Q)',
