@@ -500,8 +500,8 @@ MUTATIONS: tuple = (
     Mutation(
         id='trial3-a-trials-numbers-do-not-say-what-they-were-read-over',
         path='experiments/field/trial3.py',
-        find="beats={k: list(map(float, v)) for k, v in beats.items()})",
-        replace="beats={k: list(map(float, v)) for k, v in BEATS.items()})",
+        find="beats={k: list(map(float, v)) for k, v in beats.items()}, settle=",
+        replace="beats={k: list(map(float, v)) for k, v in BEATS.items()}, settle=",
         defect="every design's numbers are stamped with the trial's usual beats whatever they were read over: the stamp that is to keep a three-beat lift from being taken for an eight-beat one says eight",
         suites=('test_observe3::test_watching_changes_nothing',), item="3D search"),
     Mutation(
@@ -518,6 +518,20 @@ MUTATIONS: tuple = (
         replace='if error <= tol * abs(mean):',
         defect="a reading that falls 2 % every beat without end is told as settled",
         suites=('test_evolve3::test_the_lift_that_is_told_is_the_lower_of_the_last_beats_and_those_before',), item="3D search"),
+    Mutation(
+        id='trial3-a-part-that-drifted-to-the-end-is-told',
+        path='experiments/field/trial3.py',
+        find='low = lambda t: None if t["settled"] is not True else max(t["value"] - t["error"], 0.0)',
+        replace='low = lambda t: max(t["value"] - t["error"], 0.0)',
+        defect="a pull that was still falling when its beats ran out is told as the mean of its last beats, and the design is ranked by it",
+        suites=('test_evolve3::test_the_lift_that_is_told_is_the_lower_of_the_last_beats_and_those_before',), item="3D search"),
+    Mutation(
+        id='evolve3-the-search-reads-fixed-beats-again',
+        path='experiments/field/evolve3.py',
+        find='beats=BEATS, settle=SETTLE, looks=',
+        replace='beats=BEATS, looks=',
+        defect="the search runs every part for a number of beats somebody chose, settled or not",
+        suites=('test_evolve3::test_the_search_reads_a_lift_that_has_settled',), item="3D search"),
     Mutation(
         id='evolve3-a-folder-of-other-beats-is-gone-on-with',
         path='experiments/field/evolve3.py',

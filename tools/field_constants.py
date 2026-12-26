@@ -64,7 +64,10 @@ def table():
 
 if __name__ == "__main__":
     text, none = table()
-    if sys.argv[1:] == ["write"]:
+    if sys.argv[1:] in (["write"], ["write", "more"]):
+        was = re.search(r"none (\d+)", OUT.read_text()) if OUT.exists() else None
+        if was and none > int(was.group(1)) and sys.argv[1:] == ["write"]:                       # the count may only go down, so writing the table is no way round the check
+            sys.exit(f"{none} constants give no reason, {was.group(1)} in the table as it stands: give the new one its reason")
         OUT.write_text(text)
         print(f"{OUT.relative_to(ROOT)}: {text.count(chr(10)) - 8} constants, {none} with no reason")
     elif sys.argv[1:] == ["check"]:

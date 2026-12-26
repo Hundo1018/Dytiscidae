@@ -47,12 +47,16 @@ FEW = 160                                                           # designs of
 BEATS = dict(t3.BEATS)                                              # the beats of the search's own trial are the trial's own, in air and in water, since 2026-12-26 (the user's decision): in air eight, read over the last two and the two before.
                                                                     # Until then three, read from 1.5 on, while the flow was still starting: of ten starts' best designs six then read 10 to 38 % more lift than settled,
                                                                     # one that cannot carry itself read 1.92 weights, and the force stood up to 36 degrees off (PREREG_ATTITUDE3.md).  In water it held for two beats and swam three (`first3.SHORT`), now three and four: no worth of before is comparable.
+SETTLE = dict(air=(2 * t3.KEEP, 14), held=(2 * t3.KEEP, 14), swim=(2 * t3.KEEP, 20))      # (least, most) beats each part is run for until its reading stands still (`trial3.beat_by_beat`).  The least is what
+                                                                    # `trial3.enough` asks; the most is what a design may cost, not a reading's length: one that has not settled by then has no number.
+                                                                    # A machine let go gathers speed for longer than a held one's flow takes to form (two starts at 8 cells still drifted after 6 beats, 2026-12-26), hence 20.  Typed until designs' own series say how long it takes.
 
 
 def stale(q):
     """Whether a design's numbers were read over other beats than the search's own are now, or do not say (`trial3.trial` stamps them
     since 2026-12-26): such a row is not ranked with ones that were, nor taken to the water's surface by what it says of the air."""
-    return (q.get("read") or {}).get("beats") != {k: list(map(float, v)) for k, v in BEATS.items()}
+    r = q.get("read") or {}
+    return r.get("beats") != {k: list(map(float, v)) for k, v in BEATS.items()} or r.get("settle") != {k: list(map(float, v)) for k, v in SETTLE.items()}
 
 
 GUIDED = 0.15                                                       # of a guided draw's squared length, the share along the way it was given (RESULT_OBSERVE3.md: of 0.5, 0.3, 0.15 the one that cost nothing with a useless way)
@@ -477,7 +481,8 @@ class Search:
         bars = {n: k.bar() for n, k in self.kinds.items()}
         bar = [None if h.startswith("control") else bars[n] for n, h, _ in jobs]                   # (the control learns from nothing, so it pays for everything)
         shore = [bars[n][1] if bars[n] else None for n, _, _ in jobs] if surface else None
-        Q = (try_(jobs, bar, shore, surface) if surface else try_(jobs, bar)) if try_ else t3.trial(D, b, bar=bar, say=True, beats=BEATS, **(dict(parts=("air", "water", "cross"), shore=shore, beach=surface) if surface else {}))
+        seen = {}                                                   # all that the round's runs counted, at every look: kept beside the rows (CLAUDE.md, measurement rule 12)
+        Q = (try_(jobs, bar, shore, surface) if surface else try_(jobs, bar)) if try_ else t3.trial(D, b, bar=bar, say=True, beats=BEATS, settle=SETTLE, looks=lambda i, part, a: seen.update({f"{i}_{part}_{k}": v for k, v in a.items()}), **(dict(parts=("air", "water", "cross"), shore=shore, beach=surface) if surface else {}))
         rows, k = [], 0
         for (n, h, x), d, q in zip(jobs, D, Q):
             if not try_:
@@ -485,6 +490,9 @@ class Search:
             rows.append(dict(name=n, how=h, round=self.round, g=np.round(x, 4).tolist(), **q))
         with self.log.open("a") as f:
             f.writelines(json.dumps(r, default=s3.plain) + "\n" for r in rows)
+        if seen:                                                    # "<place in the round>_<part>_<what>": the rows of this round stand in the log in that order
+            (self.dir / "looks").mkdir(exist_ok=True)
+            np.savez_compressed(self.dir / "looks" / f"round_{self.round:03d}.npz", **seen)
         for n in self.names:
             m = len(asked[n])
             self.kinds[n].tell(asked[n], Q[k:k + m], self.round)

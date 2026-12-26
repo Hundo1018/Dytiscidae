@@ -181,6 +181,8 @@ def test_the_search_reads_a_lift_that_has_settled():
     air = seen.get("beats", {}).get("air")
     check("the search's own trial holds a design in air for eight beats and reads the last two, with the two before them to hold against: not the three it starts in",
           air == (8.0, 2.0) and air[0] - air[1] >= air[1] + 1, f"{air}")
+    check("  and each part is run beat by beat until it stands still, for at least twice the beats a reading keeps, with all that was counted handed over to be kept",
+          set(seen.get("settle", {})) == {"air", "held", "swim"} and all(v[0] >= 2 * t3.KEEP and v[1] > v[0] for v in seen["settle"].values()) and callable(seen.get("looks")), f"{seen.get('settle')}")
     check("  in water it is held and let swim for the trial's own beats, with a beat before the last of each to hold it against: not the shorter ones of the first search",
           seen["beats"] == t3.BEATS and seen["beats"]["held"][0] - seen["beats"]["held"][1] >= seen["beats"]["held"][1] and seen["beats"]["swim"][0] >= 2.0 and seen["beats"] != dict(v3.s3.SHORT, air=air), f"{seen['beats']}")
     old, _ = _run(["hawkmoth"], 2, 5)
@@ -197,7 +199,7 @@ def test_the_search_reads_a_lift_that_has_settled():
     finally:
         v3.t3.trial = was
     check("a folder whose designs do not say what beats they were read over is not gone on with: nothing is tried, and the reason is told",
-          "other beats" in went and not seen and v3.stale({}) and v3.stale(dict(read=dict(beats=dict(v3.s3.SHORT)))) and not v3.stale(dict(read=dict(beats={k: list(v) for k, v in v3.BEATS.items()}))), went[:60])
+          "other beats" in went and not seen and v3.stale({}) and v3.stale(dict(read=dict(beats=dict(v3.s3.SHORT)))) and not v3.stale(dict(read=dict(beats={k: list(v) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}))) and v3.stale(dict(read=dict(beats={k: list(v) for k, v in v3.BEATS.items()}))), went[:60])
     import observe3 as o3
     check("  and what watches a trial to guide the search reads the air the same way", o3.no_swim()["air"] == air and o3.no_swim()["swim"] == (0.0, 0.0))
 
@@ -260,6 +262,10 @@ def test_the_lift_that_is_told_is_the_lower_of_the_last_beats_and_those_before()
           t3.told([1.8, 1.3, 1.1, 1.02, 1.0, 1.0, 1.01, 0.99, 1.0, 1.0, 1.0, 1.0])["settled"] is True and abs(t3.told([1.8, 1.3, 1.1, 1.02, 1.0, 1.0, 1.01, 0.99, 1.0, 1.0, 1.0, 1.0])["value"] - 1.0) < 0.01
           and t3.told((2 - 0.04 * np.arange(12)).tolist())["settled"] is False and t3.told([1.0, 1.6, 0.5, 1.4, 0.7, 1.3, 0.6, 1.5, 0.8, 1.2, 0.6, 1.4])["settled"] is False
           and t3.told([1.7, 0.65, 0.57, 1.3, 0.9, 1.4, 0.7, 1.2, 0.6, 1.1, 1.0, 1.0])["settled"] is False and t3.told([1.0, 1.0, 1.0])["settled"] is None)
+    q = t3.five(dict(weight=2.0, air=dict(fine=True, force=[0, 0, 3.0], watt=4.0, told=t3.told([4.0, 3.2, 3.0, 3.0, 3.02, 2.98, 3.0, 3.0, 3.0, 3.0])),
+                     held=dict(fine=True, force=[4.0, 0, 0], told=t3.told((6 - 0.2 * np.arange(10)).tolist())), swim=dict(fine=True, pace=[0.5, 0, 0], watt=1.0, told=t3.told([0.5] * 10))))
+    check("a part read beat by beat is told by what it settled at, a standard error on the low side; one that drifted to the end is no number and the design has no worth",
+          q["settled"] == dict(lift=True, pull=False, speed=True) and 1.49 < q["lift_weight"] <= 1.5 and q["pull_weight"] is None and q["speed"] == 0.5 and q["worth"] is None and q["repeats"] is True, f"{q['lift_weight']}, {q['pull_weight']}, {q['speed']}")
     check("  it may stop only once it has settled and run twice the beats it keeps", t3.enough([1.0] * (2 * t3.KEEP)) and not t3.enough([1.0] * (2 * t3.KEEP - 1)) and not t3.enough((2 - 0.04 * np.arange(12)).tolist()))
 
 

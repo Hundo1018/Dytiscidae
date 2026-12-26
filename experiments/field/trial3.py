@@ -252,7 +252,39 @@ def read(R, d, beats, end=None, since=0):
     return r
 
 
-def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), beats=None, room=0.08, grow=((16, 16), (72, 72)), keep=False, say=False, bar=None, slow=True, sheet=None, shore=None, surface=SURFACE, beach=None):
+def beat_by_beat(R, every, least, most, value, marks, since=None):
+    """A run taken on a beat at a time, from ``least`` beats of every machine's own to ``most``, until what is read of each has settled
+    (`enough`): (beats run, [what ``value(d, e)`` read of machine d over its beat e, for every beat]).  ``marks(d, e)``: the steps that beat
+    ends between; ``since``: the step the beats are counted from.  The batch stops together, so a machine that settled early is read over more."""
+    k, since = int(least), since or 0
+    while True:
+        R.to(since + max(R.own(d, k) for d in every), [m for d in every for e in range(1, k + 1) for m in marks(d, e)])
+        Y = [[value(d, e) for e in range(1, k + 1)] for d in every]
+        if k >= most or all(enough(y, least=least) for y in Y):
+            return k, Y
+        k += 1
+
+
+def twist(R, d, beats=1.0, end=None, since=0):
+    """The moment on machine ``d`` about its body's centre over those beats, N m [3]; of a machine with a mirror across y, its pitch alone
+    (the two sides pitch alike, and roll and yaw against each other)."""
+    D, medium = R.jobs[d]
+    dx, dt, rho = d3.units(D, medium, R.cells, R.T[d])
+    n = f3.copies(D.kind)
+    return -R.sums(d, beats, end, since)[:, 6:9].sum(0) * rho * dx ** 5 / dt ** 2 * ((0.0, n, 0.0) if n > 1 else (1.0, 1.0, 1.0))
+
+
+def kept(R, d, k, since=0, pace=False):
+    """What machine ``d`` did in each of its ``k`` beats, to be read again another way without being run again (CLAUDE.md, measurement rule 12):
+    dict(force N [k, 3], moment N m [k, 3] (`twist`), watt [k], and with ``pace`` its velocity m/s [k, 3])."""
+    r = [R.reading(d, 1.0, float(e), since) for e in range(1, k + 1)]
+    out = dict(force=[np.asarray(q["force"], float).tolist() for q in r], moment=[twist(R, d, 1.0, float(e), since).tolist() for e in range(1, k + 1)], watt=[float(q["muscle"]) for q in r])
+    if pace:
+        out["pace"] = [R.pace(d, 1.0, float(e), since).tolist() for e in range(1, k + 1)]
+    return out
+
+
+def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), beats=None, room=0.08, grow=((16, 16), (72, 72)), keep=False, say=False, bar=None, slow=True, sheet=None, shore=None, surface=SURFACE, beach=None, settle=None, looks=None):
     """A list of dicts, a design each: the five numbers and what they come from.  A number that could not be had is None.
     ``bar``: for each design None or (what the three numbers of the water are likely to count together at best, a worth): one that would not
     reach that worth even so, by what it did in air, is not taken to the water, and gets ``at_most`` instead of a worth.  A machine that swims
@@ -261,11 +293,16 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), bea
     ``room``: how far the finest box reaches beyond what the machines sweep, in wing lengths: a number, or one for each side ((below x, y, z), (above x, y, z)).
     With "cross" among the ``parts`` a design that has all five numbers is then taken to the water's surface (`ashore`), at ``surface`` cells a
     wing length, unless its worth is below ``shore`` (one number for each design, or None for none); with ``beach``, of the designs of one
-    start no more than so many, those worth most (a way out of the water costs some ten times the rest of a trial)."""
+    start no more than so many, those worth most (a way out of the water costs some ten times the rest of a trial).
+    ``settle``: {"air" | "held" | "swim": (least, most)}: that part is not run for the beats of ``beats`` but beat by beat until its reading
+    stands still (`beat_by_beat`, `told`), between so many beats; what each beat read is kept in the part under ``each`` (`kept`), and the
+    verdict under ``told``.  In the water every machine of a batch is then let go at the same step, when the slowest has been held long enough.
+    ``looks``: called with (design's place, part, dict(beats [look], steps [look], read [look, part, 16], units (dx, dt, rho))) for every
+    part that was run: all that the run counted, at every look, for whoever keeps it."""
     beats = dict(BEATS, **(beats or {}))
     # every design's numbers carry what they were read over: a number of one reading is not held against one of another unawares
     # (an archive's lift of beats 1.5 to 3 was taken for one of beats 7 and 8: PREREG_ATTITUDE3.md, 2026-12-26)
-    T = [dict(weight=weight(D), wings=wings(D), read=dict(cells=float(cells), tip=float(tip), beats={k: list(map(float, v)) for k, v in beats.items()})) for D in designs]
+    T = [dict(weight=weight(D), wings=wings(D), read=dict(cells=float(cells), tip=float(tip), beats={k: list(map(float, v)) for k, v in beats.items()}, settle={k: list(map(float, v)) for k, v in (settle or {}).items()})) for D in designs]
     runs = {}
     for medium in parts:
         if medium == "cross":
@@ -295,7 +332,40 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), bea
             # every machine is read on its own beats, and let go after its own: what it reads does not turn on what else is in the batch
             # (until 2026-12-23 all were read before the batch's end, the slowest's: a quicker one some beats later than it would be alone)
             every = range(len(at))
-            if medium == "air":
+            way = settle or {}
+            norm = lambda v: float(np.linalg.norm(v))
+
+            def raw(d, i, part):
+                if looks is not None:
+                    t, n, r = R.series(d)
+                    looks(i, part, dict(beats=t.astype(np.float32), steps=n.astype(np.float32), read=r.astype(np.float32), units=np.array(d3.units(designs[i], medium, cells, R.T[d]), float)))
+            if medium == "air" and "air" in way:
+                k, Y = beat_by_beat(R, every, *way["air"], lambda d, e: norm(R.reading(d, 1.0, float(e))["force"]), lambda d, e: R.span(d, 1.0, float(e)))
+                for d, i in enumerate(at):
+                    t = told(Y[d])
+                    T[i]["air"] = dict(read(R, d, float(k - t["since"]), float(k)), told=t, each=kept(R, d, k))
+                    raw(d, i, "air")
+            elif medium == "water" and "held" in way:
+                wings = [T[i]["wings"] for i in at]
+                k, Y = beat_by_beat(R, every, *way["held"], lambda d, e: norm(R.reading(d, 1.0, float(e))["force"]), lambda d, e: R.span(d, 1.0, float(e)))
+                for d, i in enumerate(at):
+                    t = told(Y[d])
+                    T[i]["held"] = dict(read(R, d, float(k - t["since"]), float(k)), told=t, each=kept(R, d, k))
+                go = int(R.B.fl.steps)                              # all let go here: the slowest has been held its beats, the others longer
+                if "swim" in way:
+                    R.free(wings)
+                    k, Y = beat_by_beat(R, every, *way["swim"], lambda d, e: norm(R.pace(d, 1.0, float(e), go)), lambda d, e: R.span(d, 1.0, float(e), go), since=go)
+                    for d, i in enumerate(at):
+                        t = told(Y[d])
+                        n = float(k - t["since"])
+                        T[i]["swim"] = dict(read(R, d, n, float(k), go), pace=R.pace(d, n, float(k), go).tolist(), before=R.pace(d, 1.0, float(k), go).tolist(), told=t, each=kept(R, d, k, go, pace=True))
+                        five(T[i])
+                        if T[i]["speed"] is not None:
+                            dx, dt, _ = d3.units(designs[i], "water", cells, R.T[d])
+                            T[i]["cells_a_step"] = T[i]["speed"] * dt / dx
+                for d, i in enumerate(at):
+                    raw(d, i, "water")
+            elif medium == "air":
                 total, last = beats["air"]
                 ends = [total, total - last] if total - last >= last + 1 else [total]            # the beats before the last ones too, where the wait leaves room for them
                 R.to(max(R.own(d, total) for d in every), [m for d in every for e in ends for m in R.span(d, last, e)])
@@ -332,7 +402,7 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), bea
             fast = [i for i in at if T[i].get("cells_a_step", 0.0) > 0.2] if slow and not keep else []
             if fast:
                 del R
-                for i, q in zip(fast, trial([designs[i] for i in fast], b, cells, tip * 0.4, most, ("water",), beats, room, grow, say=say, slow=False, sheet=sheet)):
+                for i, q in zip(fast, trial([designs[i] for i in fast], b, cells, tip * 0.4, most, ("water",), beats, room, grow, say=say, slow=False, sheet=sheet, settle=settle)):
                     T[i].update(held=q["held"], swim=q["swim"], cells_a_step=q.get("cells_a_step"), again=True)
                     if T[i]["cells_a_step"] is None or T[i]["cells_a_step"] > 0.2:                  # still too fast to tell how fast
                         T[i]["too_fast"] = True
@@ -522,7 +592,15 @@ def five(q):
     q.update({k: None for k in FIVE})
     q["settled"] = dict(lift=None, pull=None, speed=None)           # of each reading, whether it stood within `REPEATS` of the one before it: None where there was none to hold it against
     near = lambda a, b: bool(abs(a - b) <= REPEATS * max(a, b))
-    if q.get("air", {}).get("fine"):
+    low = lambda t: None if t["settled"] is not True else max(t["value"] - t["error"], 0.0)      # what has settled, by one standard error on the low side; what has not is no number
+    for part, name in (("air", "lift"), ("held", "pull"), ("swim", "speed")):
+        if q.get(part, {}).get("told") is not None:
+            q["settled"][name] = q[part]["told"]["settled"]
+    if q.get("air", {}).get("fine") and q["air"].get("told") is not None:
+        q["repeats"] = q["air"]["told"]["settled"] is True
+        if low(q["air"]["told"]) is not None:
+            q["lift_weight"], q["lift_watt"] = low(q["air"]["told"]) / q["weight"], low(q["air"]["told"]) / max(q["air"]["watt"], 1e-9)
+    elif q.get("air", {}).get("fine"):
         lift = float(np.linalg.norm(q["air"]["force"]))
         if q["air"].get("before") is not None:                      # the beats before the last ones were read as well: the lower lift is the one told
             before = float(np.linalg.norm(q["air"]["before"]))
@@ -530,13 +608,19 @@ def five(q):
             lift = min(lift, before)
         if q["settled"]["lift"] is not False:                       # a lift that did not repeat is no number: it is not told, and the design has no worth (2026-12-26; until then it was flagged and counted)
             q["lift_weight"], q["lift_watt"] = lift / q["weight"], lift / max(q["air"]["watt"], 1e-9)
-    if q.get("held", {}).get("fine"):
+    if q.get("held", {}).get("fine") and q["held"].get("told") is not None:
+        q["pull_weight"] = None if low(q["held"]["told"]) is None else low(q["held"]["told"]) / q["weight"]
+    elif q.get("held", {}).get("fine"):
         q["pull_weight"] = float(np.linalg.norm(q["held"]["force"])) / q["weight"]
         if q["held"].get("before") is not None:
             q["settled"]["pull"] = near(float(np.linalg.norm(q["held"]["force"])), float(np.linalg.norm(q["held"]["before"])))
             if not q["settled"]["pull"]:
                 q["pull_weight"] = None
-    if q.get("swim", {}).get("fine") and np.isfinite(q["swim"]["pace"]).all():
+    if q.get("swim", {}).get("fine") and q["swim"].get("told") is not None:
+        if low(q["swim"]["told"]) is not None and low(q["swim"]["told"]) > 0.0:
+            q["speed"] = low(q["swim"]["told"])
+            q["metre"] = q["swim"]["watt"] / max(q["speed"], 1e-3)
+    elif q.get("swim", {}).get("fine") and np.isfinite(q["swim"]["pace"]).all():
         q["speed"] = float(np.linalg.norm(q["swim"]["pace"]))
         q["metre"] = q["swim"]["watt"] / max(q["speed"], 1e-3)
         if q["swim"].get("earlier") is not None and q["swim"].get("before") is not None:
