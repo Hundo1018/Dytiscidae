@@ -8,6 +8,7 @@
            One search and one seed stand behind it: the interval is of which designs were drawn, not of what another seed would have done.
            With several folders, searches of the same starts with a seed each, what each says is told side by side (`seeds`).
   foretold with upto=R: how well the search's own model, learned on the rounds before R, ranks the designs of the rounds after (`foretold`).
+  what=blocks: which blocks of the genome the worth turns on, by a regression held against designs left out (`blocks`).
   limits   of each number of the machine that `genome3.Genome.make` holds between limits (speeds, stiffness, areal mass, size, the switch):
            the share of the designs that stand at a limit or past it, among all and among each start's best tenth.  Where the best crowd a
            limit, the limit and not the flow has chosen them.
@@ -102,6 +103,48 @@ def foretold(S, upto, seed=0):
     return out
 
 
+def blocks(S, folds=5, seed=0):
+    """Which numbers of the genome the worth turns on, by what the folder's own designs show.  For each start a ridge regression of the
+    logarithm of the worth on the genome, its strength chosen and its fit told on designs left out (``folds`` parts): the share of the
+    worth's spread that is foretold from all numbers, from each block of them alone (edge, holes, plan, bulge, form, mass, stiff, mount, the
+    drives of each medium, the machine's own), and from the few numbers that weigh most.  A regression sees only what goes with the worth in a
+    straight line; a block it finds nothing in may still matter in ways it cannot see.  On the first search's folder every block alone
+    foretold about as much as all together: the search moves all blocks at once, so this cannot tell them apart (docs/SURVEY_2612.md)."""
+    rng, out = np.random.default_rng(seed), {}
+
+    def left_out(X, y, lams=(0.3, 3.0, 30.0, 300.0)):
+        n = len(y)
+        part = rng.permutation(n) % folds
+        best = -np.inf
+        for lam in lams:
+            pred = np.zeros(n)
+            for f in range(folds):
+                a, b = part != f, part == f
+                m, sd = X[a].mean(0), X[a].std(0) + 1e-9
+                A = (X[a] - m) / sd
+                w = np.linalg.solve(A.T @ A + lam * np.eye(A.shape[1]), A.T @ (y[a] - y[a].mean()))
+                pred[b] = (X[b] - m) / sd @ w + y[a].mean()
+            best = max(best, 1.0 - ((y - pred) ** 2).sum() / ((y - y.mean()) ** 2).sum())
+        return float(best)
+    for n, k in S.kinds.items():
+        on = [i for i, q in enumerate(k.Q) if q.get("worth")]
+        if len(on) < 60:
+            continue
+        X = np.array([np.pad(np.asarray(k.X[i], float), (0, max(0, k.G.n - len(k.X[i])))) for i in on])
+        y = np.log(np.array([k.Q[i]["worth"] for i in on]))
+        names = {}
+        for key, sl in k.G.at.items():
+            names.setdefault(key if key == "machine" else key[1], []).extend(range(*sl.indices(k.G.n)))
+        row = dict(designs=len(on), numbers=int(k.G.n), all=left_out(X, y), by={b: left_out(X[:, ix], y) for b, ix in names.items()})
+        m, sd = X.mean(0), X.std(0) + 1e-9
+        A = (X - m) / sd
+        w = np.abs(np.linalg.solve(A.T @ A + 30.0 * np.eye(A.shape[1]), A.T @ (y - y.mean())))
+        order = np.argsort(-w)
+        row["few"] = {c: left_out(X[:, order[:c]], y) for c in (5, 10, 20, 40)}       # (chosen on all designs, so a little too good)
+        out[n] = row
+    return out
+
+
 def seeds(V):
     """Of several searches of the same starts, each with a seed of its own (`versus` of each): for every start and for all, the difference of
     the medians in each search, and whether every one of them lies on the same side of nothing.  This, not the interval inside one search,
@@ -113,6 +156,16 @@ def seeds(V):
 if __name__ == "__main__":
     arg = sys.argv[1:]
     folders, k = [a for a in arg if "=" not in a], dict(a.split("=") for a in arg if "=" in a)
+    if k.get("what") == "blocks":
+        B = blocks(v3.Search(folders[0]))
+        names = list(next(iter(B.values()))["by"])
+        print("share of the spread of the worth's logarithm foretold on designs left out, from all numbers, from each block alone, and from the few that weigh most:")
+        print(f"  {'':11s} {'n':>4s} {'all':>5s} | " + " ".join(f"{b[:9]:>9s}" for b in names) + " | " + " ".join(f"{'top ' + str(c):>7s}" for c in (5, 10, 20, 40)))
+        for n, q in B.items():
+            print(f"  {n:11s} {q['designs']:4d} {q['all']:5.2f} | " + " ".join(f"{max(q['by'][b], 0):9.2f}" for b in names) + " | " + " ".join(f"{q['few'][c]:7.2f}" for c in (5, 10, 20, 40)))
+        v = np.array([[q["all"], *[max(q["by"][b], 0) for b in names], *[q["few"][c] for c in (5, 10, 20, 40)]] for q in B.values()])
+        print(f"  {'median':11s} {'':4s} {np.median(v[:, 0]):5.2f} | " + " ".join(f"{x:9.2f}" for x in np.median(v[:, 1:1 + len(names)], 0)) + " | " + " ".join(f"{x:7.2f}" for x in np.median(v[:, 1 + len(names):], 0)))
+        sys.exit()
     if "upto" in k:
         F = foretold(v3.Search(folders[0]), int(k["upto"]))
         print(f"the model, learned on the rounds before {k['upto']}, on the designs after (rank correlation with the trial's worth; share of the true best tenth among its own best tenth):")
