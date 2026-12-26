@@ -61,7 +61,7 @@ HALF["steer"], STEEP["steer"] = 0.5 * float(np.tan(0.05)), 1.0
 FLOWN = dict(shift=0.1, more=0.1,                                    # radians the flaps' middle is shifted by and the share they are widened by, held, to see which way and how hard each turns and lifts this machine (as `attitude3.SHIFT`, `MORE`: typed)
              told=((0.5, 1.0, 2.0), (2.5, 3.0, 4.0)),                # beats after the hover: (asked by, read from, to) for the shift, and for the widening
              go=5.0, hold=3.0, send=3.0,                             # let go after so many beats; left to hold itself for so many; each sending so many
-             band=0.1, follow=8.0,                                   # how fast it is meant to answer, a share of its beat's frequency (the genome's to change: `design.steer`); its drives go to what is asked in an eighth of a beat
+             band=0.03, follow=8.0,                                  # how fast it is meant to answer, a share of its beat's frequency (the genome's to change: `design.steer`); its drives go to what is asked in an eighth of a beat
              most=(0.3, 0.3, 0.05),                                  # the furthest shift (radians: `attitude3.TRIM`), widening, and pitch it may want (radians): typed
              sure=3.0, floor=0.05)                                   # how many times the scatter of its beats a shifted flap must turn it by to count as a hold on its pitch; the least that ``steer`` counts, as a share of `HALF`
 SURFACE = 32.0                                                      # cells a wing length at the surface, where a step is the air's and a beat in water is some twenty-seven beats in air long

@@ -120,7 +120,7 @@ class Genome:
         D.hard *= np.exp(0.4 * np.clip(m[2], -10, 10))
         D.areal *= np.exp(0.15 * np.clip(m[3], -6, 6))
         D.size *= np.exp(0.08 * np.clip(m[4], -5, 5))
-        D.band = float(t3.FLOWN["band"] * np.exp(0.25 * np.clip(m[9], -4, 4)))        # how fast it means to answer when it is flown free: a share of its beat's frequency (`trial3.flown`), 0.037 to 0.27
+        D.band = float(t3.FLOWN["band"] * np.exp(0.25 * np.clip(m[9], -4, 4)))        # how fast it means to answer when it is flown free: a share of its beat's frequency (`trial3.flown`), 0.011 to 0.082
         D = t3.carry(D)                                             # the same body, in lengths of the new wing
         for k, q in enumerate(D.skins):
             self._skin(D, k, q, g)
