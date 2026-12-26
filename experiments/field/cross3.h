@@ -162,7 +162,7 @@ HD void sea_ride(const Level& L, const Sym& Y, const char* air, const float* q, 
             }
             if (since > 0.5f) {
                 float Rm[9];
-                for (int k = 0; k < 9; k++) { Rm[k] = 0.0f; for (int s = 0; s < SHEETS; s++) Rm[k] += sn[9 * s + k]; }
+                for (int k = 0; k < 9; k++) { Rm[k] = 0.0f; for (int s = 0; s < SHEETS; s++) Rm[k] += slope(sn, s, k); }
                 C[0] = Rm[0]; C[1] = Rm[4]; C[2] = Rm[8]; C[3] = 0.5f * (Rm[1] + Rm[3]); C[4] = 0.5f * (Rm[2] + Rm[6]); C[5] = 0.5f * (Rm[5] + Rm[7]);
                 for (int k = 0; k < 6; k++) { C[k] *= q[2]; S[k] = RATIO * (float)((double)acc[k] / QF) + C[k] + K[k]; }
                 float cv[3] = {C[0] * B[3] + C[3] * B[4] + C[4] * B[5], C[3] * B[3] + C[1] * B[4] + C[5] * B[5], C[4] * B[3] + C[5] * B[4] + C[2] * B[5]};
@@ -217,7 +217,7 @@ extern "C" __global__ void g_searide(const Level L, const Sym* Y, const char* ai
                                      const i64* sums, const float* grav, float* keep, i64* told) {
     __shared__ i64 acc[9];
     int d = blockIdx.x;
-    sea_ride(L, Y[d], air + (i64)d * L.nt * TILE_BYTES, q + 16 * d, bodies + BN * d, wb + 16 * d, bm + (i64)d * 8 * bstride, bstride, bn[d], sn + 9 * SHEETS * d, out + SHEETS * NO * d, bout + NO * d, last + 6 * d,
+    sea_ride(L, Y[d], air + (i64)d * L.nt * TILE_BYTES, q + QN * d, bodies + BN * d, wb + 16 * d, bm + (i64)d * 8 * bstride, bstride, bn[d], sn + SNN * SHEETS * d, out + SHEETS * NO * d, bout + NO * d, last + LN * d,
              sums + SEA_SUMS * d, grav + 4 * d, keep + 16 * d, told + 4 * d, acc);
 }
 #else
@@ -257,7 +257,7 @@ void c_searide(const Level* L, const Sym* Y, const char* air, const float* q, fl
 #pragma omp parallel for schedule(dynamic, 1)
     for (int d = 0; d < designs; d++) {
         i64 acc[9];
-        sea_ride(*L, Y[d], air + (i64)d * L->nt * TILE_BYTES, q + 16 * d, bodies + BN * d, wb + 16 * d, bm + (i64)d * 8 * bstride, bstride, bn[d], sn + 9 * SHEETS * d, out + SHEETS * NO * d, bout + NO * d, last + 6 * d,
+        sea_ride(*L, Y[d], air + (i64)d * L->nt * TILE_BYTES, q + QN * d, bodies + BN * d, wb + 16 * d, bm + (i64)d * 8 * bstride, bstride, bn[d], sn + SNN * SHEETS * d, out + SHEETS * NO * d, bout + NO * d, last + LN * d,
                  sums + SEA_SUMS * d, grav + 4 * d, keep + 16 * d, told + 4 * d, acc);
     }
 }

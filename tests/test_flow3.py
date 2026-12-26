@@ -418,7 +418,7 @@ def test_what_a_sheet_asks_of_its_body_is_found_as_it_is():
     B.advance(2)
     B.bodies[:, 14] = 2.0                                           # as if let go: the columns are found, one a step
     B.advance(3)
-    found, dv = np.asarray(B.sn)[B.K].reshape(3, 3).copy(), 1e-3
+    found, dv = np.asarray(B.sn)[B.K][:36].reshape(6, 6)[:3, :3].copy(), 1e-3
     took = lambda: (B.out[:, 3:6] + B.out[:, 11:14]).reshape(2, B.K, 3).sum(1) / 2.0 ** 40
     for axis, name in ((2, "across the sheet"), (0, "along it")):
         a = took()

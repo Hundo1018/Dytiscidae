@@ -20,7 +20,8 @@ SKIN = 1.4                                                        # times the fr
 EDGE = 1.3                                                        # cells by which the fluid sees a sheet reach past its last markers' area (see `drawn_in`)
 _INVERSES, INVERSES_KEPT = {}, 1.0e9                                # `Sheet.inverse` of the sheets last asked for, and how many bytes of them are kept
 ENDS = 2.0 / 3.0                                                    # the share of the solver's steps within which a point's own part has to end for a sheet to be given no more (`Sheet.choose`)
-OUT, BN = 16, 16                                                  # numbers a shell adds up (see shell_step of flow3.h), and numbers of a body
+OUT, BN, QN, SNN, LN = 20, 27, 24, 39, 15                           # as flow3.h has them (the three after: numbers a design, a sheet and a body have in `q`, `sn` and `last`)
+
 
 
 def _unit(a):
@@ -505,14 +506,17 @@ class Batch:
             self.b.put(self.pre, pre)
         self.fl.still(far[:, :3])
         self.driven, self.watch = {}, None
-        self.loose, self.last, self.way, self.seen = np.zeros((self.D, 16), np.float32), z((self.D, 6), np.int64), z((self.D, 4), np.float32), 0
-        self.q, self.sn = z(self.loose.shape, np.float32), z((self.K * self.D, 9), np.float32)
+        self.loose, self.last, self.way, self.seen = np.zeros((self.D, QN), np.float32), z((self.D, LN), np.int64), z((self.D, 4), np.float32), 0
+        self.q, self.sn = z(self.loose.shape, np.float32), z((self.K * self.D, SNN), np.float32)
         self.loose[:, 1], self.loose[:, 10] = 1.0, 2 ** (len(levels) - 1)
 
-    def free(self, design, mass, held=0.0, axes=(1, 0, 1), pull=(0.0, 0.0, 0.0)):
-        """Let a machine go along ``axes`` from now on, its attitude held: ``mass`` of the whole machine with its images, ``held``: by how much
+    def free(self, design, mass, held=0.0, axes=(1, 0, 1), pull=(0.0, 0.0, 0.0), turn=(0, 0, 0), inertia=(0.0, 0.0, 0.0), weight=(0.0, 0.0, 0.0)):
+        """Let a machine go along ``axes`` from now on: ``mass`` of the whole machine with its images, ``held``: by how much
         `body_step` of flow3.h takes what the sheets ask of the body to grow with its velocity, over what `shell_step` finds (1: as found),
-        ``pull``: a steady force on it."""
+        ``pull``: a steady force on it.  Its attitude is held unless ``turn`` names axes it may turn about (of those its images leave it:
+        across a mirror it turns about the mirror's normal only, with images about z only about z); then ``inertia`` is that of the body
+        without its sheets about its own three axes, through its middle, with its images, and ``weight`` the acceleration of the pull that
+        is its weight: the sheets' share of the weight hangs where they are, and turns the machine from there."""
         n = {"mirror-y": (1, 0, 1), "mirror-z": (1, 1, 0), "mirror-x": (0, 1, 1), "half-turn": (0, 0, 1), "quarter-turn": (0, 0, 1)}
         kind = self.machines[design].get("kind", "open")
         can = np.prod([n.get(w, (1, 1, 1)) for w in kind.split("+")], axis=0)
@@ -522,12 +526,20 @@ class Batch:
             sheets += n * self.H[self.K * design + s].share * float(P[s, MS].sum() + P[s, ME].sum())
         own = max(mass - sheets, 0.0)
         self.loose[design, :12] = [1, own + sheets, held, n, *(can * np.asarray(axes)), *pull, self.loose[design, 10], own]
+        about = {"mirror-y": (0, 1, 0), "mirror-z": (0, 0, 1), "mirror-x": (1, 0, 0), "half-turn": (0, 0, 1), "quarter-turn": (0, 0, 1)}
+        may = np.prod([about.get(w, (1, 1, 1)) for w in kind.split("+")], axis=0)
+        self.loose[design, 12:21] = [*(may * np.asarray(turn)), *inertia, *weight]
         self.b.put(self.q, self.loose)
 
     def going(self):
         """[design, 6]: velocity of the machines and how far they have gone, in the frame of the fluid far away."""
         B = self.b.get(self.bodies)
         return np.concatenate([B[:, 3:6] - self.b.get(self.fl.far)[:, :3], self.b.get(self.way)[:, :3] + B[:, 8:11] + B[:, 3:6]], 1) if self.loose[:, 0].any() else np.concatenate([-self.b.get(self.fl.far)[:, :3], self.b.get(self.way)[:, :3]], 1)
+
+    def stands(self):
+        """[design, 7]: how the bodies stand, a unit quaternion (scalar first), and their rates of turn, radians a step."""
+        B = self.b.get(self.bodies)
+        return np.concatenate([1.0 + B[:, 19:20], B[:, 16:19], B[:, 20:23]], 1)
 
     def drive(self, shell, table):
         """Move the points marked 2 of sheet ``shell`` (K x design + its number), its first rows or all of them, along ``table`` [steps, n1, n2, 3]:
@@ -546,7 +558,7 @@ class Batch:
     def _bodies(self, state):
         for q, (a, k) in self.driven.items():
             self.S[self.cur][q, :, :k] = a[(self.fl.steps - 1) % len(a), :, :k]
-        if state is not None and self.loose[:, 0].any():
+        if self.loose[:, 0].any():                                # (with no fluid too: a body in a vacuum goes by what its sheets ask of it)
             self.b.call("ride", state, self.fl.L[0], self.fl.Y[0], self.D, self.q, self.bodies, self.bm, self.bn, self.nb, self.sn, self.out, self.bout, self.last, self.fl.far)
         self.b.call("shells", state, self.fl.L[0], self.fl.Y[0], self.D, self.H, self.P, self.S[self.cur], self.S[1 - self.cur], self.mk, self.stride, self.js, self.xs, self.ns, self.E, self.fl.far,
                     self.bodies, self.bm, self.bn, self.nb, self.bj, self.t, self.out, self.bout, self.sn, self.pre)
@@ -573,12 +585,12 @@ class Batch:
         return [np.array(S[s, :3, :sh.n1 * sh.n2]).T.reshape(sh.n1, sh.n2, 3) for s, sh in enumerate(self.machines[design]["sheets"])]
 
     def read(self, reset=True):
-        """[design, part, 16] with parts the shells and, last, the rigid body, since the last reset, of what stands in the box: muscle work (positive parts, net), markers
+        """[design, part, `OUT`] with parts the shells and, last, the rigid body, since the last reset, of what stands in the box: muscle work (positive parts, net), markers
         outside the box, impulse on the fluid (3), its moment about the body's place (3), its work on the fluid, solver steps, momentum gained by
-        the sheet (3), -, -."""
+        the sheet (3), its moment about the body's middle (3; of a body that may turn), three that are free."""
         now = np.concatenate([self.b.get(self.out).reshape(self.D, self.K, OUT), self.b.get(self.bout)[:, None]], 1)
         o = (now - self.seen).astype(np.float64)
-        o[..., [0, 1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13]] /= 1099511627776.0
+        o[..., [0, 1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16]] /= 1099511627776.0
         o[:, :-1, :2] *= np.array([h.share for h in self.H]).reshape(self.D, self.K, 1)                   # (the rest is counted with its share already)
         if reset:
             self.seen = now

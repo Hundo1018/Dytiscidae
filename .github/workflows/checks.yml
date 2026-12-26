@@ -84,7 +84,7 @@ jobs:
         # not in any check until 2026-12-26, though none of them needs a card
         run: |
           set -e
-          for s in attitude3 evolve3 observe3 flow3 surf3 cross3; do
+          for s in attitude3 evolve3 observe3 flow3 turn3 surf3 cross3; do
               echo "=== tests/test_$s.py ==="
               PYTHONPATH=. python "tests/test_$s.py" | tail -3
           done

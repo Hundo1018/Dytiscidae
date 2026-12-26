@@ -876,6 +876,20 @@ MUTATIONS: tuple = (
         defect="a folder read on a coarser grid, with another step or of another genome rule is gone on with as if its numbers were the search's own",
         suites=("test_evolve3::test_the_search_reads_a_lift_that_has_settled",), item="3D search"),
     Mutation(
+        id="turn3-the-sheets-moment-is-not-taken-off",
+        path="experiments/field/flow3.h",
+        find="                g[3 + c] += B[23 + c] + (double)acc[24 + c] / QF - ra[c];",
+        replace="                g[3 + c] += B[23 + c] + (double)acc[24 + c] / QF;",
+        defect="a body that may turn is not told what its sheets will take of its moment of momentum in the step to come: it answers a step late, and a light one runs away",
+        suites=("test_turn3::test_in_a_vacuum_what_the_wing_gains_the_body_loses",), item="3D flow"),
+    Mutation(
+        id="turn3-held-rows-do-not-turn-with-the-body",
+        path="experiments/field/flow3.h",
+        find="q = b + spun(attitude(B, q - b), v3(B[20], B[21], B[22])); }      // as the body will stand at the step's end",
+        replace="}",
+        defect="the body turns and its wings stay where they were: the rows that ride on it do not go round with it",
+        suites=("test_turn3::test_a_plate_in_a_stream_turns_about_its_pivot_as_its_centre_of_pressure_has_it",), item="3D flow"),
+    Mutation(
         id="evolve3-a-loose-tip-stays",
         path="experiments/field/genome3.py",
         find='            D.act[medium][k] += 0.08 * at(medium + "_act").reshape(3, 3, 5)\n        trim(q)\n',
