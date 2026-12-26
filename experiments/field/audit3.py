@@ -7,6 +7,7 @@
            with the middle 95 % of its draws, for every start and for all together, and in how many starts the interval lies above nothing.
            One search and one seed stand behind it: the interval is of which designs were drawn, not of what another seed would have done.
            With several folders, searches of the same starts with a seed each, what each says is told side by side (`seeds`).
+  foretold with upto=R: how well the search's own model, learned on the rounds before R, ranks the designs of the rounds after (`foretold`).
   limits   of each number of the machine that `genome3.Genome.make` holds between limits (speeds, stiffness, areal mass, size, the switch):
            the share of the designs that stand at a limit or past it, among all and among each start's best tenth.  Where the best crowd a
            limit, the limit and not the flow has chosen them.
@@ -69,6 +70,38 @@ def tell(V, L):
         print(f"  {name:18s} limit {lim:4.0f}: all {a.mean():.1%}, best tenth {b.mean():.1%}; most among the best: {worst} {L[worst][name][1]:.0%}")
 
 
+def foretold(S, upto, seed=0):
+    """How well the search's model foretells designs it has not seen: its weights are learned and it is fitted on the rounds before ``upto``,
+    as the search itself does it, and the worth of every design of the rounds from ``upto`` on that has all five numbers is foretold.  For each
+    start: n, the rank correlation of the foretold worth with the one the trial gave, the same for two things that cost nothing (how near the
+    design is to the start's best known one, and to the start itself), and of the tenth the model would have taken, how much of the tenth
+    that truly was best is among it (a tenth by chance)."""
+    import copy
+    from scipy.stats import spearmanr
+    rng, old = np.random.default_rng(seed), {}
+    for n, k in S.kinds.items():
+        c = copy.copy(k)
+        on = [i for i, r in enumerate(k.round) if r < upto]
+        c.X, c.Q, c.how, c.round = [k.X[i] for i in on], [k.Q[i] for i in on], [k.how[i] for i in on], [k.round[i] for i in on]
+        old[n] = c
+    models = v3.Models()
+    models.learn(list(old.values()), rng)
+    out = {}
+    for n, k in S.kinds.items():
+        new = [i for i, r in enumerate(k.round) if r >= upto and k.Q[i].get("worth") is not None and np.isfinite(v3.logs(k.Q[i])).all()]
+        if len(new) < 20 or len(old[n].good(1)) < 1 or any(p is None for p in models.p):
+            continue
+        P, w = np.array([k.X[i] for i in new]), np.array([k.Q[i]["worth"] for i in new])
+        f = v3.worth_of(v3.Model(old[n], models.p)(P))
+        best = np.asarray(old[n].X[old[n].good(1)[0]], float)
+        near, home = -np.linalg.norm(P - best, axis=1), -np.linalg.norm(P, axis=1)
+        m = max(1, len(new) // 10)
+        top = set(np.argsort(-w)[:m].tolist())
+        out[n] = dict(n=len(new), model=float(spearmanr(f, w).statistic), near_best=float(spearmanr(near, w).statistic), near_start=float(spearmanr(home, w).statistic),
+                      hit=len(top & set(np.argsort(-f)[:m].tolist())) / m, hit_near=len(top & set(np.argsort(-near)[:m].tolist())) / m)
+    return out
+
+
 def seeds(V):
     """Of several searches of the same starts, each with a seed of its own (`versus` of each): for every start and for all, the difference of
     the medians in each search, and whether every one of them lies on the same side of nothing.  This, not the interval inside one search,
@@ -80,6 +113,14 @@ def seeds(V):
 if __name__ == "__main__":
     arg = sys.argv[1:]
     folders, k = [a for a in arg if "=" not in a], dict(a.split("=") for a in arg if "=" in a)
+    if "upto" in k:
+        F = foretold(v3.Search(folders[0]), int(k["upto"]))
+        print(f"the model, learned on the rounds before {k['upto']}, on the designs after (rank correlation with the trial's worth; share of the true best tenth among its own best tenth):")
+        for n, q in F.items():
+            print(f"  {n:11s} {q['n']:4d} designs   model {q['model']:+.2f}   nearness to the best known {q['near_best']:+.2f}   nearness to the start {q['near_start']:+.2f}   best tenth found: model {q['hit']:.0%}, nearness {q['hit_near']:.0%}, chance 10%")
+        v = np.array([[q["model"], q["near_best"], q["near_start"], q["hit"], q["hit_near"]] for q in F.values()])
+        print(f"  median over {len(F)} starts: model {np.median(v[:, 0]):+.2f}, nearness to the best {np.median(v[:, 1]):+.2f}, to the start {np.median(v[:, 2]):+.2f}; best tenth found: model {np.median(v[:, 3]):.0%}, nearness {np.median(v[:, 4]):.0%}")
+        sys.exit()
     V = []
     for f in folders:
         S = v3.Search(f)
