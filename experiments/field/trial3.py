@@ -214,6 +214,30 @@ def begin(name, best=False):
 
 
 # ---------------------------------------------------------------- the trial
+_MADE = None
+
+
+def made():
+    """What code wrote a number, to go with it (CLAUDE.md, measurement rule 10): the commit, whether the tree had changes not in it, and a
+    hash of this folder's sources as they stood (which tells two uncommitted states apart).  Found once for a process."""
+    global _MADE
+    if _MADE is None:
+        import hashlib
+        import subprocess
+        here = Path(__file__).resolve().parent
+
+        def git(*a):
+            try:
+                return subprocess.run(["git", *a], cwd=here, capture_output=True, text=True, timeout=20).stdout.strip()
+            except Exception:
+                return ""
+        h = hashlib.sha256()
+        for f in sorted([*here.glob("*.py"), *here.glob("*.h")]):
+            h.update(f.name.encode() + b"\0" + f.read_bytes())
+        _MADE = dict(commit=git("rev-parse", "HEAD") or None, changed=bool(git("status", "--porcelain", "--", ".")), sources=h.hexdigest()[:16])
+    return dict(_MADE)
+
+
 def spent(r):
     """The power of a reading: what each drive puts in; none takes back what it has spent."""
     return r["muscle"]
@@ -302,7 +326,7 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), bea
     beats = dict(BEATS, **(beats or {}))
     # every design's numbers carry what they were read over: a number of one reading is not held against one of another unawares
     # (an archive's lift of beats 1.5 to 3 was taken for one of beats 7 and 8: PREREG_ATTITUDE3.md, 2026-12-26)
-    T = [dict(weight=weight(D), wings=wings(D), read=dict(cells=float(cells), tip=float(tip), beats={k: list(map(float, v)) for k, v in beats.items()}, settle={k: list(map(float, v)) for k, v in (settle or {}).items()})) for D in designs]
+    T = [dict(weight=weight(D), wings=wings(D), made=made(), read=dict(cells=float(cells), tip=float(tip), beats={k: list(map(float, v)) for k, v in beats.items()}, settle={k: list(map(float, v)) for k, v in (settle or {}).items()})) for D in designs]
     runs = {}
     for medium in parts:
         if medium == "cross":
