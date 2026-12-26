@@ -39,7 +39,7 @@ SURE = dict(air=(8.0, 2.0))                                         # for a desi
 FIVE = ("lift_weight", "lift_watt", "speed", "metre", "pull_weight")
 SETTLED = 0.10                                                      # by how much each number of a design may differ between two grids, for the design to count as confirmed (`settled`): a tenth, the plan's bar for a reading that has settled
 # each number counts half where it reaches this: the weight carried; what hovering animals of 0.3 to 1.5 g lift a watt (Zheng et al. 2013,
-# 0.28 N/W; Nakata & Liu 2012, 0.3); half a metre a second and 0.05 J a metre, one body weight carried as far; the weight pulled out
+# 0.28 N/W; Nakata & Liu 2012, 0.3); half a metre a second and 0.05 J a metre, which is half of one body weight (0.10 to 0.11 N) carried as far (until 2026-12-26 this said one: the number was typed, and so was 0.5 m/s); the weight pulled out
 HALF = dict(lift_weight=1.0, lift_watt=0.3, speed=0.5, metre=0.05, pull_weight=1.0)
 # how steeply it counts there.  Four for the two weights: a machine that carries half of itself does not fly half (it counts 0.06), one that
 # carries one and a half times itself does (0.84), and beyond that more of it is of little use.  With one for all, the search went for machines
@@ -478,7 +478,40 @@ def side_by_side(f, jobs, b):
         return list(P.map(g, jobs))
 
 
+KEEP = 5                                                            # beats that are left at least after a reading's start is cut (`told`).  On made-up runs of 12 beats (2026-12-26, docs/CHOICES_3D_2612.md): with 3 a reading
+                                                                    # that drifts 2 % a beat for ever passed as settled 72 times in 100 and one that only jumps about (30 %) 15; with 5, 0.1 and 6, while 96 in 100 of those
+                                                                    # that do settle were let stop, at beat 10, 1.4 % above where they end.  Not yet held against long runs of real designs.
 REPEATS = 0.05                                                      # by how much the lift of the last beats may differ from that of the beats before and still be said to repeat
+
+
+def told(y, tol=REPEATS, keep=KEEP):
+    """What a reading that was taken beat by beat comes to, and whether it has settled: dict(value, error, since, beats, drift, settled, why).
+    Its start is cut at the first beat from which all the rest stands still: the line through the rest moves no more than ``tol`` of their mean
+    from its first beat to its last (``drift``), the rest is at least half the run, and the standard error of that mean (``error``; the beats taken as independent, which they
+    are not quite, so a lower bound) is within ``tol`` of it as well, with at least ``keep`` beats left.  ``value`` is the mean of the rest.
+    Where no such cut is, it has not settled: the last ``keep`` beats are told with the reason, still drifting or not repeating.
+    Too few beats to say is None, not False.  (Cutting where the standard error is least, as MSER does, puts the cut at the end of every
+    smooth run of a dozen beats, settled or not: tried on a made-up exponential and on nine designs' lifts, 2026-12-26.)"""
+    y = np.asarray(y, float)
+    n = len(y)
+    if n < keep + 1 or not np.isfinite(y).all():
+        return dict(value=float(y[-keep:].mean()) if n >= keep and np.isfinite(y).all() else None, error=None, since=None, beats=n, drift=None, settled=None, why="too few beats to say")
+
+    def rest(d):
+        r = y[d:]
+        k, mean = len(r), float(r.mean())
+        return mean, float(r.std(ddof=1) / np.sqrt(k)), float(np.polyfit(np.arange(k), r, 1)[0] * (k - 1))
+    for d in range(min(n - keep, n // 2) + 1):                      # the rest is at least half of what was run: two late beats that happen to agree are no settling
+        mean, error, drift = rest(d)
+        if abs(drift) <= tol * abs(mean) and error <= tol * abs(mean):
+            return dict(value=mean, error=error, since=d, beats=n, drift=drift, settled=True, why=None)
+    mean, error, drift = rest(n - keep)
+    return dict(value=mean, error=error, since=n - keep, beats=n, drift=drift, settled=False, why="it still drifts" if abs(drift) > tol * abs(mean) else "it does not repeat")
+
+
+def enough(y, tol=REPEATS, keep=KEEP, least=None):
+    """Whether a reading taken beat by beat may stop here: it has settled (`told`) and has run at least ``least`` beats (twice ``keep`` if not given)."""
+    return len(y) >= (2 * keep if least is None else least) and told(y, tol, keep)["settled"] is True
 
 
 def five(q):
@@ -495,16 +528,21 @@ def five(q):
             before = float(np.linalg.norm(q["air"]["before"]))
             q["repeats"] = q["settled"]["lift"] = near(lift, before)
             lift = min(lift, before)
-        q["lift_weight"], q["lift_watt"] = lift / q["weight"], lift / max(q["air"]["watt"], 1e-9)
+        if q["settled"]["lift"] is not False:                       # a lift that did not repeat is no number: it is not told, and the design has no worth (2026-12-26; until then it was flagged and counted)
+            q["lift_weight"], q["lift_watt"] = lift / q["weight"], lift / max(q["air"]["watt"], 1e-9)
     if q.get("held", {}).get("fine"):
         q["pull_weight"] = float(np.linalg.norm(q["held"]["force"])) / q["weight"]
         if q["held"].get("before") is not None:
             q["settled"]["pull"] = near(float(np.linalg.norm(q["held"]["force"])), float(np.linalg.norm(q["held"]["before"])))
+            if not q["settled"]["pull"]:
+                q["pull_weight"] = None
     if q.get("swim", {}).get("fine") and np.isfinite(q["swim"]["pace"]).all():
         q["speed"] = float(np.linalg.norm(q["swim"]["pace"]))
         q["metre"] = q["swim"]["watt"] / max(q["speed"], 1e-3)
         if q["swim"].get("earlier") is not None and q["swim"].get("before") is not None:
             q["settled"]["speed"] = near(float(np.linalg.norm(q["swim"]["before"])), float(np.linalg.norm(q["swim"]["earlier"])))
+            if not q["settled"]["speed"]:
+                q["speed"] = q["metre"] = None
     q["worth"] = worth(q)
     return q
 

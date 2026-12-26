@@ -245,8 +245,8 @@ def test_the_lift_that_is_told_is_the_lower_of_the_last_beats_and_those_before()
         return t3.five(dict(weight=2.0, air=air))
     one, fell, rose, same = told(3.0), told(2.0, 3.0), told(3.0, 2.0), told(3.0, 2.9)
     check("read over its last beats alone, a design's lift is theirs and nothing is said of repeating", one["lift_weight"] == 1.5 and "repeats" not in one, f"{one['lift_weight']}")
-    check("a lift that fell from the beats before is told as it now is, and as not repeating", fell["lift_weight"] == 1.0 and fell["repeats"] is False, f"{fell['lift_weight']}, repeats {fell.get('repeats')}")
-    check("a lift that rose is told as it was before, with the watts of now", rose["lift_weight"] == 1.0 and rose["lift_watt"] == 0.5 and rose["repeats"] is False, f"{rose['lift_weight']}, {rose['lift_watt']} N/W")
+    check("a lift that fell by a third from the beats before is no number: it is not told, the design has no worth, and it is said not to repeat", fell["lift_weight"] is None and fell["lift_watt"] is None and fell["worth"] is None and fell["repeats"] is False, f"{fell['lift_weight']}, repeats {fell.get('repeats')}")
+    check("nor is one that rose by as much", rose["lift_weight"] is None and rose["repeats"] is False, f"{rose['lift_weight']}")
     check(f"two that agree within {t3.REPEATS:.0%} repeat, and the lower is still the one told", same["repeats"] is True and abs(same["lift_weight"] - 1.45) < 1e-12, f"{same['lift_weight']}")
     check("  whether each reading stood where the one before it did is told for the lift, and not at all where nothing was read before", fell["settled"] == dict(lift=False, pull=None, speed=None) and same["settled"]["lift"] is True and one["settled"] == dict(lift=None, pull=None, speed=None))
 
@@ -254,8 +254,14 @@ def test_the_lift_that_is_told_is_the_lower_of_the_last_beats_and_those_before()
         q = dict(weight=2.0, held=dict(fine=True, force=[pull, 0.0, 0.0], before=[before, 0.0, 0.0]), swim=dict(fine=True, pace=[0.5, 0.0, 0.0], watt=1.0, before=[last, 0.0, 0.0], earlier=[earlier, 0.0, 0.0]))
         return t3.five(q)
     a, b = wet(4.0, 4.1, 0.50, 0.49), wet(4.0, 6.0, 0.50, 0.40)
-    check("a pull and a speed within a twentieth of the beat before are settled; a pull that fell by a third and a speed still rising by a quarter are not, and the numbers told are those of the last beats all the same",
-          a["settled"]["pull"] is True and a["settled"]["speed"] is True and b["settled"]["pull"] is False and b["settled"]["speed"] is False and b["pull_weight"] == 2.0 and b["speed"] == 0.5 and a["settled"]["lift"] is None)
+    check("a pull and a speed within a twentieth of the beat before are settled and told; a pull that fell by a third and a speed still rising by a quarter are not, and are not told",
+          a["settled"]["pull"] is True and a["settled"]["speed"] is True and a["pull_weight"] == 2.0 and a["speed"] == 0.5 and a["metre"] == 2.0 and b["settled"]["pull"] is False and b["settled"]["speed"] is False and b["pull_weight"] is None and b["speed"] is None and b["metre"] is None and a["settled"]["lift"] is None)
+    check("a reading taken beat by beat that comes to rest is told from where it stands still, with its error; one that drifts for ever, one that only jumps about and one whose last two beats happen to agree are not settled",
+          t3.told([1.8, 1.3, 1.1, 1.02, 1.0, 1.0, 1.01, 0.99, 1.0, 1.0, 1.0, 1.0])["settled"] is True and abs(t3.told([1.8, 1.3, 1.1, 1.02, 1.0, 1.0, 1.01, 0.99, 1.0, 1.0, 1.0, 1.0])["value"] - 1.0) < 0.01
+          and t3.told((2 - 0.04 * np.arange(12)).tolist())["settled"] is False and t3.told([1.0, 1.6, 0.5, 1.4, 0.7, 1.3, 0.6, 1.5, 0.8, 1.2, 0.6, 1.4])["settled"] is False
+          and t3.told([1.7, 0.65, 0.57, 1.3, 0.9, 1.4, 0.7, 1.2, 0.6, 1.1, 1.0, 1.0])["settled"] is False and t3.told([1.0, 1.0, 1.0])["settled"] is None)
+    check("  it may stop only once it has settled and run twice the beats it keeps", t3.enough([1.0] * (2 * t3.KEEP)) and not t3.enough([1.0] * (2 * t3.KEEP - 1)) and not t3.enough((2 - 0.04 * np.arange(12)).tolist()))
+
 
 
 def test_a_design_is_confirmed_only_if_two_grids_agree():

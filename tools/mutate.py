@@ -505,6 +505,20 @@ MUTATIONS: tuple = (
         defect="every design's numbers are stamped with the trial's usual beats whatever they were read over: the stamp that is to keep a three-beat lift from being taken for an eight-beat one says eight",
         suites=('test_observe3::test_watching_changes_nothing',), item="3D search"),
     Mutation(
+        id='trial3-a-lift-that-did-not-repeat-counts',
+        path='experiments/field/trial3.py',
+        find='if q["settled"]["lift"] is not False:',
+        replace='if True:',
+        defect="a design whose lift changes by a third from one pair of beats to the next has a worth all the same: the jellyfish whose settled lift is 0.24 of its weight was ranked by 1.92",
+        suites=('test_evolve3::test_the_lift_that_is_told_is_the_lower_of_the_last_beats_and_those_before',), item="3D search"),
+    Mutation(
+        id='trial3-a-run-that-drifts-for-ever-has-settled',
+        path='experiments/field/trial3.py',
+        find='if abs(drift) <= tol * abs(mean) and error <= tol * abs(mean):',
+        replace='if error <= tol * abs(mean):',
+        defect="a reading that falls 2 % every beat without end is told as settled",
+        suites=('test_evolve3::test_the_lift_that_is_told_is_the_lower_of_the_last_beats_and_those_before',), item="3D search"),
+    Mutation(
         id='evolve3-a-folder-of-other-beats-is-gone-on-with',
         path='experiments/field/evolve3.py',
         find='old = 0 if try_ else sum(stale(q) for k in self.kinds.values() for q in k.Q)',
