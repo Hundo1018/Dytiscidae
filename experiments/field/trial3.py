@@ -214,14 +214,14 @@ def begin(name, best=False):
 
 
 # ---------------------------------------------------------------- the trial
-_MADE = None
+_made_once = None
 
 
 def made():
     """What code wrote a number, to go with it (CLAUDE.md, measurement rule 10): the commit, whether the tree had changes not in it, and a
     hash of this folder's sources as they stood (which tells two uncommitted states apart).  Found once for a process."""
-    global _MADE
-    if _MADE is None:
+    global _made_once
+    if _made_once is None:
         import hashlib
         import subprocess
         here = Path(__file__).resolve().parent
@@ -234,8 +234,8 @@ def made():
         h = hashlib.sha256()
         for f in sorted([*here.glob("*.py"), *here.glob("*.h")]):
             h.update(f.name.encode() + b"\0" + f.read_bytes())
-        _MADE = dict(commit=git("rev-parse", "HEAD") or None, changed=bool(git("status", "--porcelain", "--", ".")), sources=h.hexdigest()[:16])
-    return dict(_MADE)
+        _made_once = dict(commit=git("rev-parse", "HEAD") or None, changed=bool(git("status", "--porcelain", "--", ".")), sources=h.hexdigest()[:16])
+    return dict(_made_once)
 
 
 def spent(r):
