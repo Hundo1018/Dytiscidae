@@ -8,6 +8,7 @@
            One search and one seed stand behind it: the interval is of which designs were drawn, not of what another seed would have done.
            With several folders, searches of the same starts with a seed each, what each says is told side by side (`seeds`).
   foretold with upto=R: how well the search's own model, learned on the rounds before R, ranks the designs of the rounds after (`foretold`).
+  what=same other=DIR: the same search run on two machines, row by row (`same`).
   what=blocks: which blocks of the genome the worth turns on, by a regression held against designs left out (`blocks`).
   limits   of each number of the machine that `genome3.Genome.make` holds between limits (speeds, stiffness, areal mass, size, the switch):
            the share of the designs that stand at a limit or past it, among all and among each start's best tenth.  Where the best crowd a
@@ -145,6 +146,25 @@ def blocks(S, folds=5, seed=0):
     return out
 
 
+def same(S, T):
+    """Two folders of the same search (same seed, starts, designs a round, grid), run on two machines, row by row: the processor's before a
+    paid run and the card's.  dict(rows, unlike: rows whose genomes differ (then nothing else is told), worth: rows that have a worth in one
+    and not in the other, off: {number: the greatest of |one over the other - 1| among rows where both have it}, settled: rows whose parts
+    did not settle alike)."""
+    A = [(n, r, h, x, q) for n, k in S.kinds.items() for x, q, h, r in zip(k.X, k.Q, k.how, k.round)]
+    B = [(n, r, h, x, q) for n, k in T.kinds.items() for x, q, h, r in zip(k.X, k.Q, k.how, k.round)]
+    out = dict(rows=(len(A), len(B)), unlike=sum(a[:3] != b[:3] or not np.allclose(a[3], b[3], atol=1e-4) for a, b in zip(A, B)) + abs(len(A) - len(B)))
+    if out["unlike"]:
+        return out
+    out["worth"] = sum((a[4].get("worth") is None) != (b[4].get("worth") is None) for a, b in zip(A, B))
+    out["settled"] = sum(a[4].get("settled") != b[4].get("settled") for a, b in zip(A, B))
+    out["off"] = {}
+    for f in (*v3.t3.FIVE, "worth"):
+        v = [abs(a[4][f] / b[4][f] - 1) for a, b in zip(A, B) if a[4].get(f) and b[4].get(f)]
+        out["off"][f] = (float(max(v)), len(v)) if v else (None, 0)
+    return out
+
+
 def seeds(V):
     """Of several searches of the same starts, each with a seed of its own (`versus` of each): for every start and for all, the difference of
     the medians in each search, and whether every one of them lies on the same side of nothing.  This, not the interval inside one search,
@@ -156,6 +176,13 @@ def seeds(V):
 if __name__ == "__main__":
     arg = sys.argv[1:]
     folders, k = [a for a in arg if "=" not in a], dict(a.split("=") for a in arg if "=" in a)
+    if k.get("what") == "same":
+        r = same(v3.Search(folders[0]), v3.Search(k["other"]))
+        print(f"rows {r['rows'][0]} and {r['rows'][1]}; {r['unlike']} are not the same design in the same place")
+        if not r["unlike"]:
+            print(f"  a worth in one and none in the other: {r['worth']}; parts that settled in one and not in the other: {r['settled']}")
+            print("  greatest difference of a number where both have it: " + "; ".join(f"{f} {v[0]:.4f} ({v[1]} rows)" if v[1] else f"{f} - (0 rows)" for f, v in r["off"].items()))
+        sys.exit()
     if k.get("what") == "blocks":
         B = blocks(v3.Search(folders[0]))
         names = list(next(iter(B.values()))["by"])
