@@ -61,6 +61,34 @@ jobs:
               PYTHONPATH=. python "tests/test_$s.py"
           done
 
+  field:
+    name: the 3D field line (flow, trial, search, surface, attitude)
+    runs-on: ubuntu-latest
+    env:
+      MUJOCO_GL: disable
+      OMP_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: install numpy and scipy
+        # the flow's kernel is compiled by the runner's own gcc; no card is needed
+        run: python -m pip install --quiet numpy scipy
+
+      - name: the constants' table is what the code says, and none has come without a reason
+        run: PYTHONPATH=. python tests/test_field_constants.py
+
+      - name: the suites of the 3D line
+        # not in any check until 2026-12-26, though none of them needs a card
+        run: |
+          set -e
+          for s in attitude3 evolve3 observe3 flow3 surf3 cross3; do
+              echo "=== tests/test_$s.py ==="
+              PYTHONPATH=. python "tests/test_$s.py" | tail -3
+          done
+
   learner:
     name: shared PPO learner
     runs-on: ubuntu-latest

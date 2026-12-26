@@ -75,7 +75,10 @@ stopping are withdrawn.
 | `test_fluid_jit.py` | MuJoCo and numba (the compiled CPU fluid step, on by default since 2026-12-19, `DYTISCIDAE_FLUID_JIT=0` for numpy; skips without numba), no GPU, about 35 s |
 
 `tools/suite_probe.py --all` re-measures this. `.github/workflows/checks.yml`
-runs the first three rows; `test_search.py` is not in CI.
+runs the first three rows; `test_search.py` is not in CI. The 3D field line's
+suites (`tests/test_{attitude3,evolve3,observe3,flow3,surf3,cross3}.py`, numpy
+and scipy and a C compiler, no GPU) and `tests/test_field_constants.py` are a
+job of their own there since 2026-12-26.
 
 `MUJOCO_GL` by purpose (probed 2026-10-31 on this machine): tests and tools set
 `MUJOCO_GL=disable` (MuJoCo 3.15 imports a renderer at `import mujoco`). The

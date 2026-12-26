@@ -21,6 +21,11 @@ is set here.
   reported, is the work itself and stays.
 - Check as much as it takes when a bug is hard to reproduce, when physics,
   scoring or a comparability boundary changes, and before anything is paid for.
+- Before a run is paid for, the same driver and the same bars run once on the
+  processor at a small grid, and what each bar is held against is traced to
+  the command that wrote it. In December five bars were rewritten after a paid
+  run failed them, and about 57 % of what was spent was later void
+  (`docs/CHOICES_3D_2612.md`).
 - Something the user will look at (a film, a figure, a report): look at it
   yourself, fix what is worst, two rounds at most. Then say what is still weak
   and what could not be checked.
