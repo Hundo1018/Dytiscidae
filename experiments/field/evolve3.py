@@ -50,6 +50,7 @@ BEATS = dict(t3.BEATS)                                              # the beats 
 SETTLE = dict(air=(2 * t3.KEEP, 14), held=(2 * t3.KEEP, 14), swim=(2 * t3.KEEP, 20))      # (least, most) beats each part is run for until its reading stands still (`trial3.beat_by_beat`).  The least is what
                                                                     # `trial3.enough` asks; the most is what a design may cost, not a reading's length: one that has not settled by then has no number.
                                                                     # A machine let go gathers speed for longer than a held one's flow takes to form (two starts at 8 cells still drifted after 6 beats, 2026-12-26), hence 20.  Typed until designs' own series say how long it takes.
+STEER = True                                                        # whether a design is let go in air with its attitude free and sent where to go (`trial3.flown`): since 2026-12-26 (the user: a machine that is not asked to hold itself and go where it is sent has not been asked to fly)
 CELLS, TIP = t3.CELLS, t3.TIP                                       # the grid and the step of the search's trial: the trial's own; a run on the processor before a paid one sets a coarser grid (`cells=`), and its folder is not gone on with at another
 AGAIN = 4                                                           # designs of every round that are tried once more with half the step, drawn among those that have a worth: the check on the
                                                                     # step that rides along with the search in place of a paid run of its own (CLAUDE.md, measurement rule 11).  Four of a
@@ -62,7 +63,7 @@ def stale(q):
     (`trial3.trial` stamps them since 2026-12-26): such a row is not ranked with ones that were, nor taken to the water's surface by what it
     says of the air."""
     r = q.get("read") or {}
-    return r.get("beats") != {k: list(map(float, v)) for k, v in BEATS.items()} or r.get("settle") != {k: list(map(float, v)) for k, v in SETTLE.items()} or r.get("cells") != float(CELLS) or r.get("tip") != float(TIP) or r.get("thin") != g3.THIN
+    return r.get("beats") != {k: list(map(float, v)) for k, v in BEATS.items()} or r.get("settle") != {k: list(map(float, v)) for k, v in SETTLE.items()} or r.get("cells") != float(CELLS) or r.get("tip") != float(TIP) or r.get("thin") != g3.THIN or bool(r.get("steer")) != STEER
 
 
 GUIDED = 0.15                                                       # of a guided draw's squared length, the share along the way it was given (RESULT_OBSERVE3.md: of 0.5, 0.3, 0.15 the one that cost nothing with a useless way)
@@ -177,10 +178,10 @@ class Normal:
 SLOPE = np.zeros((5, g3.MACHINE))
 SLOPE[0, [0, 4]] = SLOPE[3, [1, 4]] = SLOPE[4, [1, 4]] = 2 * 0.15, 2 * 0.08
 SLOPE[1, 0], SLOPE[2, 1] = -0.15, 0.15
-_BLOCK = [*g3.BLOCKS, "air", "water", "hard", "mass", "size", "surface_delay", "surface_middle", "surface_sharp", "surface_phase"]
+_BLOCK = [*g3.BLOCKS, "air", "water", "hard", "mass", "size", "surface_delay", "surface_middle", "surface_sharp", "surface_phase", "steer_band"]
 # and that what is done in water does not change what happens in air, nor the other way round, and that how the drives change at the water's
 # surface changes neither: the blocks each of the five can depend on
-SEES = [[i for i, b in enumerate(_BLOCK) if not b.startswith(("water" if c < 2 else "air", "surface"))] for c in range(5)]
+SEES = [[i for i, b in enumerate(_BLOCK) if not b.startswith(("water" if c < 2 else "air", "surface", "steer"))] for c in range(5)]
 
 
 class Library(Normal):
@@ -516,7 +517,7 @@ class Search:
         bar = [None if h.startswith("control") else bars[n] for n, h, _ in jobs]                   # (the control learns from nothing, so it pays for everything)
         shore = [bars[n][1] if bars[n] else None for n, _, _ in jobs] if surface else None
         seen = {}                                                   # all that the round's runs counted, at every look: kept beside the rows (CLAUDE.md, measurement rule 12)
-        Q = (try_(jobs, bar, shore, surface) if surface else try_(jobs, bar)) if try_ else t3.trial(D, b, cells=CELLS, tip=TIP, bar=bar, say=True, beats=BEATS, settle=SETTLE, looks=lambda i, part, a: seen.update({f"{i}_{part}_{k}": v for k, v in a.items()}), **(dict(parts=("air", "water", "cross"), shore=shore, beach=surface) if surface else {}))
+        Q = (try_(jobs, bar, shore, surface) if surface else try_(jobs, bar)) if try_ else t3.trial(D, b, cells=CELLS, tip=TIP, bar=bar, say=True, beats=BEATS, settle=SETTLE, steer=STEER, looks=lambda i, part, a: seen.update({f"{i}_{part}_{k}": v for k, v in a.items()}), **(dict(parts=("air", "water", "cross"), shore=shore, beach=surface) if surface else {}))
         if not try_ and AGAIN:                                      # the same designs with half the step: the five numbers again, beside the first
             full = [i for i, q in enumerate(Q) if q.get("worth") is not None]
             # half of them the designs whose books stand furthest from the round's (`trial3.ledger`: work spent over work handed to the fluid),
@@ -526,12 +527,12 @@ class Search:
             rest = [i for i in full if i not in first]
             some = sorted(first + (self.rng.choice(rest, min(AGAIN - len(first), len(rest)), replace=False).tolist() if rest else []))
             if some:
-                for i, q in zip(some, t3.trial([D[i] for i in some], b, cells=CELLS, tip=0.5 * TIP, say=True, beats=BEATS, settle=SETTLE)):
-                    Q[i]["again"] = dict({f: q.get(f) for f in (*t3.FIVE, "worth", "settled")}, tip=0.5 * TIP)
+                for i, q in zip(some, t3.trial([D[i] for i in some], b, cells=CELLS, tip=0.5 * TIP, say=True, beats=BEATS, settle=SETTLE, steer=STEER)):
+                    Q[i]["again"] = dict({f: q.get(f) for f in (*t3.FIVE, "aloft", "steer", "worth", "settled")}, tip=0.5 * TIP)
         rows, k = [], 0
         for (n, h, x), d, q in zip(jobs, D, Q):
             if "read" in q:
-                q["read"] = dict(q["read"], thin=g3.THIN)        # (of which genome the numbers were this machine: `stale`)
+                q["read"] = dict(q["read"], thin=g3.THIN, steer=bool(STEER and not try_))        # (of which genome the numbers were this machine: `stale`)
             if not try_:
                 q["cell"], (q["holes"], q["lobes"]) = s3.cell(q, d), g3.count(d)
             rows.append(dict(name=n, how=h, round=self.round, seed=self.seed, g=np.round(x, 4).tolist(), **q))
@@ -896,7 +897,7 @@ class Made:
             m = k.G.at["machine"].start
             best = np.zeros(k.G.n)
             best[m + 5:m + 9] = r.choice([-1.0, 1.0], 4) * r.uniform(1.0, 2.5, 4)
-            self.shore[n] = best, float(r.uniform(-1.4, -0.7))
+            self.shore[n] = best, float(r.uniform(-1.4, -0.7)), slice(m + 5, m + 9)
         for n, k in kinds.items():
             g, h = np.zeros((5, k.G.n)), np.zeros((5, k.G.n))
             for c, (loss, up) in enumerate(((0.1, 1), (0.6, 1), (0.2, 1), (0.7, -1), (0.2, 1))):
@@ -913,8 +914,7 @@ class Made:
 
     def leave(self, n, x, q):
         """What a design leaves the water by: 1 and more only near its start's best surface numbers."""
-        best, low = self.shore[n]
-        m = slice(len(x) - 4, len(x))
+        best, low, m = self.shore[n]
         return float(np.exp(low + 0.9 - 0.25 * ((x[m] - best[m]) ** 2).sum() + 0.3 * np.log(max(q["lift_weight"], 1e-6)) + 0.03 * self.rng.normal()))
 
     def __call__(self, jobs, bar, shore=None, beach=None):

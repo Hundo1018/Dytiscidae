@@ -102,7 +102,7 @@ class Run:
             if D.turn:                                              # the root goes round, so much a beat
                 self.B.bodies[i, 6] = 2 * np.pi * D.turn / float(self.T[i])
         self.every = 2 ** (len(levels) - 1)                         # steps of the finest level a step of the coarsest
-        self.log, self.shape, self.at, self.gone = [], [], [], []
+        self.log, self.shape, self.at, self.gone, self.stood = [], [], [], [], []      # (stood: `machine3.Batch.stands` at every look)
 
     @staticmethod
     def viscosity(D, medium, cells, T):
@@ -139,6 +139,7 @@ class Run:
                 self.log.append(self.B.read())
                 self.at.append(self.B.fl.steps)
                 self.gone.append(self.B.going())
+                self.stood.append(self.B.stands())
                 if shapes:
                     self.shape.append(self.b.get(self.B.S[self.B.cur][:, :3]).copy())
                 if each is not None and (now - start) % look == 0:
@@ -152,18 +153,30 @@ class Run:
         look = max(1, int(round(self.T.min() / self.looks / self.every))) * self.every
         return self.to(int(self.B.fl.steps) + int(np.ceil(beats * self.T.max() / look)) * look, shapes=shapes)
 
-    def free(self, mass, held=None, axes=(1, 0, 1), pull=None, only=None):
-        """Let every machine go where its strokes take it (``only``: these), its attitude held.  ``mass``: of each whole machine, kg, over that
+    def free(self, mass, held=None, axes=(1, 0, 1), pull=None, only=None, turn=(0, 0, 0), weight=None):
+        """Let every machine go where its strokes take it (``only``: these).  ``mass``: of each whole machine, kg, over that
         of the fluid its body pushes aside; the fluid inside the body's skin goes along by itself.  ``held``: see `machine3.Batch.free`, one for
-        all or one each; `HOLD` if not given.  ``pull``: a steady force on each, N."""
+        all or one each; `HOLD` if not given.  ``pull``: a steady force on each, N.  Its attitude is held unless ``turn`` names axes it may
+        turn about; then ``weight`` is the acceleration of the pull that is its weight, m/s2 [3] each (the sheets' share of the weight
+        turns the machine from where they are), and the body's own mass is taken to lie evenly in its ellipsoid."""
         held = np.broadcast_to(HOLD if held is None else held, len(self.jobs))
         for d, (D, medium) in enumerate(self.jobs):
             if only is not None and d not in only:
                 continue
             dx, dt, rho = d3.units(D, medium, self.cells, self.T[d])
             f = (0, 0, 0) if pull is None else np.asarray(pull[d], float) * dt ** 2 / (rho * dx ** 4)
-            self.B.free(d, max(mass[d], 0.0) / (rho * dx ** 3), held[d], axes, f)
+            w = (0, 0, 0) if weight is None else np.asarray(weight[d], float) * dt ** 2 / dx
+            a, b, c = np.array(D.body) * self.cells                # the body's half axes, cells; it leans about y, which leaves its moment about y as it is
+            co, si = np.cos(D.lean) ** 2, np.sin(D.lean) ** 2
+            shape = np.array([(b * b + c * c) * co + (a * a + b * b) * si, a * a + c * c, (a * a + b * b) * co + (b * b + c * c) * si]) / 5.0
+            self.B.free(d, max(mass[d], 0.0) / (rho * dx ** 3), held[d], axes, f, turn=turn, shape=shape, weight=w)
         return self
+
+    def pitch(self, d):
+        """How far machine ``d`` has pitched about y at every look, radians, and what its drives were asked for there (the shift of its
+        flaps' middle, radians, and how much wider they flap): [look, 3]."""
+        q = np.array([s[d] for s in self.stood])
+        return np.stack([2 * np.arcsin(np.clip(q[:, 2], -1, 1)), q[:, 7], q[:, 8]], 1)
 
     def pace(self, d, beats=1.0, end=None, since=0):
         """Mean velocity of a free machine over its last ``beats`` (`span`), m/s [3]."""

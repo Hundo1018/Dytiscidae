@@ -32,7 +32,7 @@ import trial3 as t3                                                 # noqa: E402
 
 BLOCKS = dict(edge=35, holes=15, plan=3, bulge=20, form=4, mass=12, stiff=14, mount=7, air_root=10, water_root=10, air_act=45, water_act=45)
 THIN = 3.0                                                          # a plate's bending stiffness is E t^3 / 12 (1 - nu^2) and its mass a unit of area rho t (Kirchhoff plate; Timoshenko and Woinowsky-Krieger, Theory of Plates and Shells, 1959): the power of the one over the other
-MACHINE = 9                                                         # log speed in air, in water, log stiffness, log mass, log wing length; at the surface: log delay, middle and sharpness of the change of drives, phase at the start
+MACHINE = 10                                                        # log speed in air, in water, log stiffness, log mass, log wing length; at the surface: log delay, middle and sharpness of the change of drives, phase at the start
 
 
 def bumps(n, u):
@@ -120,6 +120,7 @@ class Genome:
         D.hard *= np.exp(0.4 * np.clip(m[2], -10, 10))
         D.areal *= np.exp(0.15 * np.clip(m[3], -6, 6))
         D.size *= np.exp(0.08 * np.clip(m[4], -5, 5))
+        D.band = float(t3.FLOWN["band"] * np.exp(0.25 * np.clip(m[9], -4, 4)))        # how fast it means to answer when it is flown free: a share of its beat's frequency (`trial3.flown`), 0.037 to 0.27
         D = t3.carry(D)                                             # the same body, in lengths of the new wing
         for k, q in enumerate(D.skins):
             self._skin(D, k, q, g)

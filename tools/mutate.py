@@ -220,7 +220,7 @@ MUTATIONS: tuple = (
     Mutation(
         id='evolve3-the-models-of-the-five-numbers-look-at-the-surfaces-numbers',
         path='experiments/field/evolve3.py',
-        find='if not b.startswith(("water" if c < 2 else "air", "surface"))] for c in range(5)]',
+        find='if not b.startswith(("water" if c < 2 else "air", "surface", "steer"))] for c in range(5)]',
         replace='if not b.startswith("water" if c < 2 else "air")] for c in range(5)]',
         defect="the models of lift, speed and the rest take the numbers that only say how the drives change at the water's surface for causes of what happens in air and in water",
         suites=('test_evolve3::test_the_models_slope_and_what_it_may_look_at',), item="3D search"),
@@ -528,8 +528,8 @@ MUTATIONS: tuple = (
     Mutation(
         id='evolve3-the-search-reads-fixed-beats-again',
         path='experiments/field/evolve3.py',
-        find='beats=BEATS, settle=SETTLE, looks=',
-        replace='beats=BEATS, looks=',
+        find='beats=BEATS, settle=SETTLE, steer=STEER, looks=',
+        replace='beats=BEATS, steer=STEER, looks=',
         defect="the search runs every part for a number of beats somebody chose, settled or not",
         suites=('test_evolve3::test_the_search_reads_a_lift_that_has_settled',), item="3D search"),
     Mutation(
@@ -890,6 +890,13 @@ MUTATIONS: tuple = (
         defect="the body turns and its wings stay where they were: the rows that ride on it do not go round with it",
         suites=("test_turn3::test_a_plate_in_a_stream_turns_about_its_pivot_as_its_centre_of_pressure_has_it",), item="3D flow"),
     Mutation(
+        id="trial3-what-it-does-whatever-it-is-told-counts-as-steering",
+        path="experiments/field/trial3.py",
+        find="    return float(0.5 * ((v[1] - v[0]) - (v[2] - v[1])) / seconds / G)",
+        replace="    return float((v[1] - v[0]) / seconds / G)",
+        defect="a machine that falls, drifts or is blown the way it was first sent is said to have gone where it was told",
+        suites=("test_evolve3::test_a_machine_is_steered_only_by_what_it_does_because_it_was_told",), item="3D search"),
+    Mutation(
         id="evolve3-a-loose-tip-stays",
         path="experiments/field/genome3.py",
         find='            D.act[medium][k] += 0.08 * at(medium + "_act").reshape(3, 3, 5)\n        trim(q)\n',
@@ -899,7 +906,7 @@ MUTATIONS: tuple = (
     Mutation(
         id="evolve3-the-model-sees-water-in-air",
         path="experiments/field/evolve3.py",
-        find='if not b.startswith(("water" if c < 2 else "air", "surface"))] for c in range(5)]',
+        find='if not b.startswith(("water" if c < 2 else "air", "surface", "steer"))] for c in range(5)]',
         replace='if not b.startswith("surface")] for c in range(5)]',
         defect="the model takes what is done in water for a cause of what happens in air",
         suites=("test_evolve3::test_the_models_slope_and_what_it_may_look_at",), item="3D search"),

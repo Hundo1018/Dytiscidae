@@ -75,6 +75,20 @@ def test_a_lighter_wing_is_a_thinner_one():
         check("  and of six designs drawn at random none is stiffer anywhere than its mass there allows", worst < 1e-9, f"{worst:.1e}")
 
 
+def test_a_machine_is_steered_only_by_what_it_does_because_it_was_told():
+    T = 0.1
+    check("one that drifts on at the speed it had, and one that gains speed the same way whatever it is told, are not steered",
+          t3.sent([1.0, 1.0, 1.0], T) == 0.0 and abs(t3.sent([0.0, 1.0, 2.0], T)) < 1e-12, f"{t3.sent([1.0, 1.0, 1.0], T)}, {t3.sent([0.0, 1.0, 2.0], T)}")
+    a = t3.sent([0.0, 1.0, 0.0], T)
+    check("one that gains 1 m/s where it is sent and loses it again when sent back is steered by 1 m/s in that time, in g; one that goes the other way by as much less than nothing",
+          abs(a - 1.0 / T / t3.G) < 1e-12 and abs(t3.sent([0.0, -1.0, 0.0], T) + a) < 1e-12, f"{a:.3f} g")
+    five = dict(zip(t3.FIVE, (1.5, 0.3, 0.5, 0.05, 1.0)))
+    plain, best, none, half = t3.worth(dict(five)), t3.worth(dict(five, aloft=1.0, steer=0.3)), t3.worth(dict(five, aloft=1.0, steer=None)), t3.worth(dict(five, aloft=0.5, steer=None))
+    check("a design that was flown free counts for how long it stayed aloft and for how it was steered: steered beats aloft and not steered, which beats one that came down half way; "
+          "what went against its sending counts as not steered, no less",
+          best > none > half > 0 and t3.worth(dict(five, aloft=1.0, steer=-0.2)) == none and t3.worth(dict(five, aloft=1.0, steer=0.6)) > best, f"{best:.3f} > {none:.3f} > {half:.3f}; unflown {plain:.3f}")
+
+
 def test_openings_are_counted_and_loose_pieces_taken_away():
     G = g3.Genome("bat")
     x = np.zeros(G.n)
@@ -217,7 +231,7 @@ def test_the_search_reads_a_lift_that_has_settled():
         went = "went on"
     finally:
         v3.t3.trial = was
-    now = dict(beats={k: list(v) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN)
+    now = dict(beats={k: list(v) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEER)
     check("a folder whose designs do not say what beats they were read over is not gone on with: nothing is tried, and the reason is told",
           "other beats" in went and not seen and v3.stale({}) and v3.stale(dict(read=dict(beats=dict(v3.s3.SHORT)))) and not v3.stale(dict(read=now)) and v3.stale(dict(read=dict(beats={k: list(v) for k, v in v3.BEATS.items()}))), went[:60])
     check("nor one read on another grid, with another step, or of a genome that tied stiffness to mass otherwise",

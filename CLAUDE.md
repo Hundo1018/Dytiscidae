@@ -76,7 +76,7 @@ stopping are withdrawn.
 
 `tools/suite_probe.py --all` re-measures this. `.github/workflows/checks.yml`
 runs the first three rows; `test_search.py` is not in CI. The 3D field line's
-suites (`tests/test_{attitude3,evolve3,observe3,flow3,surf3,cross3}.py`, numpy
+suites (`tests/test_{attitude3,evolve3,observe3,flow3,turn3,surf3,cross3}.py`, numpy
 and scipy and a C compiler, no GPU) and `tests/test_field_constants.py` are a
 job of their own there since 2026-12-26.
 

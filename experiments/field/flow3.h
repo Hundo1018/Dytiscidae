@@ -556,7 +556,11 @@ HD V3 about(V3 q, V3 a, float w) { float c = cosf(w), s = sinf(w); return c * q 
 // and of one that is free to turn (2026-12-26): its attitude, a unit quaternion's vector (3) and its scalar less one (so that zeros are no turn at all);
 // its rate of turn, radians a step, about the box's axes (3); the moment of momentum about its own middle that is owed it (3); 1 if it may turn at all
 //   QN: numbers of `q` a design;  SNN: of `sn` a sheet (6 x 6 and the sheet's mass times where it is from the body);  LN: of `last`;  AN: of `acc`
-enum { BN = 27, QN = 24, SNN = 39, LN = 15, AN = 27 };
+// and what its drives are asked for beside their beat (2026-12-26; `steer`): the middle of every held sheet's flap is shifted by [27] radians,
+// and the flap is [28] more than one times what its table has
+// [29 ..]: what `steer` keeps of the beat it is in (steps, and the sums of its pitch, its speed ahead and upward), the mean pitch of the beat before,
+// what it asks for until the next beat is over (shift, widening), and 1 once a beat has been read
+enum { BN = 37, QN = 34, SNN = 39, LN = 15, AN = 27 };
 HD float slope(const float* sn, int s, int k) { return sn[SNN * s + 6 * (k / 3) + k % 3]; }          // of sheet s, what it takes along row k % 3 for the body's going along k / 3
 HD int turns(const float* B) { return B[26] > 0.5f; }
 HD V3 attitude(const float* B, V3 x) { V3 u = v3(B[16], B[17], B[18]), t = 2.0f * cross(u, x); return x + (1.0f + B[19]) * t + cross(u, t); }
@@ -565,6 +569,7 @@ HD V3 spun(V3 x, V3 w) { float a = sqrtf(dot(w, w)); return a > 0.0f ? about(x, 
 HD V3 held(const Shell& H, const float* P, int n, const float* B, float t) {
     V3 o = v3(H.root[0], H.root[1], H.root[2]), q = at(P + X00 * SN, n), x = q - o;
     float f = beat(H.flap, 1, H, t), l = beat(H.lead, 1, H, t);
+    if (B[27] != 0.0f || B[28] != 0.0f) f = (1.0f + B[28]) * f + B[27];
     if (f != 0.0f || l != 0.0f) q = o + about(about(x, v3(H.e1[0], H.e1[1], H.e1[2]), l), v3(H.e2[0], H.e2[1], H.e2[2]), f);
     if (B[6] != 0.0f) { V3 b = v3(B[0] - B[8], B[1] - B[9], B[2] - B[10]); q = b + about(q - b, v3(0, 0, 1), B[6] * t); }
     if (turns(B)) { V3 b = v3(B[0] - B[8], B[1] - B[9], B[2] - B[10]); q = b + spun(attitude(B, q - b), v3(B[20], B[21], B[22])); }      // as the body will stand at the step's end
@@ -1196,7 +1201,7 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
             W.T[n] = dot(a, cross(at(X, n < N ? n : 0) - o, f));
         }
         SYNC
-        float flap = gather(W.T, W.T) * (beat(H.flap, 1, H, t + tick) - beat(H.flap, 1, H, t));
+        float flap = gather(W.T, W.T) * (1.0f + B[28]) * (beat(H.flap, 1, H, t + tick) - beat(H.flap, 1, H, t));
         float carry = gather(Z + 2 * SN, W.T), all = gather(Z, W.T) - carry, spin = gather(Z + SN, W.T) * B[6] * tick, lead = all - flap - spin, net = all, pos = (flap > 0 ? flap : 0) + (lead > 0 ? lead : 0) + (spin > 0 ? spin : 0);
         PAR(n, 1) { addl(out, (i64)(pos * QF)); addl(out + 1, (i64)(net * QF)); }
         SYNC
@@ -1339,6 +1344,33 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
 //   that is its weight (3), three that are free
 //   sn [SHEETS][SNN]: what `shell_step` found of each sheet
 //   last [6]: what the sums were: the sheets' (3), the body's (3)
+// What a machine that is free to pitch asks of its drives, a step: the plainest rule that holds an attitude and goes where it is told.
+// Up is against its weight (q[18 ..]), ahead is what a pitch about +y leans the lift towards (y cross up).
+//   the pitch it wants:  q[23] (its speed ahead - q[25] the speed asked for), no further than q[30] either way
+//   the shift of the flaps' middle:  q[21] (its pitch - the pitch it wants) + q[22] its rate of pitch, no further than q[28]
+//   more or less flap:  q[24] (its speed upward - q[26] the speed asked for), no further than q[29]
+//   each from where the machine is in trim, as it was read while held: q[32] the shift at which nothing pitches it, q[31] the widening at which it carries itself and no more
+// It goes by the mean of a whole beat (q[33] steps) and asks once a beat: within a beat a light body rocks against its own wings by more
+// than it pitches from beat to beat, and drives that answered that would beat against themselves (the hawkmoth start, 2026-12-26: its body
+// rocked 0.4 radians a beat to and fro and the shift asked for swung from one end of its reach to the other in every beat).  The rate of
+// pitch is the change of that mean from one beat to the next.  The drives go a share q[27] of the way to what is asked in every step, so
+// that nothing jumps.  The gains carry the signs: which way a shifted flap pitches this machine is read of the machine itself before it is
+// let go (`trial3.flown`).
+HD float kept_in(float x, float most) { return x > most ? most : x < -most ? -most : x; }
+HD void steer(const float* q, float* B, const float* far) {
+    V3 g = v3(q[18], q[19], q[20]);
+    float gn = sqrtf(dot(g, g));
+    V3 up = gn > 0.0f ? (-1.0f / gn) * g : v3(0, 0, 1), ahead = v3(up.z, 0.0f, -up.x), v = v3(B[3] - far[0], B[4] - far[1], B[5] - far[2]);
+    B[29] += 1.0f; B[30] += 2.0f * asinf(kept_in(B[17], 1.0f)); B[31] += dot(v, ahead); B[32] += dot(v, up);
+    if (B[29] >= q[33]) {                                      // a beat is over: what it did in it, and what it asks for through the next
+        float n = B[29], pitch = B[30] / n, rate = B[36] > 0.5f ? (pitch - B[33]) / n : 0.0f, want = kept_in(q[23] * (B[31] / n - q[25]), q[30]);
+        B[34] = kept_in(q[32] + q[21] * (pitch - want) + q[22] * rate, q[28]);
+        B[35] = kept_in(q[31] + q[24] * (B[32] / n - q[26]), q[29]);
+        B[33] = pitch; B[36] = 1.0f; B[29] = B[30] = B[31] = B[32] = 0.0f;
+    }
+    if (B[36] < 0.5f) { B[34] = kept_in(q[32], q[28]); B[35] = kept_in(q[31], q[29]); }       // its first beat: as it is in trim
+    B[27] += q[27] * (B[34] - B[27]); B[28] += q[27] * (B[35] - B[28]);
+}
 HD void body_step(const Level& L, const Sym& Y, i64 base, const char* buf, const float* q, float* B0, const float* bm, int stride, int marks, const float* sn, const i64* o, const i64* bo, i64* last, const float* far, i64* acc) {
     float B[BN];
     for (int c = 0; c < BN; c++) B[c] = B0[c];
@@ -1474,6 +1506,7 @@ HD void body_step(const Level& L, const Sym& Y, i64 base, const char* buf, const
             if (B[15] > 0.5f) { v = v3(0, 0, 0); B[11] = B[12] = B[13] = 0.0f; }
             B[3] = v.x; B[4] = v.y; B[5] = v.z;
         }
+        if (q[27] > 0.0f) steer(q, B, far);                    // (one that may not pitch still widens its flaps to rise)
         B[14] = since < 2.0f ? since + 1.0f : since;
         for (int c = 0; c < BN; c++) B0[c] = B[c];
     }
