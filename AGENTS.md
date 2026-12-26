@@ -37,6 +37,14 @@ is set here.
   list it). Other work worth doing goes in a list at the end and is left alone.
 - Given a goal and a way to score it, choose the method yourself. Ask when the
   goal is unclear, when money is to be spent, or when a step cannot be undone.
+- Before writing a method, find out what exists (the user, 2026-12-26). State
+  the problem from first principles, look up how it is solved now, name the
+  candidates and why one is taken, and use a library that is already tested
+  where one does the job; write your own only for what none does, and say
+  which part that is. The 3D search's optimiser and its surrogate model were
+  written by hand with no such look and held against nothing but a random
+  control (`docs/CHOICES_3D_2612.md`); `CLAUDE.md` "Before adding anything"
+  asks the same of this repository's own code.
 - A paid measurement is not the way to every decision (the user, 2026-12-26).
   First: can the stored data answer it, can a rule decide it as the run goes,
   does the result turn on it at all? Ask for money when none of these does.
