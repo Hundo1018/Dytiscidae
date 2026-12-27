@@ -5,6 +5,7 @@
                                                                                               # the estimate against the flow (PREREG_OBSERVE3.md, 2)
     python experiments/field/observe3.py parts TRY.json OUT.json [lengths=1.0]                 # after `try`: its estimated slope taken apart by group of numbers, in the flow
     python experiments/field/observe3.py open NAME OUT.json [cells=12]                        # the opening the maps like best against the same elsewhere
+    python experiments/field/observe3.py edge NAME OUT.json [cells=12] [picked=4] [step=2] [alike=1]    # the outline moved where the maps like it best, against moves drawn by lot
     python experiments/field/observe3.py made OUT.json [seeds=8] [rounds=12]                  # the guided draw on made-up landscapes (PREREG_OBSERVE3.md, 3)
     python experiments/field/observe3.py tell OUT.json [OUT.json ...]                         # read what `try` or `pilot` wrote
     python experiments/field/observe3.py pilot DIR OUT.json [elites=20] [random=10] [cells=48] [seconds=S]    # `try` for the best of a search's archive, on the card
@@ -764,6 +765,38 @@ def try_open(G, x0, b, cells=12.0, beats=None, seed=0, others=3, say=True):
                 holes=[g3.count(G.make(x))[0] for x in X], candidates=[dict(sheet=c["sheet"], at=c["at"], radii=c["radii"], gain=c["gain"]) for c in C])
 
 
+def try_edges(G, x0, b, cells=12.0, beats=None, seed=0, picked=4, step=2.0, say=True, alike=False):
+    """In the flow: the outline moved where the maps of one watched run say it gains most (`edges`: out where more material next to the edge
+    is foretold to gain, in where the material at the edge is foretold to cost), against as many moves of the same size whose place and
+    way are drawn by lot (``alike``: each of them adding material if the picked move beside it adds, taking if it takes, so that what is
+    compared is where, not whether).  What decides is what the flow then reads of each, not what was foretold."""
+    rng = np.random.default_rng(seed)
+    x0 = np.asarray(x0, float)
+    T0, seen = observe([G.make(x0)], b, cells, some=[0], beats=beats, say=say)
+    C = edges(G, x0, take_away(seen[0], T0[0]), cells, most=picked, step=step)
+    if not C:
+        return dict(name=G.name, cells=cells, none="the maps find no move of the outline that is foretold to gain")
+    base = d3.machine(G.make(x0), "air", cells, (0, 0, 0))["sheets"]
+    lots, area = [], []
+    for _ in range(400):
+        if len(lots) == len(C):
+            break
+        y, i = x0.copy(), int(rng.integers(G.own))
+        y[G.at[i, "edge"].start + int(rng.integers(35))] += float(rng.choice([step, -step]))
+        sh = d3.machine(G.make(y), "air", cells, (0, 0, 0))["sheets"][i]
+        more = np.asarray(sh.mk, float) - np.asarray(base[i].mk, float) if (sh.n1, sh.n2, tuple(sh.q)) == (base[i].n1, base[i].n2, tuple(base[i].q)) else None
+        if alike and more is not None and (more.sum() > 0) != C[len(lots)]["grow"]:      # ``alike``: a move by lot adds material where the picked one it stands beside adds, and takes where it takes
+            continue
+        if more is not None and np.abs(more).sum() > 0:               # (as `edges` asks of its own: a move that shows the solver nothing else is no move)
+            lots.append(y)
+            area.append(float(more.sum() * (G.make(x0).size / cells) ** 2))
+    X = [x0] + [c["x"] for c in C] + lots
+    Q = t3.trial([G.make(x) for x in X], b, cells, parts=("air", "water"), beats=no_swim(beats), say=say)
+    N = [None if raw(q) is None else numbers(raw(q)).tolist() for q in Q]
+    return dict(name=G.name, cells=cells, step=step, numbers=N, kinds=["base"] + ["picked"] * len(C) + ["lot"] * len(lots),
+                picked=[dict(sheet=c["sheet"], at=c["at"], grow=c["grow"], foretold=c["gain"], area=c["area"]) for c in C], lots=area)
+
+
 # ---------------------------------------------------------------- the guided draw on made-up landscapes
 def made_slope(made, name, x):
     """The slope of the logarithm of the worth of a made-up landscape (`evolve3.Made`) at ``x``, its noise left out."""
@@ -981,6 +1014,9 @@ if __name__ == "__main__":
             r = try_open(g3.Genome(arg[0]), np.zeros(g3.Genome(arg[0]).n), b, cells, seed=int(k.get("seed", 0)))
             Path(arg[1]).write_text(json.dumps(r))
             print(json.dumps(r, indent=1))
+        elif what == "edge":
+            r = try_edges(g3.Genome(arg[0]), np.zeros(g3.Genome(arg[0]).n), b, cells, seed=int(k.get("seed", 0)), picked=int(k.get("picked", 4)), step=float(k.get("step", 2.0)), alike=bool(int(k.get("alike", 0))))
+            Path(arg[1]).write_text(json.dumps(r))
         elif what == "pilot":
             sec, parts = seconds_on_card(int(k.get("elites", 20)), int(k.get("random", 10)), cells=cells)
             print(f"about {sec:.0f} s on the card: " + ", ".join(f"{w} {v:.0f}" for w, v in parts.items()) + "; the part with no fluid and the runs of one design alone have not been timed there", flush=True)
