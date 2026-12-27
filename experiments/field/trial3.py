@@ -492,6 +492,54 @@ def flown(R, every, designs, k, rows, band=None):
     return out
 
 
+SWUM = dict(more=0.1, shift=0.1,                                     # by what share the flaps are widened or narrowed, and by how many radians their middle is shifted either way, when a swimming machine is told something.  Typed: `FLOWN`'s own two, what a held machine in air is asked to see which way its drives work
+            send=2.0,                                               # beats it is told each thing for.  Typed
+            heed=1.0)                                               # how much of what it is told it takes.  1; 0 is the same swim with the telling left out, which must read nothing (CLAUDE.md, measurement rule 8)
+
+
+def swum(R, every, go, k):
+    """The machines of a run in water, each swimming free since step ``go`` and ``k`` beats long: does a machine go faster or slower, and
+    does it go to one side or the other, when it is told to?  A list of dicts, a machine each.
+
+    From where the run stands every machine is told to beat wider (`SWUM`'s ``more``) for ``send`` beats; the whole run is brought back
+    to where it stood (`evaluate3.Kept`) and each is told to beat narrower as long; then, from the same state again, the middle of its
+    flaps is shifted one way, and the other.  Nothing but the telling differs between the two swims of a pair, so what the machine does
+    whatever it is told (it is still gathering speed, it drifts) is in both and falls out of their difference.
+    ``faster``: `sent` of its speed along the way it swam before, told wider and told narrower, in g, and counted whichever of the two
+    made it faster (which way a drive works is the machine's own; that it works is what is asked).  ``veer``: the same of its speed
+    across that way (in the plane its images leave it), with the flaps' middle shifted either way.  None where the machine was not
+    swimming (no speed to tell a way by): no reading, which is not a reading of nothing.  ``paces``: the speeds themselves, m/s.
+    The run is left where it stood before any telling."""
+    S, t0 = SWUM, int(R.B.fl.steps)
+    at = lambda d, beats: t0 + R.own(d, beats)
+    before = [np.asarray(R.pace(d, 1.0, float(k), go), float) for d in every]
+    marks = {m for d in every for m in R.span(d, 1.0, S["send"], t0)}
+    last, K, got = max(at(d, S["send"]) for d in every), R.mark(), {}
+    for name, (shift, more) in (("faster", (0.0, S["more"])), ("veer", (S["shift"], 0.0))):
+        for sign in (1.0, -1.0):
+            K.back()
+            then = {}
+            for d in every:
+                for j in range(1, 9):                               # asked for over half a beat, in eight parts, so that nothing jumps
+                    then.setdefault(at(d, 0.5 * j / 8), []).append(lambda d=d, f=sign * S["heed"] * j / 8, shift=shift, more=more: R.B.ask(d, f * shift, f * more))
+            R.to(last, sorted(marks | set(then)), then)
+            got[name, sign] = [np.asarray(R.pace(d, 1.0, S["send"], t0), float) for d in every]
+    K.back()
+    out = []
+    for d in every:
+        D, medium = R.jobs[d]
+        dx, dt, _ = d3.units(D, medium, R.cells, R.T[d])
+        seconds, speed = S["send"] * float(R.T[d]) * dt, float(np.linalg.norm(before[d]))
+        if not np.isfinite(speed) or speed <= 0:
+            out.append(dict(faster=None, veer=None, paces=None))
+            continue
+        way = before[d] / speed
+        side = np.array([way[2], 0.0, -way[0]])
+        v = {name: [float(before[d] @ to), float(got[name, 1.0][d] @ to), float(got[name, -1.0][d] @ to)] for name, to in (("faster", way), ("veer", side))}
+        out.append(dict(faster=abs(sent(v["faster"], seconds)), veer=abs(sent(v["veer"], seconds)), paces=v, seconds=seconds))
+    return out
+
+
 def kept(R, d, k, since=0, pace=False):
     """What machine ``d`` did in each of its ``k`` beats, to be read again another way without being run again (CLAUDE.md, measurement rule 12):
     dict(force N [k, 3], moment N m [k, 3] (`twist`), watt [k], and with ``pace`` its velocity m/s [k, 3])."""
@@ -594,6 +642,9 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=None, parts=("air", "water"), b
                         if T[i]["speed"] is not None:
                             dx, dt, _ = d3.units(designs[i], "water", cells, R.T[d])
                             T[i]["cells_a_step"] = T[i]["speed"] * dt / dx
+                    if steer:                                       # told to go faster and slower, to one side and the other
+                        for d, q in enumerate(swum(R, every, go, k)):
+                            T[at[d]]["swum"] = q
                 for d, i in enumerate(at):
                     raw(d, i, "water")
             elif medium == "air":

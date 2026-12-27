@@ -559,6 +559,87 @@ def test_a_draw_that_cannot_be_built_is_mended_before_the_trial():
     check("a cut that cannot be made after three tries is left out, and is no longer called one", asked[1][0] == "model" and not asked[1][1].any() and n == 2, f"{asked[1][0]} {n}")
 
 
+def test_a_start_carries_the_shape_the_flow_kept_and_its_rows_say_which():
+    """`evolve3.Search.reshape` with a made-up `observe3.grow`: one start's changes read better every round, the other's never."""
+    import tempfile
+    names = ["alcid", "hawkmoth"]
+    S = v3.Search(tempfile.mkdtemp(), names, seed=5)
+    made = v3.Made(S.kinds, 5)
+    calls = []
+
+    def grow(G, x, b, cells, rounds=1, each=4, seed=0, free=None, tally=None, say=False, **k):
+        keeps = G.name == "hawkmoth"
+        calls.append((G.name, None if free is None else float(np.mean(free)), {a: list(v) for a, v in tally.items()}, each))
+        for a in (("load", "more"), ("lot", "less")):               # as `observe3.grow` does: it counts what it tried in the count it was given
+            tally.setdefault(a, [0, 0])[1] += 1
+        moves = [dict(source="load", way="more", better=keeps, numbers=[0, 0, 0, 0.5]), dict(source="lot", way="less", better=False, numbers=[0, 0, 0, 0.1])]
+        new = np.full((G.own, d3.RU, d3.RV), 0.001 * len(calls)) if keeps else free
+        return dict(rounds=[dict(round=0, now=[0, 0, 0, 0.3], moves=moves, took="load more" if keeps else None)], free=new, read=dict(cells=cells))
+    with contextlib.redirect_stdout(io.StringIO()):
+        for _ in range(3):
+            S.step(None, 12, made, grow_=grow)
+    hawk, alc = S.kinds["hawkmoth"], S.kinds["alcid"]
+    check("a start whose change the flow read better has a new shape after each round, one whose changes it did not has the shape it began with", len(hawk.shapes) == 4 and len(alc.shapes) == 1, f"{len(hawk.shapes) - 1} and {len(alc.shapes) - 1} shapes")
+    check("every design's row says which shape it was made with: the one its start had when the round began",
+          [sorted({q["shape"] for q, r in zip(hawk.Q, hawk.round) if r == j}) for j in range(3)] == [[0], [1], [2]] and {q["shape"] for q in alc.Q} == {0})
+    i0, i2 = hawk.round.index(0), hawk.round.index(2)
+    check("and a design is built again with that shape, not with the start's latest", hawk.made(i0).free is None and np.allclose(hawk.made(i2).free, hawk.shapes[2]) and not np.allclose(hawk.shapes[2], hawk.shapes[3]))
+    mine = [c for c in calls if c[0] == "hawkmoth"]
+    check("the changes are proposed from the shape the start has, each start's leading design of the round, so many as is written", [c[1] is None for c in mine] == [True, False, False] and abs(mine[2][1] - float(np.mean(hawk.shapes[2]))) < 1e-9 and len(calls) == 6 and {c[3] for c in calls} == {v3.SHAPED})
+    check("every change put to the flow is counted for its source over all starts and rounds, and the next round is dealt by that count",
+          S.tally == {("load", "more"): [3, 6], ("lot", "less"): [0, 6]} and calls[-1][2] == {("load", "more"): [2, 4], ("lot", "less"): [0, 4]}, str(S.tally))
+    log = [json.loads(v) for v in (S.dir / "shapes.jsonl").read_text().splitlines()]
+    check("and written down with what it read, kept or not", len(log) == 6 and sum(q["took"] is not None for q in log) == 3 and all(len(q["rounds"][0]["moves"]) == 2 for q in log))
+    again = v3.Search(S.dir, names, seed=5)
+    check("a folder read again has the shapes, which design had which, and the count", len(again.kinds["hawkmoth"].shapes) == 4 and all(np.allclose(u, w, atol=1e-6) for u, w in zip(again.kinds["hawkmoth"].shapes[1:], hawk.shapes[1:]))
+          and again.kinds["hawkmoth"].at == hawk.at and again.tally == S.tally and again.kinds["alcid"].shapes == [None])
+    check("while shapes are changed by what the flow shows, no draw is given an opening by lot", not any(h.endswith("+") for k in S.kinds.values() for h in k.how))
+    was = v3.SHAPED
+    try:
+        v3.SHAPED = 0
+        P, _ = _run(names, 2, 5)
+        check("with that off the draws get their openings by lot as before, and no shape is changed", any(h.endswith("+") for k in P.kinds.values() for h in k.how) and all(len(k.shapes) == 1 for k in P.kinds.values()) and not (P.dir / "shapes.jsonl").exists())
+    finally:
+        v3.SHAPED = was
+    Q, _ = _run(names, 1, 5)
+    check("a made-up trial without a made-up change of shape changes none", all(len(k.shapes) == 1 for k in Q.kinds.values()))
+
+
+def test_a_swimmer_that_takes_no_notice_reads_nothing_and_one_that_is_told_does():
+    """`trial3.swum` on a short swim of the hawkmoth start at 12 cells; the null is the same swim with the telling left out (measurement rule 8)."""
+    import evaluate3 as e3
+    import flow3 as f3
+    from types import SimpleNamespace as N
+    G = g3.Genome("hawkmoth")
+    D, b, cells = G.make(np.zeros(G.n)), f3.Cpu(), 12.0
+
+    def swim(heed):
+        box = t3.reach([D], "water", b, cells)
+        L, o, ax = e3.nest(box[:, 0].min(0) - 0.08 * cells, box[:, 1].max(0) + 0.08 * cells, D.kind, grow=[tuple(np.asarray(v) * cells / 48.0 for v in g) for g in ((16, 16), (72, 72))])
+        R = e3.Run([(D, "water")], cells, L, o, ax, backend=b, tip=t3.TIP)
+        R.to(R.own(0, 1.0))
+        go = int(R.B.fl.steps)
+        R.free([t3.wings(D)])
+        R.to(go + R.own(0, 2.0), R.span(0, 1.0, 2.0, go))
+        there, was = (int(R.B.fl.steps), np.array(R.B.going())), dict(t3.SWUM)
+        t3.SWUM.update(send=1.0, heed=heed)
+        try:
+            q = t3.swum(R, [0], go, 2)[0]
+        finally:
+            t3.SWUM.update(was)
+        return q, there, (int(R.B.fl.steps), np.array(R.B.going()))
+    deaf, _, _ = swim(0.0)
+    check("a swimmer that takes no notice of what it is told reads nothing, to the last bit, either way", deaf["faster"] == 0.0 and deaf["veer"] == 0.0 and deaf["paces"]["faster"][1] == deaf["paces"]["faster"][2] and deaf["paces"]["veer"][1] == deaf["paces"]["veer"][2], str(deaf["paces"]))
+    told, there, after = swim(1.0)
+    v = told["paces"]
+    check("one that is told to beat wider and narrower goes faster after the one than after the other, from the same state", told["faster"] > 0 and v["faster"][1] != v["faster"][2], f"{v['faster'][1]:.4f} and {v['faster'][2]:.4f} m/s from {v['faster'][0]:.4f}; {told['faster']:.2e} g")
+    check("and with its flaps' middle shifted either way it goes to either side", told["veer"] > 0 and v["veer"][1] * v["veer"][2] < 0, f"{v['veer'][1]:+.4f} and {v['veer'][2]:+.4f} m/s across; {told['veer']:.2e} g")
+    check("the run is left where it stood before anything was told", there[0] == after[0] and np.array_equal(there[1], after[1]))
+    still = N(B=N(fl=N(steps=0), ask=lambda *a: None), own=lambda d, k: int(100 * k), pace=lambda *a: np.zeros(3), span=lambda *a: [], mark=lambda: N(back=lambda: None), to=lambda *a: None, jobs=[(D, "water")], cells=cells, T=np.array([100.0]))
+    q = t3.swum(still, [0], 0, 1)[0]
+    check("a machine that is not swimming has no way to tell a speed along: no reading, which is not a reading of nothing", q["faster"] is None and q["veer"] is None)
+
+
 def main() -> int:
     print("=" * 68)
     print("evolve3: the search in the 3D flow, on made-up landscapes")

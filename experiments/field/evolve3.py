@@ -42,6 +42,7 @@ WIDTH = 0.6                                                         # of the fir
 SOME = 0.4                                                          # share of the blocks that a draw changes
 REACH = 6.0                                                         # length of a climb on the model, same units
 OPENED = 0.33                                                       # share of designs that get an opening or a cut
+SHAPED = 4                                                          # changes of shape that the leading design of each start is given after a round (`Search.reshape`, `observe3.grow`), each put through the flow beside it; 0: none.  Typed: with the design itself and its watched run, six runs of the two held parts a start, about a seventh on top of a round of 16.  While it is on, no draw is given an opening by lot (`OPENED`): where material goes is then the business of what the flow shows, with the lot as one source among them whose share is what it earns
 DOUBT = 0.8                                                         # how much of its own uncertainty the model takes off what it expects
 HOPE = 0.75                                                         # of the start's fourth best: below that a design's air part ends its trial
 FEW = 160                                                           # designs of a start that the blocks' weights are learned from, at most
@@ -375,7 +376,13 @@ class Kind:
         self.name, self.G, self.rng = name, g3.Genome(name), np.random.default_rng(seed)
         self.cma, self.X, self.Q, self.how, self.round = (Normal(self.G.n, blocks(self.G)) if LIBRARY is None else Library(self.G.n, blocks(self.G), LIBRARY, seed)), [], [], [], []
         self.plain = []                                             # the last round's draws before any cut (`ask`)
+        self.opened = OPENED                                        # the share of its draws that get an opening by lot: none in a round after which shapes are changed by what the flow shows (`Search.step`)
+        self.shapes, self.at = [None], []                           # the fields of its own that the start's sheets have had (`genome3`: ``free``; none to begin with), and which of them each design was made with
         self.way, self.share = None, GUIDED                         # a way uphill for the draws, if someone has one (`observe3.guide`): none unless it is set
+
+    def made(self, i):
+        """Design ``i`` as it was tried: its numbers, and the shape the start had then."""
+        return self.G.make(self.X[i], self.shapes[self.at[i]])
 
     def cut(self, x):
         """Make an opening, or cut in from the tip or the trailing edge."""
@@ -467,11 +474,11 @@ class Kind:
                     break
             out += [("model", P[i]) for i in pick]
         self.plain = [x for _, x in out]                            # as drawn, before any cut: what `Search.mend` goes back to
-        return [(h + "+" if cut else h, self.cut(x) if cut else x) for (h, x), cut in zip(out, r.random(len(out)) < OPENED)]
+        return [(h + "+" if cut else h, self.cut(x) if cut else x) for (h, x), cut in zip(out, r.random(len(out)) < self.opened)]
 
     def tell(self, asked, Q, r):
         for (h, x), q in zip(asked, Q):
-            self.X.append(np.asarray(x, float)); self.Q.append(q); self.how.append(h); self.round.append(r)
+            self.X.append(np.asarray(x, float)); self.Q.append(q); self.how.append(h); self.round.append(r); self.at.append(int(q.get("shape", 0)))
         use = [i for i, (h, _) in enumerate(asked) if not h.startswith("control") and h != "start"]
         if use:
             f = [(ranked(Q[i]) if self.ashore() else value(Q[i])) or -np.inf for i in use]
@@ -488,6 +495,7 @@ class Search:
         self.round, self.log, self.models, self.rng = 0, self.dir / "designs.jsonl", Models(), np.random.default_rng(seed)
         self.seed = int(seed)
         self.mended = {}                                            # of the last round, by start: draws that could not be built as drawn (`mend`)
+        self.tally = {}                                             # {(source, way): [read better, tried]} of every change of shape put to the flow so far (`reshape`)
         if self.log.exists():
             self._again()
 
@@ -500,17 +508,24 @@ class Search:
             if q["round"] < self.round:
                 k = self.kinds[q["name"]]
                 g = np.array(q.pop("g"), float)
-                k.X.append(np.pad(g, (0, max(0, k.G.n - len(g))))); k.how.append(q["how"]); k.round.append(q["round"]); k.Q.append(q)       # (zeros for numbers the genome did not have yet: `genome3.Genome.make`)
+                k.X.append(np.pad(g, (0, max(0, k.G.n - len(g))))); k.how.append(q["how"]); k.round.append(q["round"]); k.Q.append(q); k.at.append(int(q.get("shape", 0)))       # (zeros for numbers the genome did not have yet: `genome3.Genome.make`)
         self.models.p = [None if p is None or len(p) != 3 * len(SEES[c]) + 2 else np.array(p) for c, p in enumerate(done["models"])]
         for n, r in done["kinds"].items():
             self.kinds[n].cma.load(r["cma"])
             self.kinds[n].rng.bit_generator.state = r["rng"]
+        self.tally = {tuple(a.split(" ")): list(v) for a, v in done.get("tally", {}).items()}
+        for n, k in self.kinds.items():
+            f = self.dir / "shapes" / f"{n}.npz"
+            if f.exists():
+                z = np.load(f)
+                k.shapes = [None] + [z[f"s{j}"] for j in range(1, len(z.files) + 1)]
 
     def forget(self, name):
         """All that is known of one start is dropped (what it was judged by has changed): it begins anew in the next round."""
         rows = [v for v in self.log.read_text().splitlines() if v and json.loads(v)["name"] != name]
         self.log.write_text("".join(v + "\n" for v in rows))
         self.kinds[name] = Kind(name, int(self.rng.integers(1 << 30)))
+        (self.dir / "shapes" / f"{name}.npz").unlink(missing_ok=True)
         self.save()
 
     def join(self, other):
@@ -519,18 +534,20 @@ class Search:
         self.log.write_text("".join(v + "\n" for v in rows + [v for v in other.log.read_text().splitlines() if v]))
         self.kinds.update(other.kinds)
         self.round = max(self.round, other.round)
+        for n in other.kinds:
+            self.keep_shapes(n)
         self.save()
 
     def save(self):
         t = self.dir / "state.tmp"
-        t.write_text(json.dumps(dict(round=self.round, models=[None if p is None else np.asarray(p).tolist() for p in self.models.p], kinds={n: dict(cma=k.cma.state(), rng=k.rng.bit_generator.state) for n, k in self.kinds.items()})))
+        t.write_text(json.dumps(dict(round=self.round, tally={" ".join(a): v for a, v in self.tally.items()}, models=[None if p is None else np.asarray(p).tolist() for p in self.models.p], kinds={n: dict(cma=k.cma.state(), rng=k.rng.bit_generator.state) for n, k in self.kinds.items()})))
         t.replace(self.dir / "state.json")
 
     def mend(self, kind, asked, lead=0, can=None):
         """A start's draws for a round with those that cannot be built (`design3.buildable`) made so, and how many were: a cut that leaves
         nothing of a sheet is made anew, three times, then left out; a draw that cannot be built as it was drawn is brought halfway to the
         start, which can, as often as it takes.  ``lead``: how many of ``asked`` stand before the round's own draws (the start itself)."""
-        can = can or (lambda X: d3.buildable([kind.G.make(x) for x in X], CELLS))
+        can = can or (lambda X: d3.buildable([kind.G.make(x, kind.shapes[-1]) for x in X], CELLS))
         asked, n = list(asked), 0
         for turn in range(MEND):
             bad = [i for i, why in enumerate(can([x for _, x in asked])) if why]
@@ -545,8 +562,54 @@ class Search:
                     kind.plain[i - lead] = asked[i][1]
         raise ValueError(f"{kind.name}: {len(bad)} of a round's draws cannot be built after {MEND} tries: " + "; ".join(w for w in can([x for _, x in asked]) if w)[:300])
 
-    def step(self, b, each=16, try_=None, surface=0):
-        """A round: ``each`` designs of every start through the trial.  ``surface``: of every start so many of the round's designs, those worth
+    def keep_shapes(self, name):
+        """A start's shapes, written beside the rows that name them."""
+        k = self.kinds[name]
+        if len(k.shapes) > 1:
+            (self.dir / "shapes").mkdir(exist_ok=True)
+            np.savez_compressed(self.dir / "shapes" / f"{name}.npz", **{f"s{j}": np.asarray(f, np.float32) for j, f in enumerate(k.shapes) if j})
+
+    def reshape(self, b, grow_=None):
+        """After a round: of every start the design of the round that is worth most is watched, what its run shows proposes `SHAPED` changes
+        of its shape place by place (several readings, and the lot), each goes through the flow beside it, and the best takes the place of
+        the start's shape if the flow reads it better (`observe3.grow`, one round of it).  The next round's designs are then drawn as
+        before and made with the new shape.  Which reading gets how many of the changes is dealt by how often its changes have read better,
+        over all starts and rounds (``tally``); every change tried is written to shapes.jsonl with what it read.
+
+        What the search has learned of a start (its draws' spread, its models) was learned with the shape the start had: a kept change is
+        some hundredths of a sheet's material and is taken as the same landscape moved a little.  Each row says which shape it was made
+        with (``shape``), so that this can be looked at afterwards."""
+        import observe3 as o3
+        jobs = []
+        for n in self.names:
+            k = self.kinds[n]
+            now = [i for i in range(len(k.X)) if k.round[i] == self.round and k.Q[i].get("worth") is not None and k.at[i] == len(k.shapes) - 1]
+            if now:
+                jobs.append((n, max(now, key=lambda i: k.Q[i]["worth"])))
+        grow = grow_ or o3.grow
+
+        def one(job):
+            n, i = job
+            k = self.kinds[n]
+            return grow(k.G, k.X[i], b, CELLS, rounds=1, each=SHAPED, seed=self.seed + 7919 * self.round + i, free=k.shapes[-1], tally={a: list(v) for a, v in self.tally.items()}, say=False)        # (a count of its own to deal by: what it tried is added to the search's here, once)
+        kept = []
+        for (n, i), r in zip(jobs, [one(q) for q in jobs] if grow_ else t3.side_by_side(one, jobs, b)):
+            k = self.kinds[n]
+            took = [q.get("took") for q in r["rounds"] if q.get("took")]
+            for m in (m for q in r["rounds"] for m in q.get("moves", [])):
+                t = self.tally.setdefault((m["source"], m["way"]), [0, 0])
+                t[0], t[1] = t[0] + int(m["better"]), t[1] + 1
+            if took:
+                k.shapes.append(np.asarray(r["free"], float))
+                self.keep_shapes(n)
+                kept.append(f"{n} ({took[0]})")
+            with (self.dir / "shapes.jsonl").open("a") as f:
+                f.write(json.dumps(dict(name=n, round=self.round, design=i, shape=len(k.shapes) - 1, took=took[0] if took else None, rounds=r["rounds"], read=r.get("read")), default=s3.plain) + "\n")
+        print(f"shape: {len(jobs)} starts' leading designs, kept a change on {len(kept)}" + (": " + ", ".join(kept) if kept else ""), flush=True)
+
+    def step(self, b, each=16, try_=None, surface=0, grow_=None):
+        """A round: ``each`` designs of every start through the trial, and after it a change of shape for each start (`reshape`; with a
+        made-up trial ``try_`` only if a made-up ``grow_`` comes with it).  ``surface``: of every start so many of the round's designs, those worth
         most among the ones that have all five numbers and a worth of at least what the start has hope for (`Kind.bar`), are then taken to the
         water's surface (`trial3.ashore`)."""
         t = time.time()
@@ -554,8 +617,10 @@ class Search:
         if self.round:
             self.models.learn(list(self.kinds.values()), self.rng)
         asked = {}
+        shaped = bool(SHAPED and (grow_ or (not try_ and b is not None)))       # (without a flow to ask there is nothing to decide a shape by)
         for n, k in self.kinds.items():
             new = "start" not in k.how
+            k.opened = 0.0 if shaped else OPENED
             asked[n] = ([("start", np.zeros(k.G.n))] if new else []) + k.ask(each - new, list(self.kinds.values()), self.models)
         if not try_:
             for n in self.names:
@@ -564,7 +629,7 @@ class Search:
             print("could not be built as drawn, and mended: " + ", ".join(f"{n} {v}" for n, v in self.mended.items() if v), flush=True)
         thought = time.time() - t
         jobs = [(n, h, x) for n in self.names for h, x in asked[n]]
-        D = [None if try_ else self.kinds[n].G.make(x) for n, _, x in jobs]
+        D = [None if try_ else self.kinds[n].G.make(x, self.kinds[n].shapes[-1]) for n, _, x in jobs]
         bars = {n: k.bar() for n, k in self.kinds.items()}
         bar = [None if h.startswith("control") else bars[n] for n, h, _ in jobs]                   # (the control learns from nothing, so it pays for everything)
         shore = [bars[n][1] if bars[n] else None for n, _, _ in jobs] if surface else None
@@ -584,9 +649,10 @@ class Search:
         rows, k = [], 0
         for (n, h, x), d, q in zip(jobs, D, Q):
             if "read" in q:
-                q["read"] = dict(q["read"], thin=g3.THIN, steer=STEERED if STEER and not try_ else False)        # (of which genome the numbers were this machine: `stale`)
+                q["read"] = dict(q["read"], thin=g3.THIN, steer=STEERED if STEER and not try_ else False, swum=bool(STEER and not try_))        # (of which genome the numbers were this machine: `stale`)
             if not try_:
                 q["cell"], (q["holes"], q["lobes"]) = s3.cell(q, d), g3.count(d)
+            q["shape"] = len(self.kinds[n].shapes) - 1              # which of the start's shapes it was made with (`Kind.made`)
             rows.append(dict(name=n, how=h, round=self.round, seed=self.seed, g=np.round(x, 4).tolist(), **q))
         with self.log.open("a") as f:
             f.writelines(json.dumps(r, default=s3.plain) + "\n" for r in rows)
@@ -597,6 +663,8 @@ class Search:
             m = len(asked[n])
             self.kinds[n].tell(asked[n], Q[k:k + m], self.round)
             k += m
+        if shaped:
+            self.reshape(b, grow_)
         self.round += 1
         self.save()
         self.say(time.time() - t, thought)
@@ -617,7 +685,7 @@ class Search:
         if not jobs:
             return []
         Q = [self.kinds[n].Q[i] for n, i in jobs]
-        rows = try_(jobs, Q) if try_ else t3.ashore([self.kinds[n].G.make(self.kinds[n].X[i]) for n, i in jobs], Q, b, cells, say=True, film=film)
+        rows = try_(jobs, Q) if try_ else t3.ashore([self.kinds[n].made(i) for n, i in jobs], Q, b, cells, say=True, film=film)
         new = {}
         for (n, i), q, r in zip(jobs, Q, rows):
             q["cross"], q["leave"] = r, r["leave"]
@@ -668,7 +736,7 @@ def shore_bars(S, b, coarse=t3.SURFACE, fine=48.0, most=8, keep=None, free=False
     been = sorted(((n, i) for n, k in S.kinds.items() for i, q in enumerate(k.Q) if q.get("leave") is not None), key=lambda v: -ranked(S.kinds[v[0]].Q[v[1]]))
     first = [next(v for v in been if v[0] == n) for n in S.kinds if any(v[0] == n for v in been)]
     some = first + [v for v in been if v not in first][:max(0, most - len(first))]
-    D, Q = (lambda v: S.kinds[v[0]].G.make(S.kinds[v[0]].X[v[1]])), (lambda v: S.kinds[v[0]].Q[v[1]])
+    D, Q = (lambda v: S.kinds[v[0]].made(v[1])), (lambda v: S.kinds[v[0]].Q[v[1]])
     pick = lambda r: {k: r.get(k) for k in ("leave", "why", "seconds", "let_go", "z_start", "z_end", "s_end", "w_end", "fine", "steps", "watt_beat", "watt_under", "watt_air", "work_beat", "hard_work", "burst", "held_work", "rate_most")}
     over = lambda a, b_: None if a is None or not b_ else a / b_
     part = json.loads(Path(keep).read_text()) if keep and Path(keep).exists() else {}
@@ -817,7 +885,7 @@ def again(S, b, cells=72.0, most=24, known=(), water=()):
     out = [had[n, i] for n, _, i in jobs if (n, i) in had]
     wet = [(n, i) for n, _, i in jobs if (n, i) in dry and (n, i) not in had and dry[n, i].get("air", {}).get("fine")]
     if wet:
-        for (n, i), q in zip(wet, t3.trial([S.kinds[n].G.make(S.kinds[n].X[i]) for n, i in wet], b, cells=cells, most=most, parts=("water",), say=True)):
+        for (n, i), q in zip(wet, t3.trial([S.kinds[n].made(i) for n, i in wet], b, cells=cells, most=most, parts=("water",), say=True)):
             r = {k: v for k, v in dry[n, i].items() if k not in ("held", "swim", "cells_a_step", "again", "too_fast")}
             r.update({k: q[k] for k in ("held", "swim", "cells_a_step", "again", "too_fast") if k in q})
             t3.five(r)
@@ -829,7 +897,7 @@ def again(S, b, cells=72.0, most=24, known=(), water=()):
     todo, D = [], []
     for n, c, i in jobs:
         if (n, i) not in had:
-            d = S.kinds[n].G.make(S.kinds[n].X[i])
+            d = S.kinds[n].made(i)
             try:                                                    # of some nothing is left on the finer grid but a rag under the body
                 [d3.sheets(d, m, cells) for m in d3.MEDIA]
             except (IndexError, ValueError):
@@ -862,7 +930,7 @@ def settle(S, b, R, cells=96.0, most=12, bar=t3.SETTLED):
     """The gate before a design counts as confirmed: each design of ``R`` (as `again` read it on its grid) through the whole trial once more at
     ``cells``, and whether the two agree (`trial3.settled`).  [dict(name, index, cells, coarse, fine, ok, off, lacking, lift, trial)]; ``lift``:
     its lift over its weight on the grid where that is lower, which is the one to quote."""
-    D = [S.kinds[q["name"]].G.make(S.kinds[q["name"]].X[q["index"]]) for q in R]
+    D = [S.kinds[q["name"]].made(q["index"]) for q in R]
     T = t3.trial(D, b, cells=cells, most=most, say=True, beats=t3.SURE)
     pick = lambda q: {k: q.get(k) for k in (*t3.FIVE, "worth")}
     return [dict(name=q["name"], index=q["index"], cells=cells, coarse=pick(q), fine=pick(f), trial=f, **t3.settled(q, f, bar)) for q, f in zip(R, T)]
@@ -904,7 +972,7 @@ def afresh(S, b, per=12, seed=1):
             rest = full[per:]
             some = r.choice(rest, min(per, len(rest)), replace=False).tolist() if rest else []
             picks += [(n, int(i), side, True) for i in full[:per]] + [(n, int(i), side, False) for i in some]
-    T = t3.trial([S.kinds[n].G.make(S.kinds[n].X[i]) for n, i, _, _ in picks], b, parts=("water",), say=True)
+    T = t3.trial([S.kinds[n].made(i) for n, i, _, _ in picks], b, parts=("water",), say=True)
     out = []
     for (n, i, side, top), q in zip(picks, T):
         old = S.kinds[n].Q[i]
