@@ -495,6 +495,23 @@ def test_the_bars_of_the_surface_say_no_when_they_should():
     check("what is told of the bars names the one that failed", "DID more" in said.getvalue() and "every one stays" in said.getvalue() and "stopped by its muscles" in said.getvalue(), said.getvalue().splitlines()[0][:80])
 
 
+def test_a_paid_search_stops_by_what_was_written_before_it():
+    """PREREG_RUN2.md G3, G4: too few starts with a settled air reading, no start aloft, or a round dearer than written end the run."""
+    from types import SimpleNamespace as N
+
+    def search(rounds, firm, aloft, n=11):
+        Q = [dict(settled=dict(lift=i < firm, pull=True, speed=True), aloft=1.0 if i < aloft else 0.4) for i in range(n)]
+        kinds = {f"k{i}": N(Q=[q, dict(settled=dict(lift=False), aloft=0.0)], how=["start", "cma"], round=[0, 0]) for i, q in enumerate(Q)}
+        return N(round=rounds, kinds=kinds)
+    check("a search whose starts settle and of which one stays aloft goes on", v3.halts(search(1, 9, 1)) == "", "")
+    check("eight of eleven starts with a settled air reading end it", "8 of the 11" in v3.halts(search(1, 8, 3)), v3.halts(search(1, 8, 3)))
+    check("no start aloft ends it (0.4 of a flight is not aloft)", "aloft" in v3.halts(search(1, 11, 0)), v3.halts(search(1, 11, 0)))
+    check("designs that are not the starts themselves do not count", v3.halts(search(1, 9, 1, n=11)) == "" and "0 of the 1" in v3.halts(search(1, 0, 1, n=1)), "")
+    check("after round 0 the starts are not asked again", v3.halts(search(2, 0, 0)) == "", v3.halts(search(2, 0, 0)))
+    check("a round 1 dearer than written ends it", "more than 3.0" in v3.halts(search(2, 11, 11), 3200.0, 0.001), v3.halts(search(2, 11, 11), 3200.0, 0.001))
+    check("a round 1 within what was written goes on, and so does a later dear one", v3.halts(search(2, 11, 11), 2900.0, 0.001) == "" and v3.halts(search(3, 11, 11), 9e3, 0.001) == "", "")
+
+
 def main() -> int:
     print("=" * 68)
     print("evolve3: the search in the 3D flow, on made-up landscapes")

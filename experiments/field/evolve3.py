@@ -1,6 +1,6 @@
 """Step 6 of the search in 3D: outline, openings, stiffness and motion of every start evolve together, each design judged in the 3D flow.
 
-    python experiments/field/evolve3.py run DIR [rounds=10] [each=16] [names=alcid,bat] [seconds=S]     # goes on where DIR stands
+    python experiments/field/evolve3.py run DIR [rounds=10] [each=16] [names=alcid,bat] [seconds=S] [price=P]   # goes on where DIR stands
     python experiments/field/evolve3.py tell DIR
     python experiments/field/evolve3.py forget DIR name                                                 # drop all that is known of one start: it begins anew
     python experiments/field/evolve3.py join DIR OTHER                                                  # the starts that OTHER searched take the place of DIR's own
@@ -25,6 +25,7 @@ come near the good ones is not taken to the water, unless it is a control.  The 
 from __future__ import annotations
 
 import json
+import math
 import sys
 import time
 from pathlib import Path
@@ -55,6 +56,26 @@ CELLS, TIP = t3.CELLS, t3.TIP                                       # the grid a
 AGAIN = 4                                                           # designs of every round that are tried once more with half the step, drawn among those that have a worth: the check on the
                                                                     # step that rides along with the search in place of a paid run of its own (CLAUDE.md, measurement rule 11).  Four of a
                                                                     # round's 176 is 2 % of its designs at twice their cost; typed, until `halved` of a folder says how many it takes to see a drift
+
+STOPS = dict(settled=9 / 11, dollars=3.0)                           # PREREG_RUN2.md G3 and G4, written before the paid run: of the starts so great a share has an air reading that settled (8 of 10
+                                                                    # in the fixed measurement at 48 cells, `results/attitude3/card1`), and a round costs no more (twice the estimate of 1.1 .. 1.5)
+
+
+def halts(S, seconds=None, price=None):
+    """Why a paid search does not go on after the round it has just done, as a sentence; nothing when it does (PREREG_RUN2.md G3, G4: the
+    rule stops the run as it goes, no one has to look).  After round 0: too few of the starts themselves have an air reading that settled
+    (the cap on the beats is then too low, `SETTLE`), or none of them stayed aloft when let go (then nothing is steered and the two flight
+    numbers rank nothing).  After round 1, with what a second costs: the round cost more than was written down."""
+    if S.round == 1:
+        own = [q for k in S.kinds.values() for q, h, r in zip(k.Q, k.how, k.round) if h == "start" and r == 0]
+        firm = sum(bool((q.get("settled") or {}).get("lift")) for q in own)
+        if firm < math.ceil(STOPS["settled"] * len(own) - 1e-9):
+            return f"the air reading settled for {firm} of the {len(own)} starts, fewer than {STOPS['settled']:.0%}"
+        if not any(q.get("aloft") == 1 for q in own):
+            return f"none of the {len(own)} starts stayed aloft when it was let go"
+    if S.round == 2 and price and seconds is not None and seconds * price > STOPS["dollars"]:
+        return f"round 1 cost {seconds * price:.2f} dollars ({seconds:.0f} s), more than {STOPS['dollars']:.1f}"
+    return ""
 
 
 def stale(q):
@@ -991,4 +1012,8 @@ if __name__ == "__main__":
             t0 = time.time()
             S.step(b, int(k.get("each", 16)), surface=int(k.get("surface", 0)))
             t = time.time() - t0
+            why = halts(S, t, float(k["price"])) if "price" in k else ""            # .. [price=dollars a second]: a paid run, which its written stops end
+            if why:
+                print("stopped by what was written before the run: " + why, flush=True)
+                break
     tell(S)

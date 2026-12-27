@@ -876,6 +876,20 @@ MUTATIONS: tuple = (
         defect="a folder read on a coarser grid, with another step or of another genome rule is gone on with as if its numbers were the search's own",
         suites=("test_evolve3::test_the_search_reads_a_lift_that_has_settled",), item="3D search"),
     Mutation(
+        id="evolve3-a-paid-search-goes-on-with-starts-that-did-not-settle",
+        path="experiments/field/evolve3.py",
+        find='        if firm < math.ceil(STOPS["settled"] * len(own) - 1e-9):',
+        replace="        if firm < 0:",
+        defect="a paid search goes on when most of its starts have no air reading that settled: every later round is ranked on readings that were cut off at the cap",
+        suites=("test_evolve3::test_a_paid_search_stops_by_what_was_written_before_it",), item="3D search"),
+    Mutation(
+        id="evolve3-a-round-dearer-than-written-is-gone-on-with",
+        path="experiments/field/evolve3.py",
+        find='seconds * price > STOPS["dollars"]:',
+        replace='seconds * price > 1e9:',
+        defect="a paid search whose round costs more than was written before it runs on until the money is gone",
+        suites=("test_evolve3::test_a_paid_search_stops_by_what_was_written_before_it",), item="3D search"),
+    Mutation(
         id="turn3-the-sheets-moment-is-not-taken-off",
         path="experiments/field/flow3.h",
         find="                g[3 + c] += B[23 + c] + (double)acc[24 + c] / QF - ra[c];",
