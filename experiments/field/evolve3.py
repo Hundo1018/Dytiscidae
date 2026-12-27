@@ -57,7 +57,7 @@ AGAIN = 4                                                           # designs of
                                                                     # step that rides along with the search in place of a paid run of its own (CLAUDE.md, measurement rule 11).  Four of a
                                                                     # round's 176 is 2 % of its designs at twice their cost; typed, until `halved` of a folder says how many it takes to see a drift
 
-MEND = 12                                                           # tries to make a round's draws buildable (`Search.mend`): a halving a try brings any draw to a four-thousandth of its way from the start
+MEND = 12                                                           # tries to make a round's draws buildable (`Search.mend`).  Typed: with a halving a try, twelve bring any draw to a four-thousandth of its way from the start
 STOPS = dict(settled=9 / 11, dollars=3.0)                           # PREREG_RUN2.md G3 and G4, written before the paid run: of the starts so great a share has an air reading that settled (8 of 10
                                                                     # in the fixed measurement at 48 cells, `results/attitude3/card1`), and a round costs no more (twice the estimate of 1.1 .. 1.5)
 
