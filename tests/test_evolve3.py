@@ -76,12 +76,15 @@ def test_a_lighter_wing_is_a_thinner_one():
 
 
 def test_a_machine_is_steered_only_by_what_it_does_because_it_was_told():
+    """`trial3.sent`: speed before, after being sent one way, and after being sent the opposite way from the same state."""
     T = 0.1
-    check("one that drifts on at the speed it had, and one that gains speed the same way whatever it is told, are not steered",
-          t3.sent([1.0, 1.0, 1.0], T) == 0.0 and abs(t3.sent([0.0, 1.0, 2.0], T)) < 1e-12, f"{t3.sent([1.0, 1.0, 1.0], T)}, {t3.sent([0.0, 1.0, 2.0], T)}")
-    a = t3.sent([0.0, 1.0, 0.0], T)
-    check("one that gains 1 m/s where it is sent and loses it again when sent back is steered by 1 m/s in that time, in g; one that goes the other way by as much less than nothing",
-          abs(a - 1.0 / T / t3.G) < 1e-12 and abs(t3.sent([0.0, -1.0, 0.0], T) + a) < 1e-12, f"{a:.3f} g")
+    check("one that goes on as it went, and one that gains speed the same way whichever way it is sent, are not steered at all",
+          t3.sent([1.0, 1.0, 1.0], T) == 0.0 and t3.sent([0.0, 1.0, 1.0], T) == 0.0 and t3.sent([0.3, 2.0, 2.0], T) == 0.0, f"{t3.sent([0.0, 1.0, 1.0], T)}")
+    a = t3.sent([0.0, 1.0, -1.0], T)
+    check("one that gains 1 m/s where it is sent, either way, is steered by 1 m/s in that time, in g; one that goes against what it is told by as much less than nothing",
+          abs(a - 1.0 / T / t3.G) < 1e-12 and abs(t3.sent([0.0, -1.0, 1.0], T) + a) < 1e-12, f"{a:.3f} g")
+    check("one that answers as much but runs on as fast whatever it is told counts half of that: half of its motion was its own",
+          abs(t3.sent([0.0, 2.0, 0.0], T) - 0.5 * a) < 1e-12 and 0 < t3.sent([0.0, 5.0, 4.0], T) < 0.1 * a, f"{t3.sent([0.0, 2.0, 0.0], T):.3f} and {t3.sent([0.0, 5.0, 4.0], T):.3f} g")
     five = dict(zip(t3.FIVE, (1.5, 0.3, 0.5, 0.05, 1.0)))
     plain, best, none, half = t3.worth(dict(five)), t3.worth(dict(five, aloft=1.0, steer=0.3)), t3.worth(dict(five, aloft=1.0, steer=None)), t3.worth(dict(five, aloft=0.5, steer=None))
     check("a design that was flown free counts for how long it stayed aloft and for how it was steered: steered beats aloft and not steered, which beats one that came down half way; "
@@ -231,11 +234,13 @@ def test_the_search_reads_a_lift_that_has_settled():
         went = "went on"
     finally:
         v3.t3.trial = was
-    now = dict(beats={k: list(v) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEER)
+    now = dict(beats={k: list(v) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False)
     check("a folder whose designs do not say what beats they were read over is not gone on with: nothing is tried, and the reason is told",
           "other beats" in went and not seen and v3.stale({}) and v3.stale(dict(read=dict(beats=dict(v3.s3.SHORT)))) and not v3.stale(dict(read=now)) and v3.stale(dict(read=dict(beats={k: list(v) for k, v in v3.BEATS.items()}))), went[:60])
     check("nor one read on another grid, with another step, or of a genome that tied stiffness to mass otherwise",
           v3.stale(dict(read=dict(now, cells=24.0))) and v3.stale(dict(read=dict(now, tip=0.05))) and v3.stale(dict(read=dict(now, thin=0.0))) and v3.stale(dict(read={k: v for k, v in now.items() if k != "thin"})))
+    check("nor one whose flights were one flight sent one way and then the other (the second search, 2026-12-27), which read drifting as steering",
+          v3.stale(dict(read=dict(now, steer=True))) and (not v3.STEER or v3.stale(dict(read=dict(now, steer=False)))))
     class Row(dict):
         pass
     S2 = v3.Search(tempfile.mkdtemp(), ["hawkmoth"], seed=3)
@@ -254,7 +259,7 @@ def test_the_search_reads_a_lift_that_has_settled():
         v3.t3.trial, v3.s3.cell, v3.g3.count = was, cell, count
     A = v3.halved(S2)
     check(f"of every round {v3.AGAIN} designs are tried once more with half the step, and what they then read stands beside what they read first",
-          len(calls) == 2 and calls[1]["n"] == v3.AGAIN and calls[1]["tip"] == 0.5 * t3.TIP and calls[1]["settle"] == v3.SETTLE and A["designs"] == v3.AGAIN and A["lost"] == 0 and A["lift_weight"]["n"] == v3.AGAIN and 1.05 < A["lift_weight"]["median"] < 1.11,
+          len(calls) == 2 and calls[1]["n"] == v3.AGAIN and calls[1]["tip"] == 0.5 * t3.TIP and calls[1]["settle"] == v3.SETTLE and A["designs"] == v3.AGAIN and A["lost"] == 0 and A["lift_weight"]["n"] == v3.AGAIN and 0.95 < A["lift_weight"]["median"] < 1.12 and A["lift_weight"]["median"] != 1.0,        # (the made-up second reading is a tenth above the first, of a design some places on)
           f"{A.get('designs')} designs, lift again over first {A['lift_weight']['median']:.3f}")
     check("  a folder without any says nothing of it", v3.halved(v3.Search(tempfile.mkdtemp(), ["hawkmoth"], seed=3)) == {})
     import observe3 as o3

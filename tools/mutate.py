@@ -911,6 +911,27 @@ MUTATIONS: tuple = (
         defect="a design that cannot be built reaches the trial, where it ends the whole round and the paid run with it",
         suites=("test_evolve3::test_a_draw_that_cannot_be_built_is_mended_before_the_trial",), item="3D search"),
     Mutation(
+        id="evaluate3-a-run-brought-back-keeps-what-it-had-become",
+        path="experiments/field/evaluate3.py",
+        find="        for o, v in self.arrays:\n            o[...] = v\n",
+        replace="        for o, v in self.arrays:\n            pass\n",
+        defect="a flight flown a second time from where the first began starts from where the first ended: what differs between the two is no longer what the machine was told",
+        suites=("test_turn3::test_a_batch_brought_back_to_where_it_stood_goes_as_it_went",), item="3D flow"),
+    Mutation(
+        id="evolve3-rows-flown-the-old-way-are-ranked-with-the-new",
+        path="experiments/field/evolve3.py",
+        find='r.get("steer", False) != (STEERED if STEER else False)',
+        replace='False',
+        defect="designs whose steering was read off one flight, where drifting counted as steering, are ranked with ones read off two flights from one state, and a folder of them is gone on with",
+        suites=("test_evolve3::test_the_search_reads_a_lift_that_has_settled",), item="3D search"),
+    Mutation(
+        id="trial3-a-machine-that-takes-no-notice-is-steered",
+        path="experiments/field/trial3.py",
+        find="    return float(answer / seconds / G * abs(answer) / (abs(answer) + abs(drift))) if abs(answer) + abs(drift) > 0 else 0.0",
+        replace="    return float((answer + drift) / seconds / G)",
+        defect="what a machine does whatever it is told counts as going where it is sent: the search breeds machines that drift or climb and cannot stop (the second search, 2026-12-27)",
+        suites=("test_evolve3::test_a_machine_is_steered_only_by_what_it_does_because_it_was_told",), item="3D search"),
+    Mutation(
         id="turn3-the-sheets-moment-is-not-taken-off",
         path="experiments/field/flow3.h",
         find="                g[3 + c] += B[23 + c] + (double)acc[24 + c] / QF - ra[c];",
@@ -924,13 +945,6 @@ MUTATIONS: tuple = (
         replace="}",
         defect="the body turns and its wings stay where they were: the rows that ride on it do not go round with it",
         suites=("test_turn3::test_a_plate_in_a_stream_turns_about_its_pivot_as_its_centre_of_pressure_has_it",), item="3D flow"),
-    Mutation(
-        id="trial3-what-it-does-whatever-it-is-told-counts-as-steering",
-        path="experiments/field/trial3.py",
-        find="    return float(0.5 * ((v[1] - v[0]) - (v[2] - v[1])) / seconds / G)",
-        replace="    return float((v[1] - v[0]) / seconds / G)",
-        defect="a machine that falls, drifts or is blown the way it was first sent is said to have gone where it was told",
-        suites=("test_evolve3::test_a_machine_is_steered_only_by_what_it_does_because_it_was_told",), item="3D search"),
     Mutation(
         id="evolve3-a-loose-tip-stays",
         path="experiments/field/genome3.py",

@@ -24,6 +24,67 @@ import machine3 as m3                                               # noqa: E402
 HOLD = 3.0
 
 
+class Kept:
+    """All that a run (or a batch) stands in at one step, to come back to: `back` puts it there again, and what is then run goes as it went
+    the first time.  Every array and every structure of the solver reachable from ``root`` is copied and later written back in place, so
+    that whatever points at one still does; lists, dicts and objects get back what they held.  The backend itself (compiled code, the
+    card's streams) is left alone.  A flight is flown twice from one state with this, told opposite things (`trial3.flown`)."""
+
+    def __init__(self, root):
+        import ctypes as ct
+        import types
+        try:
+            import torch
+            tensor = torch.Tensor
+        except ImportError:
+            tensor = ()
+        self.arrays, self.tensors, self.structs, self.lists, self.dicts, self.objects = [], [], [], [], [], []
+        seen, stack = set(), [root]
+        plain = (str, bytes, int, float, complex, bool, type(None), type, types.ModuleType, types.FunctionType, types.BuiltinFunctionType, types.MethodType, np.generic)
+        while stack:
+            o = stack.pop()
+            if id(o) in seen or isinstance(o, plain) or type(o).__name__ in ("Cpu", "Cuda"):
+                continue
+            seen.add(id(o))
+            if tensor and isinstance(o, tensor):
+                self.tensors.append((o, o.clone()))
+            elif isinstance(o, np.ndarray):
+                if o.dtype == object:
+                    stack += list(o.ravel())
+                elif o.flags.writeable:
+                    self.arrays.append((o, o.copy()))
+            elif isinstance(o, (ct.Structure, ct.Array)):
+                self.structs.append((o, ct.string_at(ct.addressof(o), ct.sizeof(o))))
+            elif isinstance(o, list):
+                self.lists.append((o, list(o)))
+                stack += o
+            elif isinstance(o, dict):
+                self.dicts.append((o, dict(o)))
+                stack += list(o.values())
+            elif isinstance(o, (tuple, set, frozenset)):
+                stack += list(o)
+            elif hasattr(o, "__dict__"):
+                self.objects.append((o, dict(vars(o))))
+                stack += list(vars(o).values())
+
+    def back(self):
+        import ctypes as ct
+        for o, v in self.objects:
+            vars(o).clear()
+            vars(o).update(v)
+        for o, v in self.lists:
+            o[:] = v
+        for o, v in self.dicts:
+            o.clear()
+            o.update(v)
+        for o, v in self.arrays:
+            o[...] = v
+        for o, v in self.tensors:
+            o.copy_(v)
+        for o, v in self.structs:
+            ct.memmove(ct.addressof(o), v, len(v))
+
+
 def nest(lo, hi, kind, grow=((16, 16), (72, 72)), pad=6):
     """Boxes round the region ``lo`` .. ``hi`` (finest cells, about the design's origin).  ``grow``: how far each coarser box
     reaches beyond the one inside it, below and above, in finest cells: a number or three, for each side.  Returns (levels, where the
@@ -147,6 +208,10 @@ class Run:
             for f in then.get(stop, ()):
                 f()
         return self
+
+    def mark(self):
+        """Where the run stands now, to come back to (`Kept`)."""
+        return Kept(self)
 
     def go(self, beats, shapes=True):
         """On for ``beats`` of the longest beat (rounded up to a whole look)."""

@@ -126,6 +126,32 @@ def test_a_plate_in_a_stream_turns_about_its_pivot_as_its_centre_of_pressure_has
     check("let go on the pivot behind it, it turns nose up, away from the stream, by more than a radian", bool((np.diff(a5[:8]) > 0).all()) and a5[-1] > 1.0, f"turned {a5[-1]:+.2f}")
 
 
+def test_a_batch_brought_back_to_where_it_stood_goes_as_it_went():
+    """`evaluate3.Kept`: a flight is flown twice from one state, told opposite things, and what differs between the two must be what it was told."""
+    y, x = np.meshgrid(np.linspace(0, 24.0, 9), np.linspace(0, 16.0, 6), indexing="ij")
+    X = np.stack([10.0 + x * np.cos(0.1), y + 0.5, 20.3 - x * np.sin(0.1)], -1)
+    sh = m3.Sheet.plain(X, 1.0, 1.0, (100.0, 100.0, 50.0), fixed=np.ones(x.shape, int), closed=(True, False, False, False))
+    B = m3.Batch([dict(tiles=(6, 5, 10))], [dict(sheets=[sh], kind="mirror-y", far=(0.05, 0.0, 0.0), at=(18.0, 0.0, 20.3))], nu=1.25e-4)
+    P = np.asarray(B.b.get(B.P))[0]
+    B.free(0, 2 * float(B.H[0].share * (P[m3.MS].sum() + P[m3.ME].sum())), held=e3.HOLD, axes=(1, 0, 1), turn=(0, 1, 0), inertia=(40.0, 40.0, 40.0))
+    B.advance(120)
+    B.read()
+    K = e3.Kept(B)
+    there = (np.array(B.stands()), np.array(B.going()), int(B.fl.steps))
+
+    def on():
+        B.advance(160)
+        return np.array(B.stands()), np.array(B.going()), np.array(B.read(), float), int(B.fl.steps)
+    one = on()
+    K.back()
+    back = (np.array(B.stands()), np.array(B.going()), int(B.fl.steps))
+    two = on()
+    moved = float(np.abs(one[1] - there[1]).max())
+    check("brought back, the body stands and goes as it did and the step count is what it was", all(np.array_equal(u, v) for u, v in zip(there[:2], back[:2])) and there[2] == back[2], f"step {back[2]}")
+    check("and run on again it does to the last bit what it did the first time, having moved meanwhile",
+          moved > 1e-3 and all(np.array_equal(u, v) for u, v in zip(one[:3], two[:3])) and one[3] == two[3], f"moved {moved:.3f} cells; greatest difference {max(float(np.abs(u - v).max()) for u, v in zip(one[:3], two[:3])):.2e}")
+
+
 def main() -> int:
     print("=" * 68)
     print("turn3: a body that is free to turn")

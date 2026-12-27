@@ -1,7 +1,8 @@
 """A film of machines flown free in air and told where to go (`trial3.flown`): each from the side, as it hovers held, is let go, holds
-itself, is sent one way and then the other.
+itself, and is sent back or downward: the second of the two flights that `trial3.flown` makes from one state (the first, sent the
+other way, is drawn by `draw_run.py` from what a search keeps).
 
-    python experiments/field/draw_flown.py fly OUT.npz NAME[,NAME ..] [cells=12]      # fly the starts' best on this machine and keep what the film needs
+    python experiments/field/draw_flown.py fly OUT.npz NAME[,NAME ..] [cells=12] [heed=0]   # fly the starts' best on this machine and keep what the film needs
     python experiments/field/draw_flown.py film OUT.npz FILM.mp4 [fps=24]
 
 Left: the machine close by, its sheets' rows and its body, turned so that its own up is up; the arrow is where its drives' middle has been
@@ -87,8 +88,9 @@ def film(A, path, fps=24, W=1600, H=900):
         pitch = 2 * np.arcsin(np.clip(stood[:, 2], -1, 1))
         span = max(0.5, float(np.abs(way[free][:, [0, 2]]).max()) * 1.15) if free.any() else 0.5
         phases = [("hovering, held", -1e9, 0.0), ("held: its flaps' middle shifted, to see how that turns it", 0.0, F["told"][0][2]), ("held: its flaps widened, to see how that lifts it", F["told"][0][2], F["go"]),
-                  ("let go: it holds itself", F["go"], F["go"] + F["hold"]), ("sent " + ("ahead" if f.get("pitches") else "upward"), F["go"] + F["hold"], F["go"] + F["hold"] + F["send"]),
-                  ("sent " + ("back" if f.get("pitches") else "downward"), F["go"] + F["hold"] + F["send"], 1e9)]
+                  ("let go: it holds itself", F["go"], F["go"] + F["hold"]),
+                  # (the run was brought back to here after the first flight, which was sent the other way: what it still holds is the second)
+                  ("sent " + ("back" if f.get("pitches") else "downward") + " (the second of the two flights from this state)", F["go"] + F["hold"], 1e9)]
         first = int(np.argmax(beat >= -2.0))
         for j in range(first, len(steps)):
             im = Image.new("RGB", (W, H), (250, 250, 248))
@@ -148,6 +150,9 @@ if __name__ == "__main__":
         if "lean" in k:                                             # try another greatest lean than `trial3.FLOWN` has
             import trial3 as t3
             t3.FLOWN["most"] = (*t3.FLOWN["most"][:2], float(k["lean"]))
+        if "heed" in k:                                             # 0: flown deaf, told nothing (what a steering must read as nothing)
+            import trial3 as t3
+            t3.FLOWN["heed"] = float(k["heed"])
         np.savez_compressed(arg[0], **fly(arg[1].split(","), float(k.get("cells", 12))))
     else:
         film(dict(np.load(arg[0], allow_pickle=False)), arg[1], int(k.get("fps", 24)))

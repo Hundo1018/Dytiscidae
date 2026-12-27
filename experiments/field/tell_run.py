@@ -1,6 +1,6 @@
 """What a search's folder holds, told from its rows alone (nothing is run):
 
-    python experiments/field/tell_run.py DIR
+    python experiments/field/tell_run.py DIR [again]      # again: the stored flights read once more by the rule of 2026-12-27
 
 By round: how many designs have a worth, how many stayed aloft, the median and the best worth of each source.  By start: the start itself
 beside the best design found, with the two flight numbers.  The designs tried once more at half the step.  Readings that a reader should
@@ -57,6 +57,41 @@ def odd(R, g=9.81):
     return out
 
 
+def aloft_again(folder, R, hold=3.0, send=5.0, widen=0.3):
+    """Each row's stored flight read by the rule of 2026-12-27 (`trial3.flown`): {id(row): share aloft}.  Nothing if it sank a wing length;
+    else the share of the flight before it leaned further than the lean at which the most lift it has no longer carries its weight, rose a
+    wing length from the height it was told to keep, or (one that is sent up and down) went a wing length fore or aft.  For a run made
+    before that day the flight is the single one of ``hold`` + 2 ``send`` beats."""
+    out, Z, at = {}, {}, {}
+    for q in R:
+        at.setdefault(q["round"], []).append(q)
+    for r, Q in at.items():
+        Z = np.load(Path(folder) / "looks" / f"round_{r:03d}.npz")
+        for i, q in enumerate(Q):
+            f = q.get("flown")
+            if not f or f"{i}_air_gone" not in Z:
+                continue
+            beats, gone, stood = Z[f"{i}_air_beats"].astype(float), Z[f"{i}_air_gone"].astype(float), Z[f"{i}_air_stood"].astype(float)
+            up = np.asarray(q["air"]["force"], float)
+            lift = float(np.linalg.norm(up))
+            up /= lift
+            fore = np.array([up[2], 0.0, -up[0]])
+            free = np.flatnonzero(np.abs(gone[:, 3:6]).sum(1) > 0)
+            if not len(free):
+                continue
+            j = max(int(free[0]) - 1, 0)
+            t = beats[j:] - beats[j]
+            own = t <= hold + 2 * send + 1e-6
+            w = (gone[j:, 3:6] - gone[j, 3:6])[own] / float(q["read"]["cells"])
+            way, off, pitch, t = w @ up, w @ fore, np.abs(2 * np.arcsin(np.clip(stood[j:, 2][own], -1, 1))), t[own]
+            most = float(np.arccos(np.clip(q["weight"] / max(lift + abs(f["lifts"]) * widen, 1e-30), 0.0, 1.0)))
+            held = np.ones(len(t), bool) if f["pitches"] else t < hold
+            bad = (pitch > most) | (held & (way >= 1.0)) | ((np.abs(off) >= 1.0) & (not f["pitches"]))
+            out[id(q)] = 0.0 if (way <= -1.0).any() else float(t[np.argmax(bad)] / t[-1]) if bad.any() else 1.0
+    return out
+
+
+
 if __name__ == "__main__":
     R = rows(sys.argv[1])
     print(f"{len(R)} designs, {len({q['round'] for q in R})} rounds, {len({q['name'] for q in R})} starts")
@@ -83,6 +118,19 @@ if __name__ == "__main__":
     over = [q for q in R if (q.get("aloft") or 0) > 1]
     if over:
         print(f"aloft above 1 (the flight counted past its own end, read as 1): {len(over)} rows, of " + ", ".join(sorted({q["name"] for q in over})))
+    if len(sys.argv) > 2 and sys.argv[2] == "again":
+        A2 = aloft_again(sys.argv[1], R)
+        both = lambda q: (q["flown"]["paces"][1] - q["flown"]["paces"][0]) > 0 and (q["flown"]["paces"][2] - q["flown"]["paces"][1]) < 0
+        was = [q for q in R if q.get("aloft") is not None and q["aloft"] >= 1]
+        still = [q for q in was if A2.get(id(q), 0) >= 1]
+        sure = [q for q in still if q.get("steer") is not None and both(q)]
+        print(f"the stored flights read by the rule of 2026-12-27: aloft to the end as the rows have it {len(was)}, by the new rule {len(still)}; of those, sped up when sent and slowed when sent back {len(sure)}")
+        print("  by start: aloft as the rows have it, by the new rule, and answering both ways; then the best of the last by the five numbers alone (round, how, lift/weight, swims m/s, most pitch in degrees)")
+        import trial3 as t3
+        for n in dict.fromkeys(q["name"] for q in R):
+            a, b, c = ([q for q in g if q["name"] == n] for g in (was, still, sure))
+            top = max(c, key=lambda q: t3.worth({f: q.get(f) for f in t3.FIVE}) or 0, default=None)
+            print(f"    {n:10s} {len(a):4d} {len(b):4d} {len(c):4d}" + ("" if top is None else f"   round {top['round']} {top['how']}, L/W {top['lift_weight']:.2f}, swims {num(top.get('speed'), 2)}, pitch {np.degrees(top['flown']['pitch']):.0f}"))
     O = odd(R)
     print(f"readings to look at first: {len(O)}")
     for o in O[:12]:

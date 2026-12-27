@@ -54,7 +54,7 @@ HALF["leave"], STEEP["leave"] = 1.0, 4.0
 # Two more, for a design that is let go in air with its attitude free and told where to go (`flown`; 2026-12-26, the user: a machine that
 # cannot hold itself and go where it is sent has not been asked to fly).  ``aloft``: the share of its free flight before it turned over or
 # left its height upward, and nothing if it sank a wing length; it counts as the weights do, half the flight being no flight.  ``steer``: how fast it gains speed towards where it is
-# sent, in g, the mean of two sendings that are each other's opposite; half of what the lift leant as far as it may lean gives counts half.
+# sent, in g, by two flights from one state that are sent opposite ways (`sent`); half of what the lift leant as far as it may lean gives counts half.
 # All four numbers are typed: there is no flown design yet to set them by (docs/CHOICES_3D_2612.md).
 HALF["aloft"], STEEP["aloft"] = 0.5, 4.0
 HALF["steer"], STEEP["steer"] = 0.5 * float(np.tan(0.2)), 1.0
@@ -63,6 +63,7 @@ FLOWN = dict(shift=0.1, more=0.1,                                    # radians t
              go=5.0, hold=3.0, send=5.0,                             # let go after so many beats; left to hold itself for so many; each sending so many
              band=0.1, follow=8.0,                                   # how fast it is meant to answer, a share of its beat's frequency (the genome's to change: `design.steer`); its drives go to what is asked in an eighth of a beat
              most=(0.3, 0.3, 0.2),                                   # the furthest shift (radians: `attitude3.TRIM`), widening, and pitch it may want (radians): typed
+             heed=1.0,                                               # how much of what it is told reaches the machine: 1, or 0 to fly it deaf (the null a steering must read nothing on; `draw_flown.py fly .. heed=0`)
              sure=3.0, floor=0.05)                                   # how many times the scatter of its beats a shifted flap must turn it by to count as a hold on its pitch; the least that ``steer`` counts, as a share of `HALF`
 SURFACE = 32.0                                                      # cells a wing length at the surface, where a step is the air's and a beat in water is some twenty-seven beats in air long
 
@@ -353,15 +354,19 @@ def ledger(R, d, beats, end, since=0):
 
 
 def sent(v, seconds):
-    """How a machine went where it was sent, in g.  ``v``: its speed towards the first sending before it, at its end, and at the end of the
-    sending the opposite way, each as long as ``seconds``.  Half of what it gained towards the first while sent there less what it gained
-    that way while sent back: what it gains whatever it is told (a wind, a fall, a pull to one side) is in both, and falls out."""
-    return float(0.5 * ((v[1] - v[0]) - (v[2] - v[1])) / seconds / G)
+    """How a machine went where it was sent, in g.  ``v``: its speed along the way it is sent, before it is sent, after ``seconds`` of being
+    sent that way, and after as long of being sent the opposite way *from the same state* (`evaluate3.Kept`).  Half the difference of the
+    two is what the telling did; their mean less the speed before is what the machine did whatever it was told (a drift, a fall, a climb
+    it cannot stop).  The answer counts by the share of the motion that the telling chose: a machine that takes no notice has no
+    difference and gets nothing, exactly; one that answers while it runs away gets little.  (Until 2026-12-27 the two sendings followed
+    one another in one flight, and a machine nearing its top speed one way read as steering: PREREG_RUN2.md.)"""
+    answer, drift = 0.5 * (v[1] - v[2]), 0.5 * (v[1] + v[2]) - v[0]
+    return float(answer / seconds / G * abs(answer) / (abs(answer) + abs(drift))) if abs(answer) + abs(drift) > 0 else 0.0
 
 
 def flown(R, every, designs, k, rows, band=None):
     """The machines of a run in air, after each has hovered ``k`` beats held: what it takes to hold them is read of each, then each is let go
-    with its attitude free and sent one way and the opposite way.  A list of dicts, a machine each:
+    with its attitude free and sent one way, and from the same state the opposite way.  A list of dicts, a machine each:
 
     still held (beats counted from the hover's end, each machine's own):
       the flaps' middle is shifted by `FLOWN`'s ``shift`` and the moment about y read over a beat: ``turns`` N m a radian; the flaps are
@@ -372,15 +377,18 @@ def flown(R, every, designs, k, rows, band=None):
       frequency, critically damped, by the machine's own moment of inertia; the upward speed as fast, the speed ahead a quarter of that;
       each works from where the machine is in trim (``trim``: the shift at which nothing pitches it about its centre of mass, the
       widening at which its lift is its weight), no further than the drives may go.
-      It holds itself for ``hold`` beats, is sent ahead (or upward, if it may not pitch) for ``send`` beats, and the opposite way as long.
-    ``aloft``: the share of those beats before it had pitched a quarter turn or risen a wing length from the height it was told to keep;
-    nothing if it sank a wing length.  ``steer``: half of (the speed it gained
-    towards the first sending while sent there, less what it gained that way while sent the opposite way), over the sending's time, in g:
-    what it does whatever it is told is in both and falls out.  None unless it stayed aloft to the end."""
+      It holds itself for ``hold`` beats and is sent ahead (or upward, if it has no hold on its pitch) for ``send`` beats; then the whole
+      run is brought back to where the first machine was sent (`evaluate3.Kept`) and each is sent the opposite way as long.
+    ``aloft``: the lesser of the two flights' shares of their beats before the machine had left what it was told to keep, and nothing if
+    it sank a wing length in either: its height by a wing length upward (one that is sent up and down: until it is sent, and where it
+    stood fore and aft throughout), or its pitch by more than the lean at which the most lift it has no longer carries its weight
+    (``lean_most``: arccos of weight over the hover's lift with the flaps as wide as they may go, by ``lifts``).
+    ``steer``: `sent` of its speed before, sent one way and sent the other; None unless it stayed aloft to the end of both.
+    ``went``: where each flight ended, (the way it was sent, up) in wing lengths from where it was let go.  ``_one``: the first flight's
+    looks from where the two part (steps, `Batch.going`, `Batch.stands`), which the run itself no longer holds."""
     import attitude3 as a3
     F, t0, n = FLOWN, int(R.B.fl.steps), len(designs)
     go, a, b = F["go"], F["go"] + F["hold"], F["go"] + F["hold"] + F["send"]
-    end = b + F["send"]
     at = lambda d, beats: t0 + R.own(d, beats)
     then, marks, out, ups = {}, [], [dict() for _ in range(n)], np.zeros((n, 3))
     base = [(R.reading(d, 1.0, float(k))["force"], twist(R, d, 1.0, float(k))[1]) for d in every]
@@ -395,7 +403,7 @@ def flown(R, every, designs, k, rows, band=None):
             marks += [*R.span(d, t2 - t1, t2, t0)]
         for j in range(1, 9):
             then.setdefault(at(d, F["told"][1][2] + 0.5 * j / 8), []).append(lambda d=d, j=j: R.B.ask(d, 0.0, F["more"] * (1 - j / 8)))
-        marks += [m for e in (a, b, end) for m in R.span(d, 1.0, e, t0)]
+        marks += [m for e in (a, b) for m in R.span(d, 1.0, e, t0)]
 
     def let(d):
         D = designs[d]
@@ -430,34 +438,56 @@ def flown(R, every, designs, k, rows, band=None):
 
     def send(d, sign):
         key = "ahead" if out[d]["pitches"] else "upward"
-        R.B.steer(d, **dict(out[d]["steers"], **{key: sign * 1e3}))
+        R.B.steer(d, **dict(out[d]["steers"], **{key: sign * 1e3 * F["heed"]}))
     for d in every:
         then.setdefault(at(d, go), []).append(lambda d=d: let(d))
-        then.setdefault(at(d, a), []).append(lambda d=d: send(d, 1.0))
-        then.setdefault(at(d, b), []).append(lambda d=d: send(d, -1.0))
-    marks += list(then)
-    R.to(max(at(d, end) for d in every), sorted(set(marks)), then)
+    marks = sorted(set(marks) | set(then) | {at(d, a) for d in every})
+    first, last = min(at(d, a) for d in every), max(at(d, b) for d in every)
+    R.to(first, marks, then)                                        # all that the two flights have in common
+    K, flights = R.mark(), []
+    for sign in (1.0, -1.0):
+        if sign < 0:
+            K.back()
+        now = {m: list(f) for m, f in then.items() if m > first}
+        for d in every:
+            if at(d, a) > first:
+                now.setdefault(at(d, a), []).append(lambda d=d, sign=sign: send(d, sign))
+            else:
+                send(d, sign)
+        R.to(last, marks, now)
+        steps, gone, stood = np.array(R.at, float), np.array(R.gone), np.array(R.stood)
+        flights.append(dict(steps=steps, gone=gone, pitch=[R.pitch(d) for d in every], pace=[[R.pace(d, 1.0, e, t0) for e in (a, b)] for d in every], after=steps > first, stood=stood))
     for d in every:
         D, q = designs[d], out[d]
         dx, dt, _ = d3.units(D, "air", R.cells, R.T[d])
-        steps = np.array(R.at, float)
-        free = (steps > at(d, go) - 1e-6) & (steps < at(d, end) + 1e-6)     # its own flight: a batch runs on until its slowest machine is done, and what a faster one did after its end
-                                                                    # counted as more than a whole flight (2026-12-27: seven rows of the manta with aloft 1.06 .. 1.28)
-        way = (np.array([g[d, 3:6] for g in R.gone])[free] - np.array([g[d, 3:6] for g in R.gone])[free][0]) @ ups[d] / R.cells       # how far it has risen, wing lengths
-        pitch = R.pitch(d)[free]
-        t = (steps[free] - at(d, go)) / max(at(d, end) - at(d, go), 1)
-        # A machine that sinks a wing length is not aloft at all, however long the sinking took: one with its drives still takes 0.6 of the
-        # flight to fall that far (the hawkmoth start at 12 cells, 2026-12-26), and how near a machine is to carrying itself is told by its
-        # lift already.  One that carries itself is aloft until it has pitched a quarter turn, or has left the height it was told to keep by
-        # a wing length upward (one that may pitch is told to keep it throughout; one that is sent up and down, until it is sent).
-        told = np.ones(len(t), bool) if q["pitches"] else steps[free] < at(d, a) - 1e-6
-        bad = (np.abs(pitch[:, 0]) >= 0.5 * np.pi) | (told & (way >= 1.0)) | ~np.isfinite(way)
-        q["aloft"] = 0.0 if (way <= -1.0).any() else float(t[np.argmax(bad)]) if bad.any() else 1.0
-        q["pitch"], q["sank"], q["rose"], q["asked"] = float(np.abs(pitch[:, 0]).max()), float(-way.min()), float(way.max()), [float(np.abs(pitch[:, 1]).max()), float(np.abs(pitch[:, 2]).max())]
         to = np.array([ups[d][2], 0.0, -ups[d][0]]) if q["pitches"] else ups[d]
-        v = [R.pace(d, 1.0, e, t0) @ to for e in (a, b, end)]
-        q["paces"] = [float(x) for x in v]
+        fore = np.array([ups[d][2], 0.0, -ups[d][0]])
+        # the most it may lean: beyond that the most lift it has, leaned so far, does not carry its weight.  No number of anyone's choosing:
+        # the hover's own lift, and what widening the flaps as far as they may go adds to it by what was read (`lifts`)
+        most = float(np.dot(base[d][0], ups[d])) + abs(q["lifts"]) * F["most"][1]
+        q["lean_most"] = float(np.arccos(np.clip(weight(D) / max(most, 1e-30), 0.0, 1.0)))
+        shares, ends, sank, rose, leant, asked = [], [], 0.0, 0.0, 0.0, [0.0, 0.0]
+        for f in flights:
+            own = (f["steps"] > at(d, go) - 1e-6) & (f["steps"] < at(d, b) + 1e-6)      # its own flight: a batch runs on until its slowest machine is done
+            gone = (f["gone"][own][:, d, 3:6] - f["gone"][own][0, d, 3:6]) / R.cells      # where it has gone since it was let go, wing lengths
+            way, off, pitch = gone @ ups[d], gone @ fore, f["pitch"][d][own]
+            t = (f["steps"][own] - at(d, go)) / max(at(d, b) - at(d, go), 1)
+            # A machine that sinks a wing length is not aloft at all, however long the sinking took: one with its drives still takes 0.6 of
+            # the flight to fall that far (the hawkmoth start at 12 cells, 2026-12-26), and how near a machine is to carrying itself is told
+            # by its lift already.
+            held = np.ones(len(t), bool) if q["pitches"] else f["steps"][own] < at(d, a) - 1e-6
+            bad = (np.abs(pitch[:, 0]) > q["lean_most"]) | (held & (way >= 1.0)) | ((np.abs(off) >= 1.0) & (not q["pitches"])) | ~np.isfinite(way)
+            shares.append(0.0 if (way <= -1.0).any() else float(t[np.argmax(bad)]) if bad.any() else 1.0)
+            ends.append([float(gone[-1] @ to), float(way[-1])])
+            sank, rose, leant = max(sank, float(-way.min())), max(rose, float(way.max())), max(leant, float(np.abs(pitch[:, 0]).max()))
+            asked = [max(asked[0], float(np.abs(pitch[:, 1]).max())), max(asked[1], float(np.abs(pitch[:, 2]).max()))]
+        q["aloft"], q["alofts"], q["went"] = min(shares), shares, ends
+        q["pitch"], q["sank"], q["rose"], q["asked"] = leant, sank, rose, asked
+        v = [float(flights[0]["pace"][d][0] @ to), float(flights[0]["pace"][d][1] @ to), float(flights[1]["pace"][d][1] @ to)]
+        q["paces"] = v
         q["steer"] = sent(v, F["send"] * R.T[d] * dt) if q["aloft"] >= 1.0 else None
+        one = flights[0]
+        q["_one"] = dict(steps=one["steps"][one["after"]].astype(np.float32), gone=one["gone"][one["after"]][:, d].astype(np.float32), stood=one["stood"][one["after"]][:, d].astype(np.float32))
         q.pop("steers")
     return out
 
@@ -526,11 +556,14 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=None, parts=("air", "water"), b
             way = settle or {}
             norm = lambda v: float(np.linalg.norm(v))
 
+            ones = {}
+
             def raw(d, i, part):
                 if looks is not None:
                     t, n, r = R.series(d)
                     looks(i, part, dict(beats=t.astype(np.float32), steps=n.astype(np.float32), read=r.astype(np.float32), units=np.array(d3.units(designs[i], medium, cells, R.T[d]), float),
-                                        gone=np.array([g[d] for g in R.gone], np.float32), stood=np.array([g[d] for g in R.stood], np.float32)))
+                                        gone=np.array([g[d] for g in R.gone], np.float32), stood=np.array([g[d] for g in R.stood], np.float32),
+                                        **({f"one_{k}": v for k, v in ones[i].items()} if part == "air" and i in ones else {})))
             if medium == "air" and "air" in way:
                 k, Y = beat_by_beat(R, every, *way["air"], lambda d, e: norm(R.reading(d, 1.0, float(e))["force"]), lambda d, e: R.span(d, 1.0, float(e)))
                 for d, i in enumerate(at):
@@ -538,6 +571,8 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=None, parts=("air", "water"), b
                     T[i]["air"] = dict(read(R, d, float(k - t["since"]), float(k)), told=t, each=kept(R, d, k), ledger=ledger(R, d, float(k - t["since"]), float(k)))
                 if steer:
                     for d, q in enumerate(flown(R, every, [W[i] for i in at], k, [T[i] for i in at], band=[getattr(designs[i], "band", None) or FLOWN["band"] for i in at])):
+                        if "_one" in q:
+                            ones[at[d]] = q.pop("_one")             # (arrays: kept with the looks, not in the row)
                         T[at[d]]["flown"] = q
                 for d, i in enumerate(at):
                     raw(d, i, "air")

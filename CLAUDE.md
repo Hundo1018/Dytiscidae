@@ -463,7 +463,8 @@ Each rule below was paid for by a score that rewarded the wrong thing.
    top speed scores above zero: of 703 designs above zero, 294 sped up when sent and slowed when sent back. The two
    stretches do not start from one state, so nothing cancels; and before the paid run the score had been tried on a
    machine that does not move, not on one that flies and takes no notice of what it is told. The null for a command
-   is the same flight with the command left out or reversed, from the same state.
+   is the same flight with the command left out or reversed, from the same state. Since that evening `trial3.flown` flies
+   each machine twice from one stored state (`evaluate3.Kept`), told opposite things: flown deaf, two machines read 0.0 exactly.
 9. **A floor must not reject the stepping stone, and a bar can be referenced
    to the null.** 2026-10-19/20 (`experiments/air_turn_bar/README.md`): under
    the paired air score a glider that does not turn scores 0, the competence

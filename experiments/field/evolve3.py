@@ -52,10 +52,13 @@ SETTLE = dict(air=(2 * t3.KEEP, 14), held=(2 * t3.KEEP, 14), swim=(2 * t3.KEEP, 
                                                                     # `trial3.enough` asks; the most is what a design may cost, not a reading's length: one that has not settled by then has no number.
                                                                     # A machine let go gathers speed for longer than a held one's flow takes to form (two starts at 8 cells still drifted after 6 beats, 2026-12-26), hence 20.  Typed until designs' own series say how long it takes.
 STEER = True                                                        # whether a design is let go in air with its attitude free and sent where to go (`trial3.flown`): since 2026-12-26 (the user: a machine that is not asked to hold itself and go where it is sent has not been asked to fly)
+STEERED = "two flights from one state"                              # how the flight test reads what it tells since 2026-12-27 (`trial3.flown`, `sent`): rows read the older way (one flight, sent one way and then the other: True) are stale
 CELLS, TIP = t3.CELLS, t3.TIP                                       # the grid and the step of the search's trial: the trial's own; a run on the processor before a paid one sets a coarser grid (`cells=`), and its folder is not gone on with at another
-AGAIN = 4                                                           # designs of every round that are tried once more with half the step, drawn among those that have a worth: the check on the
-                                                                    # step that rides along with the search in place of a paid run of its own (CLAUDE.md, measurement rule 11).  Four of a
-                                                                    # round's 176 is 2 % of its designs at twice their cost; typed, until `halved` of a folder says how many it takes to see a drift
+AGAIN = 2                                                           # designs of every round that are tried once more with half the step, drawn among those that have a worth: the check on the
+                                                                    # step that rides along with the search in place of a paid run of its own (CLAUDE.md, measurement rule 11).  It was 4
+                                                                    # until 2026-12-27 and thought to cost 2 %: in the second search (`results/run2`) the four took 211 s of a round's
+                                                                    # 1,217, 17 %, a batch of their own at twice the steps; 28 of them in 7 rounds were enough to see what they were for
+                                                                    # (the five numbers 0.99 .. 1.08 of the first reading at the median).  Two a round is half of that cost
 
 MEND = 12                                                           # tries to make a round's draws buildable (`Search.mend`).  Typed: with a halving a try, twelve bring any draw to a four-thousandth of its way from the start
 STOPS = dict(settled=9 / 11, dollars=3.0)                           # PREREG_RUN2.md G3 and G4, written before the paid run: of the starts so great a share has an air reading that settled (8 of 10
@@ -85,7 +88,7 @@ def stale(q):
     (`trial3.trial` stamps them since 2026-12-26): such a row is not ranked with ones that were, nor taken to the water's surface by what it
     says of the air."""
     r = q.get("read") or {}
-    return r.get("beats") != {k: list(map(float, v)) for k, v in BEATS.items()} or r.get("settle") != {k: list(map(float, v)) for k, v in SETTLE.items()} or r.get("cells") != float(CELLS) or r.get("tip") != float(TIP) or r.get("thin") != g3.THIN or bool(r.get("steer")) != STEER
+    return r.get("beats") != {k: list(map(float, v)) for k, v in BEATS.items()} or r.get("settle") != {k: list(map(float, v)) for k, v in SETTLE.items()} or r.get("cells") != float(CELLS) or r.get("tip") != float(TIP) or r.get("thin") != g3.THIN or r.get("steer", False) != (STEERED if STEER else False)
 
 
 GUIDED = 0.15                                                       # of a guided draw's squared length, the share along the way it was given (RESULT_OBSERVE3.md: of 0.5, 0.3, 0.15 the one that cost nothing with a useless way)
@@ -581,7 +584,7 @@ class Search:
         rows, k = [], 0
         for (n, h, x), d, q in zip(jobs, D, Q):
             if "read" in q:
-                q["read"] = dict(q["read"], thin=g3.THIN, steer=bool(STEER and not try_))        # (of which genome the numbers were this machine: `stale`)
+                q["read"] = dict(q["read"], thin=g3.THIN, steer=STEERED if STEER and not try_ else False)        # (of which genome the numbers were this machine: `stale`)
             if not try_:
                 q["cell"], (q["holes"], q["lobes"]) = s3.cell(q, d), g3.count(d)
             rows.append(dict(name=n, how=h, round=self.round, seed=self.seed, g=np.round(x, 4).tolist(), **q))
