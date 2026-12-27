@@ -822,25 +822,25 @@ def climb(G, x0, b, cells=12.0, rounds=6, picked=3, by="maps", seed=0, beats=Non
     instead.  The design and the moves go through the flow in one batch (so that they stand in one box), and the best move takes the
     design's place if it reads more than the design does of the three numbers a held machine has, together.  The moves are 2 of the
     genome's units long to begin with, half as long after a round in which none gained (0.5 at the least), half as long again after one
-    in which one did (3 at the most).  A move of the maps that the flow turned down is not put to it again until the design has changed
-    (on the first trial, 2026-12-27, the maps proposed the same three moves for five rounds).  Returns what each round read; ``x`` is where it ended."""
+    in which one did (3 at the most).  A move of the maps that the flow turned down twice, the second time half as long, is not put to it again until the
+    design has changed (on the first trial, 2026-12-27, the maps proposed the same three moves for five rounds).  Returns what each round read; ``x`` is where it ended."""
     rng = np.random.default_rng(seed)
     x, step, rows, runs = np.asarray(x0, float).copy(), 2.0, [], 0
-    shut = set()                                                    # moves that the flow has turned down where the design now stands: they are not put to it again, however short
+    shut = {}                                                       # how often the flow has turned a move down where the design now stands: after twice (the second time half as long) it is not put to it again
     for r in range(rounds):
         if by == "maps":
             T0, seen = observe([G.make(x)], b, cells, some=[0], beats=beats, say=False)
             runs += 1
             away = take_away(seen[0], T0[0])
             which = lambda y: (int(np.flatnonzero(np.asarray(y) != x)[0]), bool((np.asarray(y) - x).sum() > 0))      # the number that a move changes, and which way
-            E = [c for c in edges(G, x, away, cells, most=picked + len(shut), step=step) if which(c["x"]) not in shut][:picked]
+            E = [c for c in edges(G, x, away, cells, most=picked + len(shut), step=step) if shut.get(which(c["x"]), 0) < 2][:picked]
             C = [dict(x=c["x"], what="more" if c["grow"] else "less", sheet=c["sheet"]) for c in E]
             C += [dict(x=c["x"], what="opening", sheet=c["sheet"]) for c in candidates(G, x, away, most=1)]
             C = [c for c, why in zip(C, d3.buildable([G.make(c["x"]) for c in C], cells)) if not why] if C else []
         else:
             C = [dict(x=y, what="lot", sheet=None) for y in by_lot(G, x, cells, picked + 1, step, rng)]
         if not C:
-            rows.append(dict(round=r, none=True, step=step))
+            rows.append(dict(round=r, none=True, step=step, took=None, runs=runs))
             step = max(0.5, 0.5 * step)
             continue
         Q = t3.trial([G.make(x)] + [G.make(c["x"]) for c in C], b, cells, parts=("air", "water"), beats=no_swim(beats), say=False)
@@ -853,10 +853,12 @@ def climb(G, x0, b, cells=12.0, rounds=6, picked=3, by="maps", seed=0, beats=Non
         if say:
             print(f"round {r}: stands at {got[0]:.4f}; moves " + ", ".join(f"{c['what']} {g:.4f}" for c, g in zip(C, got[1:])) + (f"; takes the {C[best - 1]['what']}" if took else "; keeps what it has") + f"; step {step:g}, {runs} runs so far", flush=True)
         if took:
-            x, step, shut = np.asarray(C[best - 1]["x"], float), min(3.0, 1.5 * step), set()
+            x, step, shut = np.asarray(C[best - 1]["x"], float), min(3.0, 1.5 * step), {}
         else:
             if by == "maps":
-                shut |= {which(c["x"]) for c in C if c["what"] != "opening"}
+                for c in C:
+                    if c["what"] != "opening":
+                        shut[which(c["x"])] = shut.get(which(c["x"]), 0) + 1
             step = max(0.5, 0.5 * step)
     return dict(name=G.name, cells=cells, by=by, rounds=rows, x=x.tolist(), runs=runs)
 

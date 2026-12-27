@@ -278,11 +278,15 @@ def test_a_design_is_changed_only_by_what_the_flow_then_reads_better():
         o3.observe, o3.take_away, o3.edges, o3.candidates, o3.raw, o3.numbers, t3.trial, d3.buildable = was
     took = [q["took"] for q in r["rounds"]]
     x = np.array(r["x"])
+    stood = [q for q in r["rounds"] if "now" in q]
     check("a move is taken where the flow reads it better and only there: the design goes up the way that gains, never the way that loses",
           x[1] == 0.0 and 2.0 <= x[0] <= 4.0 and reads(x) > reads(np.zeros(2)) and "less" not in took and took[0] == "more", f"ends at {x.tolist()}, reads {reads(x):.3f} from {reads(np.zeros(2)):.3f}; took {took}")
-    check("what it stands at never falls from one round to the next", all(b["now"][3] >= a_["now"][3] for a_, b in zip(r["rounds"], r["rounds"][1:])))
+    check("what it stands at never falls from one round to the next", all(b["now"][3] >= a_["now"][3] for a_, b in zip(stood, stood[1:])))
     check("after a round in which nothing gained the moves are half as long, and no shorter than half a unit", None in took and asked[took.index(None) + 1] == 0.5 * asked[took.index(None)] and min(asked) >= 0.5, str(asked))
-    check("every run is counted: one watched and three through the flow a round", r["runs"] == 8 * 4, str(r["runs"]))
+    last = [len(q.get("moves", [])) for q in r["rounds"]]
+    check("a move that the flow has turned down twice where the design stands is not put to it a third time: in the end the maps have nothing left to propose",
+          last[-1] == 0 and r["rounds"][-1].get("none") and max(last) == 2, str(last))
+    check("every run is counted: the watched one, and the design with its moves through the flow", r["runs"] == sum(1 + (1 + n if n else 0) for n in last), str(r["runs"]))
 
 
 def main() -> int:
