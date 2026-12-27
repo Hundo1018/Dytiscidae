@@ -441,7 +441,8 @@ def flown(R, every, designs, k, rows, band=None):
         D, q = designs[d], out[d]
         dx, dt, _ = d3.units(D, "air", R.cells, R.T[d])
         steps = np.array(R.at, float)
-        free = steps > at(d, go) - 1e-6
+        free = (steps > at(d, go) - 1e-6) & (steps < at(d, end) + 1e-6)     # its own flight: a batch runs on until its slowest machine is done, and what a faster one did after its end
+                                                                    # counted as more than a whole flight (2026-12-27: seven rows of the manta with aloft 1.06 .. 1.28)
         way = (np.array([g[d, 3:6] for g in R.gone])[free] - np.array([g[d, 3:6] for g in R.gone])[free][0]) @ ups[d] / R.cells       # how far it has risen, wing lengths
         pitch = R.pitch(d)[free]
         t = (steps[free] - at(d, go)) / max(at(d, end) - at(d, go), 1)

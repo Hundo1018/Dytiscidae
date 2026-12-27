@@ -533,6 +533,27 @@ def test_processes_that_build_side_by_side_keep_to_a_thread_each():
     check("with one each nothing is asked, nor of a single process", t3.crowd(dict(OPENBLAS_NUM_THREADS="1"), 16) == {} and t3.crowd({}, 1) == {})
 
 
+def test_a_draw_that_cannot_be_built_is_mended_before_the_trial():
+    """2026-12-27: one opening that left nothing of the flying fish's fore wing ended a paid search in its eighth round."""
+    import tempfile
+    G = g3.Genome("flyingfish")
+    gone = np.zeros(G.n)
+    a = G.at[0, "holes"].start
+    gone[a:a + 5] = [-1.77, 0.18, 4.49, 3.72, 1.52]                  # the cut that did it, on the start itself
+    why = d3.buildable([G.make(gone), G.make(np.zeros(G.n))], 48.0)
+    check("a cut that leaves nothing of a sheet is told before the trial; the start is not", "no material" in why[0] and why[1] == "", str(why))
+    S = v3.Search(tempfile.mkdtemp(), names=["flyingfish"])
+    k = S.kinds["flyingfish"]
+    k.plain = [np.zeros(G.n)]
+    asked, n = S.mend(k, [("start", np.zeros(G.n)), ("control+", gone)], lead=1)
+    check("the search makes the cut anew, and what it then asks for can be built", n == 1 and d3.buildable([G.make(asked[1][1])], 48.0) == [""], f"{n} {asked[1][0]}")
+    can = lambda X: ["too far" if np.abs(x).max() > 0.3 else "" for x in X]                       # made up: nothing far from the start can be built
+    k.plain = [np.full(G.n, 2.0), np.zeros(G.n)]
+    asked, n = S.mend(k, [("cma", np.full(G.n, 2.0)), ("model+", gone)], can=can)
+    check("a draw that cannot be built as drawn is brought towards the start until it can", asked[0][0] == "cma" and abs(np.abs(asked[0][1]).max() - 0.25) < 1e-12, str(np.abs(asked[0][1]).max()))
+    check("a cut that cannot be made after three tries is left out, and is no longer called one", asked[1][0] == "model" and not asked[1][1].any() and n == 2, f"{asked[1][0]} {n}")
+
+
 def main() -> int:
     print("=" * 68)
     print("evolve3: the search in the 3D flow, on made-up landscapes")

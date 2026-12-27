@@ -458,6 +458,12 @@ Each rule below was paid for by a score that rewarded the wrong thing.
    and its mirror (`tasks.mirror`), the turn response on the mean of the two,
    and height paying only through the turn (`triphibian.air_task`), after the
    fixed still machine cleared air on 11 arch49 gannets against the elites' 6.
+   2026-12-27, the 3D search's `steer` (`experiments/field/PREREG_RUN2.md`): one flight, sent one way and then the
+   other, scored on the difference of the speed gained in the two stretches. A machine that drifts one way and nears its
+   top speed scores above zero: of 703 designs above zero, 294 sped up when sent and slowed when sent back. The two
+   stretches do not start from one state, so nothing cancels; and before the paid run the score had been tried on a
+   machine that does not move, not on one that flies and takes no notice of what it is told. The null for a command
+   is the same flight with the command left out or reversed, from the same state.
 9. **A floor must not reject the stepping stone, and a bar can be referenced
    to the null.** 2026-10-19/20 (`experiments/air_turn_bar/README.md`): under
    the paired air score a glider that does not turn scores 0, the competence

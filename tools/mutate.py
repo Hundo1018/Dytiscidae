@@ -904,6 +904,13 @@ MUTATIONS: tuple = (
         defect="the processes that build machines start a thread for every processor each: on a rented card the builds take minutes while the card stands idle and is paid for",
         suites=("test_evolve3::test_processes_that_build_side_by_side_keep_to_a_thread_each",), item="3D search"),
     Mutation(
+        id="design3-a-sheet-with-nothing-left-passes-as-buildable",
+        path="experiments/field/design3.py",
+        find='            return f"{m}: {e}"',
+        replace='            return ""',
+        defect="a design that cannot be built reaches the trial, where it ends the whole round and the paid run with it",
+        suites=("test_evolve3::test_a_draw_that_cannot_be_built_is_mended_before_the_trial",), item="3D search"),
+    Mutation(
         id="turn3-the-sheets-moment-is-not-taken-off",
         path="experiments/field/flow3.h",
         find="                g[3 + c] += B[23 + c] + (double)acc[24 + c] / QF - ra[c];",

@@ -303,6 +303,8 @@ def sheets(D, medium, cells, T=None, tip=0.1, n1=17, gap=2.5, push=0.15, coarse=
         m1, m2 = (n1 - 1) * q1, (n2 - 1) * q2
         um, vm = (np.arange(m1) + 0.5) / m1, (np.arange(m2) + 0.5) / m2
         cover = np.clip(0.5 + q.sample(um, vm, "inside") * cells, 0, 1)
+        if not (cover > 0.5).any():                                  # (2026-12-27: a cut that left nothing of a sheet ended a paid search in its eighth round, deep inside a percentile)
+            raise ValueError(f"sheet {k} of {D.name} has no material left at {cells:g} cells a wing length")
         P = q.sample(um, vm, "X") * cells
         B = turn_y(P, -D.lean)                                      # in the body's own axes
         whole = cover.copy()
@@ -380,6 +382,23 @@ def _build(job):
 def machines(jobs):
     """`machine` for each (arguments, keywords), side by side where there is a `POOL`."""
     return POOL.map(_build, jobs, chunksize=1) if POOL and len(jobs) > 2 else [_build(j) for j in jobs]
+
+
+def _can(job):
+    D, cells, media = job
+    for m in media:
+        try:
+            sheets(D, m, cells)
+        except (ValueError, IndexError, ZeroDivisionError, FloatingPointError) as e:
+            return f"{m}: {e}"
+    return ""
+
+
+def buildable(designs, cells, media=("air", "water")):
+    """For each design "" or why its sheets cannot be built (`sheets`), side by side where there is a `POOL`.  A search asks this of what it
+    has drawn before the trial does: one design that cannot be built would otherwise end the whole round."""
+    jobs = [(D, cells, media) for D in designs]
+    return POOL.map(_can, jobs, chunksize=1) if POOL and len(jobs) > 2 else [_can(j) for j in jobs]
 
 
 # ---------------------------------------------------------------- how a stroke is read

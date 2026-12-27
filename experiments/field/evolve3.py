@@ -57,6 +57,7 @@ AGAIN = 4                                                           # designs of
                                                                     # step that rides along with the search in place of a paid run of its own (CLAUDE.md, measurement rule 11).  Four of a
                                                                     # round's 176 is 2 % of its designs at twice their cost; typed, until `halved` of a folder says how many it takes to see a drift
 
+MEND = 12                                                           # tries to make a round's draws buildable (`Search.mend`): a halving a try brings any draw to a four-thousandth of its way from the start
 STOPS = dict(settled=9 / 11, dollars=3.0)                           # PREREG_RUN2.md G3 and G4, written before the paid run: of the starts so great a share has an air reading that settled (8 of 10
                                                                     # in the fixed measurement at 48 cells, `results/attitude3/card1`), and a round costs no more (twice the estimate of 1.1 .. 1.5)
 
@@ -370,6 +371,7 @@ class Kind:
     def __init__(self, name, seed):
         self.name, self.G, self.rng = name, g3.Genome(name), np.random.default_rng(seed)
         self.cma, self.X, self.Q, self.how, self.round = (Normal(self.G.n, blocks(self.G)) if LIBRARY is None else Library(self.G.n, blocks(self.G), LIBRARY, seed)), [], [], [], []
+        self.plain = []                                             # the last round's draws before any cut (`ask`)
         self.way, self.share = None, GUIDED                         # a way uphill for the draws, if someone has one (`observe3.guide`): none unless it is set
 
     def cut(self, x):
@@ -461,6 +463,7 @@ class Kind:
                 if len(pick) == rest - cma:
                     break
             out += [("model", P[i]) for i in pick]
+        self.plain = [x for _, x in out]                            # as drawn, before any cut: what `Search.mend` goes back to
         return [(h + "+" if cut else h, self.cut(x) if cut else x) for (h, x), cut in zip(out, r.random(len(out)) < OPENED)]
 
     def tell(self, asked, Q, r):
@@ -481,6 +484,7 @@ class Search:
         self.kinds = {n: Kind(n, seed + 1000 * i) for i, n in enumerate(self.names)}
         self.round, self.log, self.models, self.rng = 0, self.dir / "designs.jsonl", Models(), np.random.default_rng(seed)
         self.seed = int(seed)
+        self.mended = {}                                            # of the last round, by start: draws that could not be built as drawn (`mend`)
         if self.log.exists():
             self._again()
 
@@ -519,6 +523,25 @@ class Search:
         t.write_text(json.dumps(dict(round=self.round, models=[None if p is None else np.asarray(p).tolist() for p in self.models.p], kinds={n: dict(cma=k.cma.state(), rng=k.rng.bit_generator.state) for n, k in self.kinds.items()})))
         t.replace(self.dir / "state.json")
 
+    def mend(self, kind, asked, lead=0, can=None):
+        """A start's draws for a round with those that cannot be built (`design3.buildable`) made so, and how many were: a cut that leaves
+        nothing of a sheet is made anew, three times, then left out; a draw that cannot be built as it was drawn is brought halfway to the
+        start, which can, as often as it takes.  ``lead``: how many of ``asked`` stand before the round's own draws (the start itself)."""
+        can = can or (lambda X: d3.buildable([kind.G.make(x) for x in X], CELLS))
+        asked, n = list(asked), 0
+        for turn in range(MEND):
+            bad = [i for i, why in enumerate(can([x for _, x in asked])) if why]
+            if not bad:
+                return asked, n
+            n += len(bad) if turn == 0 else 0
+            for i in bad:
+                h, x = asked[i]
+                plain = kind.plain[i - lead] if i >= lead else np.zeros_like(x)
+                asked[i] = (h, kind.cut(plain)) if h.endswith("+") and turn < 3 else (h.rstrip("+"), plain) if h.endswith("+") else (h, 0.5 * x)
+                if not asked[i][0].endswith("+") and i >= lead:
+                    kind.plain[i - lead] = asked[i][1]
+        raise ValueError(f"{kind.name}: {len(bad)} of a round's draws cannot be built after {MEND} tries: " + "; ".join(w for w in can([x for _, x in asked]) if w)[:300])
+
     def step(self, b, each=16, try_=None, surface=0):
         """A round: ``each`` designs of every start through the trial.  ``surface``: of every start so many of the round's designs, those worth
         most among the ones that have all five numbers and a worth of at least what the start has hope for (`Kind.bar`), are then taken to the
@@ -531,6 +554,11 @@ class Search:
         for n, k in self.kinds.items():
             new = "start" not in k.how
             asked[n] = ([("start", np.zeros(k.G.n))] if new else []) + k.ask(each - new, list(self.kinds.values()), self.models)
+        if not try_:
+            for n in self.names:
+                asked[n], self.mended[n] = self.mend(self.kinds[n], asked[n], len(asked[n]) - len(self.kinds[n].plain))
+        if sum(self.mended.values()):
+            print("could not be built as drawn, and mended: " + ", ".join(f"{n} {v}" for n, v in self.mended.items() if v), flush=True)
         thought = time.time() - t
         jobs = [(n, h, x) for n in self.names for h, x in asked[n]]
         D = [None if try_ else self.kinds[n].G.make(x) for n, _, x in jobs]
