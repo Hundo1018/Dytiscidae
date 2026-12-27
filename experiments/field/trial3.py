@@ -57,12 +57,12 @@ HALF["leave"], STEEP["leave"] = 1.0, 4.0
 # sent, in g, the mean of two sendings that are each other's opposite; half of what the lift leant as far as it may lean gives counts half.
 # All four numbers are typed: there is no flown design yet to set them by (docs/CHOICES_3D_2612.md).
 HALF["aloft"], STEEP["aloft"] = 0.5, 4.0
-HALF["steer"], STEEP["steer"] = 0.5 * float(np.tan(0.05)), 1.0
+HALF["steer"], STEEP["steer"] = 0.5 * float(np.tan(0.2)), 1.0
 FLOWN = dict(shift=0.1, more=0.1,                                    # radians the flaps' middle is shifted by and the share they are widened by, held, to see which way and how hard each turns and lifts this machine (as `attitude3.SHIFT`, `MORE`: typed)
              told=((0.5, 1.0, 2.0), (2.5, 3.0, 4.0)),                # beats after the hover: (asked by, read from, to) for the shift, and for the widening
-             go=5.0, hold=3.0, send=3.0,                             # let go after so many beats; left to hold itself for so many; each sending so many
-             band=0.03, follow=8.0,                                  # how fast it is meant to answer, a share of its beat's frequency (the genome's to change: `design.steer`); its drives go to what is asked in an eighth of a beat
-             most=(0.3, 0.3, 0.05),                                  # the furthest shift (radians: `attitude3.TRIM`), widening, and pitch it may want (radians): typed
+             go=5.0, hold=3.0, send=5.0,                             # let go after so many beats; left to hold itself for so many; each sending so many
+             band=0.1, follow=8.0,                                   # how fast it is meant to answer, a share of its beat's frequency (the genome's to change: `design.steer`); its drives go to what is asked in an eighth of a beat
+             most=(0.3, 0.3, 0.2),                                   # the furthest shift (radians: `attitude3.TRIM`), widening, and pitch it may want (radians): typed
              sure=3.0, floor=0.05)                                   # how many times the scatter of its beats a shifted flap must turn it by to count as a hold on its pitch; the least that ``steer`` counts, as a share of `HALF`
 SURFACE = 32.0                                                      # cells a wing length at the surface, where a step is the air's and a beat in water is some twenty-seven beats in air long
 
@@ -884,11 +884,18 @@ def line(name, q):
 
 def ready(sheets=2):
     """The card, and as many processes beside it as there are processors to build machines (started first: they must not hold the card).
-    Not before the solver has passed its known answers as it now stands."""
+    On a card, not before the solver has passed its known answers as it now stands; on the processor it runs and says so."""
     import known3
     why = known3.cleared()
     if why:
-        raise SystemExit("no paid run: " + why)
+        try:
+            import torch
+            card = torch.cuda.is_available()
+        except ImportError:
+            card = False
+        if card:
+            raise SystemExit("no paid run: " + why)
+        print("on the processor, which costs nothing (on a card this would be refused): " + why, flush=True)       # a rehearsal before a paid run is made with the kernel that is yet to pass
     import multiprocessing as mp
     import os
     n = len(os.sched_getaffinity(0))

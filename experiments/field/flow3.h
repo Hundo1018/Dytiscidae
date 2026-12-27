@@ -558,9 +558,9 @@ HD V3 about(V3 q, V3 a, float w) { float c = cosf(w), s = sinf(w); return c * q 
 //   QN: numbers of `q` a design;  SNN: of `sn` a sheet (6 x 6 and the sheet's mass times where it is from the body);  LN: of `last`;  AN: of `acc`
 // and what its drives are asked for beside their beat (2026-12-26; `steer`): the middle of every held sheet's flap is shifted by [27] radians,
 // and the flap is [28] more than one times what its table has
-// [29 ..]: what `steer` keeps of the beat it is in (steps, and the sums of its pitch, its speed ahead and upward), the mean pitch of the beat before,
-// what it asks for until the next beat is over (shift, widening), and 1 once a beat has been read
-enum { BN = 37, QN = 34, SNN = 39, LN = 15, AN = 27 };
+// [29 ..]: what `steer` keeps: of the part of a beat it is in (how far in, and the sums of its pitch, its speed ahead and upward; [97] the steps
+// summed), where it writes next in its ring, what it asks for (shift, widening), how many parts it has read; [37 ..]: the ring, 20 parts' means of the three
+enum { BN = 98, QN = 34, SNN = 39, LN = 15, AN = 27 };
 HD float slope(const float* sn, int s, int k) { return sn[SNN * s + 6 * (k / 3) + k % 3]; }          // of sheet s, what it takes along row k % 3 for the body's going along k / 3
 HD int turns(const float* B) { return B[26] > 0.5f; }
 HD V3 attitude(const float* B, V3 x) { V3 u = v3(B[16], B[17], B[18]), t = 2.0f * cross(u, x); return x + (1.0f + B[19]) * t + cross(u, t); }
@@ -1350,25 +1350,38 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
 //   the shift of the flaps' middle:  q[21] (its pitch - the pitch it wants) + q[22] its rate of pitch, no further than q[28]
 //   more or less flap:  q[24] (its speed upward - q[26] the speed asked for), no further than q[29]
 //   each from where the machine is in trim, as it was read while held: q[32] the shift at which nothing pitches it, q[31] the widening at which it carries itself and no more
-// It goes by the mean of a whole beat (q[33] steps) and asks once a beat: within a beat a light body rocks against its own wings by more
-// than it pitches from beat to beat, and drives that answered that would beat against themselves (the hawkmoth start, 2026-12-26: its body
-// rocked 0.4 radians a beat to and fro and the shift asked for swung from one end of its reach to the other in every beat).  The rate of
-// pitch is the change of that mean from one beat to the next.  The drives go a share q[27] of the way to what is asked in every step, so
+// It goes by the mean of the beat just past (q[33] steps): within a beat a light body rocks against its own wings by more than it pitches
+// from beat to beat, and drives that answered that would beat against themselves (the hawkmoth start, 2026-12-26: its body rocked 0.4
+// radians a beat to and fro and the shift asked for swung from one end of its reach to the other in every beat).  The mean is of the last
+// sixteen sixteenths of a beat and is taken anew at every sixteenth, so that what it goes by is half a beat old; when it read itself once a
+// beat and asked once a beat it was a beat and a half old, and no setting held the hawkmoth's pitch (2026-12-26, PREREG_RUN2.md).  The rate
+// of pitch is the change of that mean over a quarter of a beat.  The drives go a share q[27] of the way to what is asked in every step, so
 // that nothing jumps.  The gains carry the signs: which way a shifted flap pitches this machine is read of the machine itself before it is
 // let go (`trial3.flown`).
 HD float kept_in(float x, float most) { return x > most ? most : x < -most ? -most : x; }
+enum { PARTS = 16, RING = 20 };                                 // parts of a beat it reads itself by; and how many it keeps: a beat, and the four before it for the rate
 HD void steer(const float* q, float* B, const float* far) {
     V3 g = v3(q[18], q[19], q[20]);
-    float gn = sqrtf(dot(g, g));
+    float gn = sqrtf(dot(g, g)), part = q[33] / PARTS;
     V3 up = gn > 0.0f ? (-1.0f / gn) * g : v3(0, 0, 1), ahead = v3(up.z, 0.0f, -up.x), v = v3(B[3] - far[0], B[4] - far[1], B[5] - far[2]);
-    B[29] += 1.0f; B[30] += 2.0f * asinf(kept_in(B[17], 1.0f)); B[31] += dot(v, ahead); B[32] += dot(v, up);
-    if (B[29] >= q[33]) {                                      // a beat is over: what it did in it, and what it asks for through the next
-        float n = B[29], pitch = B[30] / n, rate = B[36] > 0.5f ? (pitch - B[33]) / n : 0.0f, want = kept_in(q[23] * (B[31] / n - q[25]), q[30]);
-        B[34] = kept_in(q[32] + q[21] * (pitch - want) + q[22] * rate, q[28]);
-        B[35] = kept_in(q[31] + q[24] * (B[32] / n - q[26]), q[29]);
-        B[33] = pitch; B[36] = 1.0f; B[29] = B[30] = B[31] = B[32] = 0.0f;
+    B[29] += 1.0f; B[97] += 1.0f; B[30] += 2.0f * asinf(kept_in(B[17], 1.0f)); B[31] += dot(v, ahead); B[32] += dot(v, up);
+    if (B[29] >= part) {                                       // a part of a beat is over: its means go into the ring, and it asks anew
+        int at = (int)(B[33] + 0.5f);
+        for (int c = 0; c < 3; c++) B[37 + 3 * at + c] = B[30 + c] / B[97];
+        at = (at + 1) % RING;
+        B[33] = (float)at; B[36] += 1.0f; B[29] -= part; B[97] = B[30] = B[31] = B[32] = 0.0f;
+        {                                                      // (a part it has not read yet is of the machine held: no pitch, no speed)
+            float now[3] = {0.0f, 0.0f, 0.0f}, was[3] = {0.0f, 0.0f, 0.0f};
+            for (int k = 1; k <= PARTS; k++) for (int c = 0; c < 3; c++) {
+                now[c] += B[37 + 3 * ((at - k + 2 * RING) % RING) + c] / PARTS;
+                was[c] += B[37 + 3 * ((at - k - (RING - PARTS) + 2 * RING) % RING) + c] / PARTS;
+            }
+            float rate = (now[0] - was[0]) / ((RING - PARTS) * part), want = kept_in(q[23] * (now[1] - q[25]), q[30]);
+            B[34] = kept_in(q[32] + q[21] * (now[0] - want) + q[22] * rate, q[28]);
+            B[35] = kept_in(q[31] + q[24] * (now[2] - q[26]), q[29]);
+        }
     }
-    if (B[36] < 0.5f) { B[34] = kept_in(q[32], q[28]); B[35] = kept_in(q[31], q[29]); }       // its first beat: as it is in trim
+    if (B[36] < 0.5f) { B[34] = kept_in(q[32], q[28]); B[35] = kept_in(q[31], q[29]); }               // until its first part is read: as it is in trim
     B[27] += q[27] * (B[34] - B[27]); B[28] += q[27] * (B[35] - B[28]);
 }
 HD void body_step(const Level& L, const Sym& Y, i64 base, const char* buf, const float* q, float* B0, const float* bm, int stride, int marks, const float* sn, const i64* o, const i64* bo, i64* last, const float* far, i64* acc) {

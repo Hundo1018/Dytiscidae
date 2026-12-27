@@ -145,6 +145,9 @@ if __name__ == "__main__":
     what, *arg = sys.argv[1:]
     k = dict(a.split("=") for a in arg if "=" in a)
     if what == "fly":
+        if "lean" in k:                                             # try another greatest lean than `trial3.FLOWN` has
+            import trial3 as t3
+            t3.FLOWN["most"] = (*t3.FLOWN["most"][:2], float(k["lean"]))
         np.savez_compressed(arg[0], **fly(arg[1].split(","), float(k.get("cells", 12))))
     else:
         film(dict(np.load(arg[0], allow_pickle=False)), arg[1], int(k.get("fps", 24)))
