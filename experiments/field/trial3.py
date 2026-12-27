@@ -124,6 +124,35 @@ def reach(designs, medium, b, cells=CELLS, frames=20, beats=2.0, damp=1.5):
     return out
 
 
+BYTES, SPARE = 330.0, 0.7                                           # bytes of the card's memory a node takes, at the most seen (four boxes of a 48-cell grid, 9 to 26 GB: `evolve3.shore_bars`; 48 machines of 1.77 M nodes took 21 GB, 250 a node: MODAL.md); the share of the free memory a batch may be planned to fill
+
+
+def fits(b, designs, boxes, some):
+    """How many designs a batch may hold: on a card as many as its free memory takes, by the largest box a batch of each symmetry could
+    have (the card's updates a second rise with the nodes in a batch, 12.9 G/s at 13 M nodes, 15.6 at 24 M, 17.6 at 47 M in the first
+    search's logs, and no fixed number of designs fills it at every grid); on the processor 48, as it was."""
+    if getattr(b, "name", "") != "cuda" or not len(some):
+        return 48
+    import torch
+    free, most = float(torch.cuda.get_device_properties(0).total_memory - torch.cuda.memory_allocated()), 10 ** 9      # (what torch keeps for itself of batches gone by is free to the next)
+    for kind in dict.fromkeys(designs[i].kind for i in some):
+        i = [j for j in some if designs[j].kind == kind]
+        a = boxes[i, 1].max(0) - boxes[i, 0].min(0)
+        nodes = float(np.prod(a + 20) + np.prod(a + 52) / 8 + np.prod(a + 196) / 64)
+        most = min(most, int(SPARE * free / (BYTES * nodes)))
+    return max(4, most)
+
+
+def used(b):
+    """What a batch on a card took of its memory at the most, as it is told with the batch's speed; and the count begins anew."""
+    if getattr(b, "name", "") != "cuda":
+        return ""
+    import torch
+    top = torch.cuda.max_memory_allocated()
+    torch.cuda.reset_peak_memory_stats()
+    return f", {top / 2 ** 30:.1f} GiB of {torch.cuda.get_device_properties(0).total_memory / 2 ** 30:.0f}"
+
+
 def groups(designs, boxes, most=48, some=None, T=None):
     """The designs in batches of one symmetry and like boxes: [(indices, lo, hi)].  Two groups become one as long as that saves time: a batch
     costs its nodes, every design at the size of the largest, and as much again as some ten million nodes for being one more batch, all that as
@@ -441,7 +470,7 @@ def kept(R, d, k, since=0, pace=False):
     return out
 
 
-def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), beats=None, room=0.08, grow=((16, 16), (72, 72)), keep=False, say=False, bar=None, slow=True, sheet=None, shore=None, surface=SURFACE, beach=None, settle=None, looks=None, steer=False):
+def trial(designs, b, cells=CELLS, tip=TIP, most=None, parts=("air", "water"), beats=None, room=0.08, grow=((16, 16), (72, 72)), keep=False, say=False, bar=None, slow=True, sheet=None, shore=None, surface=SURFACE, beach=None, settle=None, looks=None, steer=False):
     """A list of dicts, a design each: the five numbers and what they come from.  A number that could not be had is None.
     ``bar``: for each design None or (what the three numbers of the water are likely to count together at best, a worth): one that would not
     reach that worth even so, by what it did in air, is not taken to the water, and gets ``at_most`` instead of a worth.  A machine that swims
@@ -563,7 +592,7 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), bea
                 runs[medium] = runs.get(medium, []) + [(at, R)]
             if say:
                 n = R.B.fl.cells() * R.B.fl.steps
-                print(f"{medium}: {len(at)} {W[at[0]].kind}, {R.B.fl.cells() / len(at) / 1e3:.0f} k nodes a step each, {time.time() - t0:.1f} s, {n / (time.time() - t0) / 1e9:.1f} G/s", flush=True)
+                print(f"{medium}: {len(at)} {W[at[0]].kind}, {R.B.fl.cells() / len(at) / 1e3:.0f} k nodes a step each, {time.time() - t0:.1f} s, {n / (time.time() - t0) / 1e9:.1f} G/s" + used(b), flush=True)
             fast = [i for i in at if T[i].get("cells_a_step", 0.0) > 0.2] if slow and not keep else []
             if fast:
                 del R
@@ -574,7 +603,7 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=48, parts=("air", "water"), bea
             return n if say else 0
 
         t1 = time.time()
-        todo = groups(W, boxes, most, some, [d3.period(D, medium, cells, tip) for D in designs])
+        todo = groups(W, boxes, most or fits(b, W, boxes, some), some, [d3.period(D, medium, cells, tip) for D in designs])
         n = sum(side_by_side(one, sorted(todo, key=lambda g: len(g[0]) * np.prod(g[2] - g[1])), b))      # the largest last: they fill the card alone
         if say and len(todo) > 1:
             print(f"{medium}: {len(some)} designs in {len(todo)} batches, {time.time() - t1:.1f} s, {n / (time.time() - t1) / 1e9:.1f} G/s together", flush=True)
