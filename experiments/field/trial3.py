@@ -912,6 +912,14 @@ def line(name, q):
     return (f"{name:22s} lift/weight {v('lift_weight', '6.2f')}  lift a watt {v('lift_watt', '6.3f')} N/W  swims {v('speed', '6.2f')} m/s  {v('metre', '6.3f')} J/m  pull/weight {v('pull_weight', '6.2f')}  worth {v('worth', '6.3f')}")
 
 
+def crowd(env, workers):
+    """What the environment lacks for ``workers`` processes that build machines side by side: {} when nothing.  Each of them would start a
+    thread for every processor it sees in its first matrix product (OpenBLAS), and they wait on one another: on 2026-12-27 a paid search's
+    16 workers had 24 threads each on 8 processors, a worker's own thread got 3 % of a processor, and after seven minutes no batch had
+    reached the card (a build takes 0.1 .. 0.2 s on a thread of its own)."""
+    return {} if workers < 2 or env.get("OPENBLAS_NUM_THREADS") == "1" else dict(OPENBLAS_NUM_THREADS="1")
+
+
 def ready(sheets=2):
     """The card, and as many processes beside it as there are processors to build machines (started first: they must not hold the card).
     On a card, not before the solver has passed its known answers as it now stands; on the processor it runs and says so."""
@@ -930,6 +938,11 @@ def ready(sheets=2):
     import os
     n = len(os.sched_getaffinity(0))
     if n > 3:
+        more = crowd(os.environ, min(n - 1, 16))
+        if more:                                                    # the library reads this when it is loaded, which was long ago: the same command once more, with it set
+            print("started again with " + ", ".join(f"{k}={v}" for k, v in more.items()) + ": the processes that build machines keep to a thread each", flush=True)
+            os.environ.update(more)
+            os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
         d3.POOL = mp.get_context("fork").Pool(min(n - 1, 16))
     return f3.backend(1, sheets=sheets)
 

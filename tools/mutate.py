@@ -897,6 +897,13 @@ MUTATIONS: tuple = (
         defect="a card whose numbers are far from the processor's passes the comparison before a paid search, which then runs on numbers no one has held against anything",
         suites=("test_evolve3::test_two_machines_are_alike_only_within_the_bar",), item="3D search"),
     Mutation(
+        id="trial3-workers-crowd-one-another-with-threads",
+        path="experiments/field/trial3.py",
+        find='    return {} if workers < 2 or env.get("OPENBLAS_NUM_THREADS") == "1" else dict(OPENBLAS_NUM_THREADS="1")',
+        replace="    return {}",
+        defect="the processes that build machines start a thread for every processor each: on a rented card the builds take minutes while the card stands idle and is paid for",
+        suites=("test_evolve3::test_processes_that_build_side_by_side_keep_to_a_thread_each",), item="3D search"),
+    Mutation(
         id="turn3-the-sheets-moment-is-not-taken-off",
         path="experiments/field/flow3.h",
         find="                g[3 + c] += B[23 + c] + (double)acc[24 + c] / QF - ra[c];",

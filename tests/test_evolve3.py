@@ -527,6 +527,12 @@ def test_two_machines_are_alike_only_within_the_bar():
     check("a worth in one and none in the other is not", not a3.alike(a3.same(search(1.0), search(1.0, worth=None)), 0.01))
 
 
+def test_processes_that_build_side_by_side_keep_to_a_thread_each():
+    check("sixteen workers with no word on threads are started again with one each", t3.crowd({}, 16) == dict(OPENBLAS_NUM_THREADS="1"), str(t3.crowd({}, 16)))
+    check("and so are they with four each", t3.crowd(dict(OPENBLAS_NUM_THREADS="4"), 16) == dict(OPENBLAS_NUM_THREADS="1"))
+    check("with one each nothing is asked, nor of a single process", t3.crowd(dict(OPENBLAS_NUM_THREADS="1"), 16) == {} and t3.crowd({}, 1) == {})
+
+
 def main() -> int:
     print("=" * 68)
     print("evolve3: the search in the 3D flow, on made-up landscapes")

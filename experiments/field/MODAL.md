@@ -53,6 +53,11 @@ L4 沒量到（`Sandbox.create` 不返回）。RTX PRO 6000 在批次 24 是 0.8
 7. **第一次用到的 warp 核心要編譯 3–4 分鐘**（`f3d.py` 的固體核心），計費照算。之後同一個沙盒內不再編譯；跨沙盒沒有快取。
 8. `modal-poll` 對 image 會吐出整份建置紀錄，只取 `status`。
 
+9. **上傳的那一包要當成那一包試過**（2026-12-27）：從 `git archive` 解開的資料夾裡啟動一次再上傳。這次第一次啟動 18 秒就停，因為已知答案要讀的
+   `experiments/flapper/px/pz_kin_G-*.json` 不在 `dytiscidae/` 和 `experiments/field/` 裡。那一包要有：這兩個資料夾、這三個檔、`experiments/field/COMMIT`（commit 的雜湊，`made()` 讀它）。
+10. **建機器的行程每個只能有一條矩陣運算的執行緒**（2026-12-27）：沙盒看得到 24 個處理器而配額是 8 個，16 個行程各開 24 條，7 分鐘沒有一批送上顯示卡。
+    `trial3.ready()` 現在會自己設 `OPENBLAS_NUM_THREADS=1` 重新啟動；啟動後第一分鐘看一下 `nvidia-smi` 的使用率，是 0 就有問題。
+
 ## 2026-12-22 量到的成本（RTX PRO 6000）
 
 | 工作 | 量到的 | 換算 |
