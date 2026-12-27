@@ -57,6 +57,9 @@ L4 沒量到（`Sandbox.create` 不返回）。RTX PRO 6000 在批次 24 是 0.8
    `experiments/flapper/px/pz_kin_G-*.json` 不在 `dytiscidae/` 和 `experiments/field/` 裡。那一包要有：這兩個資料夾、這三個檔、`experiments/field/COMMIT`（commit 的雜湊，`made()` 讀它）。
 10. **建機器的行程每個只能有一條矩陣運算的執行緒**（2026-12-27）：沙盒看得到 24 個處理器而配額是 8 個，16 個行程各開 24 條，7 分鐘沒有一批送上顯示卡。
     `trial3.ready()` 現在會自己設 `OPENBLAS_NUM_THREADS=1` 重新啟動；啟動後第一分鐘看一下 `nvidia-smi` 的使用率，是 0 就有問題。
+11. **付費前先讓機器「聽不見」飛一次**（2026-12-27）：`draw_flown.py fly OUT.npz hawkmoth@0:-1.5,bat@0:1.5 cells=12 heed=0`，
+    兩台的「聽指令」都要是 0.0（不是接近 0）。第二輪搜尋的評分沒有做這個對照，把漂移算成了聽指令（`PREREG_RUN2.md`）。
+    飛行評分會把整個計算的狀態存一份再放回去（`evaluate3.Kept`），卡上的記憶體用量約多一倍；這在卡上還沒跑過。
 
 ## 2026-12-22 量到的成本（RTX PRO 6000）
 
