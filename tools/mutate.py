@@ -932,6 +932,13 @@ MUTATIONS: tuple = (
         defect="what a machine does whatever it is told counts as going where it is sent: the search breeds machines that drift or climb and cannot stop (the second search, 2026-12-27)",
         suites=("test_evolve3::test_a_machine_is_steered_only_by_what_it_does_because_it_was_told",), item="3D search"),
     Mutation(
+        id="observe3-a-move-is-taken-whatever-the-flow-reads",
+        path="experiments/field/observe3.py",
+        find="        took = got[best] > got[0]\n",
+        replace="        took = True\n",
+        defect="what a design's maps propose is taken without the flow's word: an estimate that was shown to point the wrong way near a good design (RESULT_OBSERVE3.md) changes the shape unchecked",
+        suites=("test_observe3::test_a_design_is_changed_only_by_what_the_flow_then_reads_better",), item="3D search"),
+    Mutation(
         id="turn3-the-sheets-moment-is-not-taken-off",
         path="experiments/field/flow3.h",
         find="                g[3 + c] += B[23 + c] + (double)acc[24 + c] / QF - ra[c];",

@@ -257,6 +257,34 @@ def test_the_cards_backend_has_what_the_programs_ask_of_the_processors():
           all(v <= cpu for v in want.values()) and not lacks, f"the card's lacks {lacks}" if lacks else "")
 
 
+def test_a_design_is_changed_only_by_what_the_flow_then_reads_better():
+    """`observe3.climb`: what the maps propose is a proposal; the flow decides, and a design never ends below where it began."""
+    from types import SimpleNamespace as N
+    G = N(make=lambda x: np.asarray(x, float), own=1, name="made up")
+    peak = np.array([3.0, -1.0])
+    reads = lambda x: float(np.exp(-0.1 * np.sum((np.asarray(x, float) - peak) ** 2)))     # what the flow reads of a design, made up: one hill
+    asked = []
+
+    def moves(G, x, away, cells, most=3, step=2.0):                 # the maps point the right way along the first number and the wrong way along the second
+        asked.append(step)
+        return [dict(x=x + np.array([step, 0.0]), grow=True, sheet=0), dict(x=x + np.array([0.0, step]), grow=False, sheet=0)][:most]
+    was = (o3.observe, o3.take_away, o3.edges, o3.candidates, o3.raw, o3.numbers, t3.trial, d3.buildable)
+    o3.observe, o3.take_away, o3.edges, o3.candidates = (lambda D, b, cells, **k: ([{}], {0: {}})), (lambda seen, q: None), moves, (lambda G, x, away, most=1: [])
+    o3.raw, o3.numbers = (lambda q: q), (lambda r: np.array([0.0, 0.0, 0.0, r]))
+    t3.trial, d3.buildable = (lambda D, b, cells, **k: [reads(x) for x in D]), (lambda D, cells, media=("air", "water"): [""] * len(D))
+    try:
+        r = o3.climb(G, np.zeros(2), None, rounds=8, picked=2, say=False)
+    finally:
+        o3.observe, o3.take_away, o3.edges, o3.candidates, o3.raw, o3.numbers, t3.trial, d3.buildable = was
+    took = [q["took"] for q in r["rounds"]]
+    x = np.array(r["x"])
+    check("a move is taken where the flow reads it better and only there: the design goes up the way that gains, never the way that loses",
+          x[1] == 0.0 and 2.0 <= x[0] <= 4.0 and reads(x) > reads(np.zeros(2)) and "less" not in took and took[0] == "more", f"ends at {x.tolist()}, reads {reads(x):.3f} from {reads(np.zeros(2)):.3f}; took {took}")
+    check("what it stands at never falls from one round to the next", all(b["now"][3] >= a_["now"][3] for a_, b in zip(r["rounds"], r["rounds"][1:])))
+    check("after a round in which nothing gained the moves are half as long, and no shorter than half a unit", None in took and asked[took.index(None) + 1] == 0.5 * asked[took.index(None)] and min(asked) >= 0.5, str(asked))
+    check("every run is counted: one watched and three through the flow a round", r["runs"] == 8 * 4, str(r["runs"]))
+
+
 def main() -> int:
     print("=" * 68)
     print("observe3: a run watched, and what is made of what was seen")

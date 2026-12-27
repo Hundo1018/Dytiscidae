@@ -5,6 +5,7 @@
                                                                                               # the estimate against the flow (PREREG_OBSERVE3.md, 2)
     python experiments/field/observe3.py parts TRY.json OUT.json [lengths=1.0]                 # after `try`: its estimated slope taken apart by group of numbers, in the flow
     python experiments/field/observe3.py open NAME OUT.json [cells=12]                        # the opening the maps like best against the same elsewhere
+    python experiments/field/observe3.py climb NAME OUT.json [cells=12] [rounds=6] [picked=3] [by=maps|lot]   # step by step by what its own run shows, each step kept only if the flow reads it better
     python experiments/field/observe3.py edge NAME OUT.json [cells=12] [picked=4] [step=2] [alike=1]    # the outline moved where the maps like it best, against moves drawn by lot
     python experiments/field/observe3.py made OUT.json [seeds=8] [rounds=12]                  # the guided draw on made-up landscapes (PREREG_OBSERVE3.md, 3)
     python experiments/field/observe3.py tell OUT.json [OUT.json ...]                         # read what `try` or `pilot` wrote
@@ -797,6 +798,69 @@ def try_edges(G, x0, b, cells=12.0, beats=None, seed=0, picked=4, step=2.0, say=
                 picked=[dict(sheet=c["sheet"], at=c["at"], grow=c["grow"], foretold=c["gain"], area=c["area"]) for c in C], lots=area)
 
 
+def by_lot(G, x, cells, n, step, rng):
+    """``n`` moves of the outline that the solver sees at ``cells`` a wing length, their sheet, place and way drawn by lot."""
+    x = np.asarray(x, float)
+    base, out = d3.machine(G.make(x), "air", cells, (0, 0, 0))["sheets"], []
+    for _ in range(100 * n):
+        if len(out) == n:
+            break
+        y, i = x.copy(), int(rng.integers(G.own))
+        y[G.at[i, "edge"].start + int(rng.integers(35))] += float(rng.choice([step, -step]))
+        if d3.buildable([G.make(y)], cells) != [""]:
+            continue
+        sh = d3.machine(G.make(y), "air", cells, (0, 0, 0))["sheets"][i]
+        if (sh.n1, sh.n2, tuple(sh.q)) == (base[i].n1, base[i].n2, tuple(base[i].q)) and np.abs(np.asarray(sh.mk, float) - np.asarray(base[i].mk, float)).sum() > 0:
+            out.append(y)
+    return out
+
+
+def climb(G, x0, b, cells=12.0, rounds=6, picked=3, by="maps", seed=0, beats=None, say=True):
+    """A design changed step by step by what its own run shows, each step tried in the flow and kept only if it reads better there.
+    A round: the design as it stands is watched (`observe`), its maps say where material is worth having (`take_away`), and from them
+    come ``picked`` moves of the outline (`edges`) and one opening (`candidates`); with ``by`` "lot" as many moves are drawn by lot
+    instead.  The design and the moves go through the flow in one batch (so that they stand in one box), and the best move takes the
+    design's place if it reads more than the design does of the three numbers a held machine has, together.  The moves are 2 of the
+    genome's units long to begin with, half as long after a round in which none gained (0.5 at the least), half as long again after one
+    in which one did (3 at the most).  A move of the maps that the flow turned down is not put to it again until the design has changed
+    (on the first trial, 2026-12-27, the maps proposed the same three moves for five rounds).  Returns what each round read; ``x`` is where it ended."""
+    rng = np.random.default_rng(seed)
+    x, step, rows, runs = np.asarray(x0, float).copy(), 2.0, [], 0
+    shut = set()                                                    # moves that the flow has turned down where the design now stands: they are not put to it again, however short
+    for r in range(rounds):
+        if by == "maps":
+            T0, seen = observe([G.make(x)], b, cells, some=[0], beats=beats, say=False)
+            runs += 1
+            away = take_away(seen[0], T0[0])
+            which = lambda y: (int(np.flatnonzero(np.asarray(y) != x)[0]), bool((np.asarray(y) - x).sum() > 0))      # the number that a move changes, and which way
+            E = [c for c in edges(G, x, away, cells, most=picked + len(shut), step=step) if which(c["x"]) not in shut][:picked]
+            C = [dict(x=c["x"], what="more" if c["grow"] else "less", sheet=c["sheet"]) for c in E]
+            C += [dict(x=c["x"], what="opening", sheet=c["sheet"]) for c in candidates(G, x, away, most=1)]
+            C = [c for c, why in zip(C, d3.buildable([G.make(c["x"]) for c in C], cells)) if not why] if C else []
+        else:
+            C = [dict(x=y, what="lot", sheet=None) for y in by_lot(G, x, cells, picked + 1, step, rng)]
+        if not C:
+            rows.append(dict(round=r, none=True, step=step))
+            step = max(0.5, 0.5 * step)
+            continue
+        Q = t3.trial([G.make(x)] + [G.make(c["x"]) for c in C], b, cells, parts=("air", "water"), beats=no_swim(beats), say=False)
+        runs += 1 + len(C)
+        N = [None if raw(q) is None else numbers(raw(q)).tolist() for q in Q]
+        got = [n[3] if n is not None else -1.0 for n in N]
+        best = int(np.argmax(got[1:])) + 1
+        took = got[best] > got[0]
+        rows.append(dict(round=r, step=step, now=N[0], moves=[dict(what=c["what"], sheet=c["sheet"], numbers=n) for c, n in zip(C, N[1:])], took=C[best - 1]["what"] if took else None, runs=runs))
+        if say:
+            print(f"round {r}: stands at {got[0]:.4f}; moves " + ", ".join(f"{c['what']} {g:.4f}" for c, g in zip(C, got[1:])) + (f"; takes the {C[best - 1]['what']}" if took else "; keeps what it has") + f"; step {step:g}, {runs} runs so far", flush=True)
+        if took:
+            x, step, shut = np.asarray(C[best - 1]["x"], float), min(3.0, 1.5 * step), set()
+        else:
+            if by == "maps":
+                shut |= {which(c["x"]) for c in C if c["what"] != "opening"}
+            step = max(0.5, 0.5 * step)
+    return dict(name=G.name, cells=cells, by=by, rounds=rows, x=x.tolist(), runs=runs)
+
+
 # ---------------------------------------------------------------- the guided draw on made-up landscapes
 def made_slope(made, name, x):
     """The slope of the logarithm of the worth of a made-up landscape (`evolve3.Made`) at ``x``, its noise left out."""
@@ -1016,6 +1080,9 @@ if __name__ == "__main__":
             print(json.dumps(r, indent=1))
         elif what == "edge":
             r = try_edges(g3.Genome(arg[0]), np.zeros(g3.Genome(arg[0]).n), b, cells, seed=int(k.get("seed", 0)), picked=int(k.get("picked", 4)), step=float(k.get("step", 2.0)), alike=bool(int(k.get("alike", 0))))
+            Path(arg[1]).write_text(json.dumps(r))
+        elif what == "climb":
+            r = climb(g3.Genome(arg[0]), np.zeros(g3.Genome(arg[0]).n), b, cells, rounds=int(k.get("rounds", 6)), picked=int(k.get("picked", 3)), by=k.get("by", "maps"), seed=int(k.get("seed", 0)))
             Path(arg[1]).write_text(json.dumps(r))
         elif what == "pilot":
             sec, parts = seconds_on_card(int(k.get("elites", 20)), int(k.get("random", 10)), cells=cells)
