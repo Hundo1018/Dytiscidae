@@ -111,3 +111,54 @@ GPU 先導 255 秒約 0.25 美元，加 8 個處理器核心約 0.03 美元；�
   已改：同一個移動被流場否決兩次（第二次是一半長）之後，在設計改變之前不再提（`shut`）。改了之後還沒有重跑。
 - 記錄從頭到尾沒有提出任何「削」或開孔被收。
 - 只有兩個起點、12 格、三個固定讀數；同一台設計在不同批裡的分數差到 0.8 %（蝙蝠 0.3444 對 0.3416）。
+
+## 2026-12-27, late: a record read eight ways, a shape of its own field, and the flow as judge on all eleven starts
+
+The user (2026-12-27): a shape is to be added to and taken from place by place by what the fluid shows (speed, pressure, vorticity,
+friction, what is unsteady, the force over the beat), no adjoint, a heuristic that is practical; and it is not to be bound to a form.
+
+What was built (commit 157fd6f; `observe3.py`: `Watch`, `signs`, `reshape`, `fitted`, `grow`; `genome3.py`: ``free``):
+
+- The record of a watched run tells the pressure's part of every marker's push from the friction's, keeps push and fluid velocity beat by
+  beat, and looks at the fluid itself once a phase of the last beat: its velocity at every marker, also where the sheet has no material,
+  and its vorticity two cells off the sheet on either side.  The velocity read off the grid is within 9 to 11 % (rms) of the one worked out
+  from the markers' push, correlation 0.98 (hawkmoth start, 12 cells, half a beat).  Friction is 0.02 % of the power handed to the fluid there.
+- `signs` reads a record eight ways; each says for every place what taking material or adding it is worth.
+- A design carries a field of its own for each sheet, added to the sheet's distance to its outline, so any place of the patch can have
+  material or none.  `reshape` switches the places where a reading is highest, so much of the material as is asked: the way of BESO
+  (Huang and Xie 2010), with what the fluid shows in the place of the structural sensitivity number.
+- `grow`: the readings and the lot propose, every change goes through the flow beside the design, the best is kept only if it reads
+  better, and a round's places are dealt by Thompson sampling on what has read better so far.
+
+The rehearsal: all eleven starts, 12 cells, the search's own beats, 3 rounds of 4 changes, `results/grow12` (176 runs, tree clean at 157fd6f).
+Numbers are what the three held numbers count together (`numbers`), each change against the design in the same batch.
+
+| way | tried | read better | material changed (median) | shown to the fluid (median) | change of the reading: median (quartiles) |
+|---|---|---|---|---|---|
+| taking, by a reading | 77 | 3 | | | |
+| taking, by lot | 19 | 0 | | | |
+| taking, all | 96 | 3 | 4.0 % | 0.72 of before | -38.5 % (-65.7 to -17.4) |
+| adding, by a reading | 35 | 25 | | | |
+| adding, by lot | 1 | 0 | | | |
+| adding, all | 36 | 25 | 5.0 % | 1.08 of before | +3.9 % (-1.1 to +11.0) |
+
+By source, read better of tried: load more 11/12, curl more 6/8, phase more 3/3, shear more 2/3, through more 1/2, pressure more 1/3,
+whole more 1/4; pressure less 1/6, phase less 1/15, shear less 1/22, load less 0/9, whole less 0/8, unsteady less 0/17; lot less 0/19, lot more 0/1.
+By start, first to last: bat 0.320 to 0.397, jellyfish 0.120 to 0.165, manta 0.168 to 0.203, hawkmoth 0.542 to 0.562, butterfly 0.342
+to 0.355, delfly 0.017 to 0.089, beetle 0.004 to 0.009, rotor 0.027 to 0.028; alcid 0.256, dragonfly 0.252 and flyingfish 0.000 kept nothing.
+Adding among the changes tried, start by start in the order they were run: 1/12, 6/12, 7/12, 2/12, 8/12, 0/12 and 1/12, 5/12, 6/12, 0/12, 0/12
+(a start with none could show no addition at this grid).
+
+What this does and does not say:
+
+1. The procedure runs on every start, and the places move to what reads better without a share set by hand.
+2. Taking material cannot be judged at 12 cells.  The solver hides the last cells before every edge and opening (`machine3.drawn_in`), so a
+   pick of 4 % of the material showed the fluid 28 % less.  Two of the three that read better are on starts that read next to nothing
+   (beetle 0.004, rotor 0.027).  It needs 48 cells, where that band is a quarter as wide against the wing.
+3. Adding reads better 25 times of 36, but there is no control: the lot got one place.  On 2026-12-27 (above) additions by lot gained in
+   10 of 12 too.  Most starts lift less than their weight at 12 cells, and more wing reads better wherever it is put; the numbers and
+   the size of the machine can already do that.
+4. Growth ends at the patch's rim (`design3._skin`: 5 % beyond the start's wing), so additions are slivers along the outline.
+5. Only the three held numbers decide; nothing of a machine let go.  Not in the search yet (`evolve3`).
+
+The picture: `python experiments/field/draw_grown.py OUT.png results/grow12/a results/grow12/b`.
