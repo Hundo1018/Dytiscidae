@@ -14,6 +14,12 @@ that a designer would call small but would notice.  For each sheet (the two of a
             surface (`cross3.Sea`): how long its drives take to follow how wet its sheets are, at what wetness and how sharply they go from
             one set to the other, and where in its beat it starts
 
+Beside the row of numbers a design may have a field of its own for each sheet, ``free`` [sheets with numbers of their own, RU, RV]: what is
+added to the sheet's distance to its outline at every place of its patch, after the numbers have had their say.  With it any place of the
+patch can have material or none, whatever the 35 numbers of the outline and the three openings can reach (2026-12-27, the user: a shape is
+to be added to and taken from where the flow says, and is not to be bound to a form).  Nothing draws it by lot as the numbers are drawn:
+it is changed place by place by what a watched run shows (`observe3.reshape`), and each change is tried in the flow.
+
 A piece that hangs on nothing is no part of the machine: `trim` takes it away.  `count` counts openings and lobes.
 
 A sheet that stands across the box's mirror (the flying fish's tail) is its own image, so what its numbers would make of one side is made of
@@ -109,10 +115,11 @@ class Genome:
         # drives that a sheet does not use at the start stay off for good where its table has it still (a leg folded in flight)
         self.live = np.ones(self.n, bool)
 
-    def make(self, g):
+    def make(self, g, free=None):
         g = np.asarray(g, float)
         g = np.pad(g, (0, max(0, self.n - len(g))))                 # (a design of before 2026-12-24 has no numbers for the surface: zeros, the rule as it was written then)
         D = self.base.copy()
+        D.free = None if free is None else np.array(free, float).reshape(self.own, d3.RU, d3.RV)
         m = g[self.at["machine"]]
         middle, wide = float(np.clip(0.5 + 0.1 * m[6], 0.05, 0.95)), float(np.clip(np.exp(-0.35 * m[7]), 0.05, 1.0))
         D.switch = (float(np.exp(0.35 * np.clip(m[5], -4, 4))), middle - 0.5 * wide, wide, float(0.1 * np.clip(m[8], -5, 5)))
@@ -123,7 +130,7 @@ class Genome:
         D.band = float(t3.FLOWN["band"] * np.exp(0.25 * np.clip(m[9], -4, 4)))        # how fast it means to answer when it is flown free: a share of its beat's frequency (`trial3.flown`), 0.011 to 0.082
         D = t3.carry(D)                                             # the same body, in lengths of the new wing
         for k, q in enumerate(D.skins):
-            self._skin(D, k, q, g)
+            self._skin(D, k, q, g, None if D.free is None else D.free[min(k, self.own - 1)])
             # A design is of its start's material and build: where it is lighter than its start it is thinner, and a plate's bending
             # stiffness goes with the cube of its thickness as its mass goes with the thickness itself (`THIN`).  What the genome asks of the
             # stiffness beyond that, anywhere and along any way, is taken off.  Before 2026-12-26 the two were free of each other, and the best
@@ -134,7 +141,7 @@ class Genome:
             q.stiff = q.stiff - np.maximum(0.0, (q.stiff - q0.stiff) - room[..., None])
         return D
 
-    def _skin(self, D, k, q, g):
+    def _skin(self, D, k, q, g, free=None):
         i, both = min(k, self.own - 1), _even if q.whole else lambda F: F
         g = g.copy()
         if q.whole:                                                 # nothing that turns it to one side: twist, sweep, roll and yaw, leading with one edge
@@ -184,6 +191,8 @@ class Genome:
                 x, y = np.cos(t) * du + np.sin(t) * dv, -np.sin(t) * du + np.cos(t) * dv
                 rho = np.sqrt((x / r1) ** 2 + (y / r2) ** 2)
                 edge = np.minimum(edge, (rho - 1) * np.sqrt(r1 * r2))
+        if free is not None:                                        # the sheet's own field: more material where it is above nothing, less where below (the same on both sides of a sheet that is its own image)
+            edge = edge + both(free)
         q.X, q.inside = X, np.minimum(edge, edge[:, ::-1]) if q.whole else edge                    # (an opening on one side is one on the other)
         # ---- material
         q.mass = q.mass + 0.25 * both(field(at("mass"), 4, 3))

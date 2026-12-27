@@ -6,6 +6,8 @@
     python experiments/field/observe3.py parts TRY.json OUT.json [lengths=1.0]                 # after `try`: its estimated slope taken apart by group of numbers, in the flow
     python experiments/field/observe3.py open NAME OUT.json [cells=12]                        # the opening the maps like best against the same elsewhere
     python experiments/field/observe3.py climb NAME OUT.json [cells=12] [rounds=6] [picked=3] [by=maps|lot]   # step by step by what its own run shows, each step kept only if the flow reads it better
+    python experiments/field/observe3.py grow NAME[,NAME..] OUT_DIR [cells=12] [rounds=4] [each=6] [seed=0]    # the shape changed place by place: several readings of a watched run and the lot each propose, the flow decides, the places of a round go to what has worked
+    python experiments/field/observe3.py grown OUT_DIR [OUT_DIR ...]                         # read what `grow` wrote: by source how often its changes read better, by start what it gained
     python experiments/field/observe3.py edge NAME OUT.json [cells=12] [picked=4] [step=2] [alike=1]    # the outline moved where the maps like it best, against moves drawn by lot
     python experiments/field/observe3.py made OUT.json [seeds=8] [rounds=12]                  # the guided draw on made-up landscapes (PREREG_OBSERVE3.md, 3)
     python experiments/field/observe3.py tell OUT.json [OUT.json ...]                         # read what `try` or `pilot` wrote
@@ -51,6 +53,7 @@ import machine3 as m3                                               # noqa: E402
 import trial3 as t3                                                 # noqa: E402
 
 PHASES = 24                                                         # parts of a beat that are told apart
+BESIDE = 2.0                                                        # cells off a sheet, along its normal on either side, at which the fluid's vorticity is read.  Typed: the sheet's markers spread what they give the fluid over the cells next to them, so nearer than this the fluid's own motion is not told from the sheet's
 MODELS = ("flow", "load", "local")                                  # what is taken as unchanged: the fluid's velocity at a marker; the load on it; how its load goes with its own motion
 FIRST = "local"                                                     # the one the bars are read on (PREREG_OBSERVE3.md)
 HELD = ("lift_weight", "lift_watt", "pull_weight")                  # the numbers a held machine has
@@ -110,8 +113,8 @@ class Watch:
     """Hung on `machine3.Batch.watch`.  Of the designs ``some`` of a run, every few steps: what each marker of each sheet does at that moment, added
     up by phase of the design's own beat.  `arm` says over which beats; `seen` gives a design's sheets back."""
 
-    def __init__(self, R, some, phases=PHASES, every=None):
-        self.R, self.B, self.P, self.on = R, R.B, phases, False
+    def __init__(self, R, some, phases=PHASES, every=None, deep=True):
+        self.R, self.B, self.P, self.on, self.deep = R, R.B, phases, False, deep
         self.key = [(int(d), k) for d in some for k in range(len(R.M[int(d)]["sheets"]))]
         self.row = [R.B.K * d + k for d, k in self.key]
         self.sh = [R.M[d]["sheets"][k] for d, k in self.key]
@@ -132,19 +135,26 @@ class Watch:
         self.start, self.stop = [a for a, _ in span], [e for _, e in span]
         self.end = max(self.stop)
         z = lambda s, *shape: np.zeros((self.P, len(s.mk), *shape))
-        self.acc = [dict(J=z(s, 3), n=z(s, 3), v=z(s, 3), u=z(s, 3), x=z(s, 3), b=z(s), W=z(s), count=np.zeros(self.P), work=np.zeros((self.P, 2)), steps=np.zeros(self.P)) for s in self.sh]
-        self.last = None
+        self.acc = [dict(J=z(s, 3), n=z(s, 3), v=z(s, 3), u=z(s, 3), x=z(s, 3), b=z(s), W=z(s), count=np.zeros(self.P), work=np.zeros((self.P, 2)), steps=np.zeros(self.P),
+                         Jp=z(s, 3), Wp=z(s), uf=z(s, 3), curl=z(s, 2), xa=z(s, 3), na=z(s, 3), va=z(s, 3), deep=np.zeros(self.P)) for s in self.sh]
+        self.since = []
+        for q, (A, s) in enumerate(zip(self.acc, self.sh)):             # and beat by beat, to see what does not come back the same: over the beats that are read, and over the two last if fewer are read and the run has them
+            T = float(R.T[self.key[q][0]])
+            self.since.append(max(min(self.start[q], self.stop[q] - 2 * T), int(R.B.fl.steps)))
+            A["beats"] = k = max(1, int(np.ceil((self.stop[q] - self.since[q]) / T - 1e-6)))
+            A.update(bJ=np.zeros((k, self.P, len(s.mk))), bu=np.zeros((k, self.P, len(s.mk), 3)), bc=np.zeros((k, self.P)))
+        self.last, self.field = None, (None, None, None)
         self.on = True
 
     def __call__(self, B):
         s = B.fl.steps
-        if not self.on or s % self.every or s > self.end or s <= min(self.start):
+        if not self.on or s % self.every or s > self.end or s <= min(self.since):
             return
         get = B.b.get
         js, xs, ns, S, out = (np.asarray(get(a[self.lo:self.hi])) for a in (B.js, B.xs, B.ns, B.S[B.cur], B.out))
         out = out[:, :2].astype(np.float64) / 1099511627776.0
         for q, ((d, _), r, sh, c, fx, A) in enumerate(zip(self.key, self.row, self.sh, self.c, self.fixed, self.acc)):
-            if s <= self.start[q] or s > self.stop[q]:
+            if s <= self.since[q] or s > self.stop[q]:
                 continue
             T, M, o = float(self.R.T[d]), len(sh.mk), r - self.lo
             p = int(((s - 0.5) % T) / T * self.P) % self.P
@@ -154,13 +164,36 @@ class Watch:
             Jn = (J * n).sum(1)
             slip = np.where(there, Jn / np.maximum(fx["share"] * a, 1e-30), 0.0)[:, None] * n                   # v - u, across the sheet
             slip += np.where((b > 1e-12)[:, None], (J - Jn[:, None] * n) / np.maximum(fx["share"] * b, 1e-30)[:, None], 0.0)   # and along it
+            k = min(int((s - 0.5 - self.since[q]) // T), A["beats"] - 1)                                         # beat by beat, over two beats at the least
+            A["bJ"][k, p] += Jn; A["bu"][k, p] += np.where(there[:, None], v - slip, 0.0); A["bc"][k, p] += 1
+            if s <= self.start[q]:                                                                             # (before the beats that are read: only for that)
+                continue
             A["J"][p] += J; A["n"][p] += n; A["v"][p] += v; A["u"][p] += np.where(there[:, None], v - slip, 0.0); A["x"][p] += x; A["b"][p] += b
             A["W"][p] += (J * v).sum(1)
+            A["Jp"][p] += Jn[:, None] * n; A["Wp"][p] += Jn * (n * v).sum(1)                                     # the part of it across the sheet: the pressure's.  The rest, along it, is the friction's
+            if self.deep and s > self.stop[q] - T and not A["deep"][p]:                                           # once a phase of the last beat: the fluid itself, where the sheet is and beside it
+                U, curl = self.fluid(B, d, s)
+                X = S[o, 0:3, :sh.n1 * sh.n2].T.astype(float)                                                  # every marker's place and normal from the sheet's own points: the solver keeps them only where the fluid is shown something
+                xa, na = np.where(there[:, None], x, at_marks(X, c)), np.where(there[:, None], n, normals(X, c))        # (within half a cell of the solver's own where both are known: the hawkmoth start at 12 cells)
+                A["uf"][p] += probe(U, xa)
+                A["curl"][p] += np.stack([probe(curl, xa + BESIDE * na), probe(curl, xa - BESIDE * na)], 1)
+                A["xa"][p] += xa; A["na"][p] += na; A["va"][p] += v
+                A["deep"][p] += 1
             A["count"][p] += 1
             if self.last is not None and self.last[0] > self.start[q]:
                 A["work"][p] += (out[o] - self.last[1][o]) * fx["share"]
                 A["steps"][p] += s - self.last[0]
         self.last = (s, out)
+
+    def fluid(self, B, d, s):
+        """Of design ``d`` as the run stands at step ``s``: the fluid's velocity on the finest level [NZ, NY, NX, 3], and how strongly it turns
+        there [NZ, NY, NX] (the length of its curl, a step)."""
+        if self.field[:2] != (d, s):
+            import look3
+            U = look3.velocity(B, d)
+            U = np.asarray(U if isinstance(U, np.ndarray) else U.float().cpu().numpy(), np.float32)
+            self.field = (d, s, (U, np.linalg.norm(look3.vorticity(np.concatenate([U[..., :1], U], -1)), axis=-1)))
+        return self.field[2]
 
     def seen(self, d):
         """What was seen of design ``d``: a list by sheet of dicts, the markers' numbers by phase [P, M, ...] as means, ``weight`` [P] the share of the
@@ -171,11 +204,44 @@ class Watch:
             if e != d:
                 continue
             n = np.maximum(A["count"], 1)
-            q = {w: A[w] / n.reshape(-1, *([1] * (A[w].ndim - 1))) for w in ("J", "n", "v", "u", "x", "b", "W")}
+            q = {w: A[w] / n.reshape(-1, *([1] * (A[w].ndim - 1))) for w in ("J", "n", "v", "u", "x", "b", "W", "Jp", "Wp")}
             q["n"] = q["n"] / np.maximum(np.linalg.norm(q["n"], axis=-1, keepdims=True), 1e-20)
+            # the fluid itself, where it was looked at (None where it was not: no reading is not a reading of nothing)
+            got = A["deep"] > 0
+            q["uf"], q["curl"], q["xa"], q["na"], q["va"], q["deep"] = (A["uf"], A["curl"], A["xa"], A["na"], A["va"], got) if got.any() else (None, None, None, None, None, got)
+            # what does not come back the same from beat to beat, at the same phase: of the load across the sheet (its spread over its
+            # own size, over the sheet), and of the fluid's velocity at the sheet (half the sum of its three spreads: the energy of what
+            # is unsteady in it).  Only phases that two beats or more have are told; with fewer than two beats there is nothing to tell.
+            q["unsteady"], q["stir"], q["twice"] = spread(A["bJ"], A["bu"], A["bc"])
             q.update(fx, weight=A["count"] / max(A["count"].sum(), 1), count=A["count"].copy(), work=A["work"] / np.maximum(A["steps"], 1)[:, None], sheet=sh, corners=c, at=sh.at, shape=((sh.n1 - 1) * sh.q[0], (sh.n2 - 1) * sh.q[1]))
             out.append(q)
         return out
+
+
+def spread(bJ, bu, bc):
+    """From what was added up beat by beat (the push across the sheet [beats, P, M], the fluid's velocity at the sheet [beats, P, M, 3], and how
+    often each was added [beats, P]): by marker, how far the push is from one beat to the next at the same phase (the root of its
+    variance among the beats, meant over the phases) and half the sum of the three variances of the velocity; and how many phases two
+    beats or more have.  (None, None, 0) where no phase has two."""
+    twice = (bc > 0).sum(0) >= 2
+    if not twice.any():
+        return None, None, 0
+    bj, bu = bJ / np.maximum(bc, 1)[..., None], bu / np.maximum(bc, 1)[..., None, None]
+    w = (bc > 0)[..., None]
+    k = np.maximum(w.sum(0), 1)
+    mj, mu = (bj * w).sum(0) / k, (bu * w[..., None]).sum(0) / k[..., None]
+    vj = (((bj - mj) ** 2) * w).sum(0) / np.maximum(k - 1, 1)
+    vu = (((bu - mu) ** 2) * w[..., None]).sum(0) / np.maximum(k - 1, 1)[..., None]
+    return np.sqrt(vj[twice].mean(0)), 0.5 * vu[twice].sum(-1).mean(0), int(twice.sum())
+
+
+def probe(F, x):
+    """A field of the finest level [NZ, NY, NX] or [NZ, NY, NX, k] at points [M, 3] given in its cells (x, y, z): between its nodes as a
+    straight line each way, past its rim what the rim has."""
+    from scipy.ndimage import map_coordinates
+    at = np.asarray(x, float).T[::-1]
+    one = lambda G: map_coordinates(G, at, order=1, mode="nearest")
+    return one(F) if F.ndim == 3 else np.stack([one(F[..., k]) for k in range(F.shape[-1])], -1)
 
 
 def three(q):
@@ -863,6 +929,297 @@ def climb(G, x0, b, cells=12.0, rounds=6, picked=3, by="maps", seed=0, beats=Non
     return dict(name=G.name, cells=cells, by=by, rounds=rows, x=x.tolist(), runs=runs)
 
 
+# ---------------------------------------------------------------- what a watched run says of every place, read several ways; and a shape changed place by place
+SOURCES = ("load", "whole", "pressure", "shear", "phase", "through", "curl", "unsteady")      # the readings (`signs`).  Typed: which there are is a choice (the user's list of 2026-12-27: speed, pressure, vorticity, friction, what is unsteady, the force over the beat); how many places of a round each gets is not, `grow` deals them by what works
+WAYS = ("less", "more")                                             # what can be done at a place.  Typed: there is no third
+PLATE = 1.0                                                         # what a small flat piece put across a flow of speed w is pushed with, over rho w^2: half its drag coefficient.  Typed: 1, a drag coefficient of 2 (about what a long flat strip across a flow has, a square plate nearer 1.2: Hoerner, Fluid-Dynamic Drag, 1965).  Nothing turns on it: `through` is used as a rank among places, and this multiplies every place alike
+
+
+def signs(seen, q, D):
+    """What one watched run (``seen`` {medium: ...}, ``q`` its trial, ``D`` the design) says of every marker of every sheet, read in several
+    ways.  {source: [a sheet: dict(less [m1, m2], more [m1, m2])]} and with them ``told`` {source: whether the run had what the source
+    reads}, ``there`` and ``at`` [a sheet].  ``less``: where the fluid is shown material, what taking a square metre of it away is worth;
+    ``more``: where it is shown none, what a square metre put there is worth.  The higher the better; nothing or less: no reason to.
+
+      load      the force along the scored way and the power that the material there gives the fluid, taken out of the three held numbers
+                as the worth counts them (`take_away`); where there is none: what its nearest neighbour gives
+      whole     the same, and the weight that the material is
+      pressure  `load` of the part of the fluid's push that is across the sheet
+      shear     `load` of the part along it: friction
+      phase     `load` over the half of the beat in which the whole machine's force along the scored way is lower
+      through   only ``more``: how fast the fluid goes through the sheet's plane where there is no material, and what a flat piece
+                moving with the sheet there would be pushed with (`PLATE`), counted as `load` counts a force and its power
+      curl      only ``more``: how strongly the fluid turns beside the sheet's plane where there is no material (vorticity, in turns of the beat)
+      unsteady  only ``less``: how far the push across the sheet is from one beat to the next at the same phase, over the machine's force
+
+    The first five are in the worth's own measure (the change of the logarithm of what the three numbers count together, a square metre); the
+    last three are ranks only.  None of them is the flow: each is a source of changes that the flow is then asked about (`grow`)."""
+    base = three(q)
+    steep = {k: t3.STEEP[k] * (1 - t3.counts(k, base[k])) for k in HELD}
+    first = seen["air"]["sheets"]
+    shape = [m["shape"] for m in first]
+    out = {s: [dict(less=np.zeros(sh), more=np.zeros(sh)) for sh in shape] for s in SOURCES}
+    told = dict.fromkeys(SOURCES, False)
+    there = [np.zeros(sh, bool) for sh in shape]
+    for medium in PARTS:
+        S = seen[medium]
+        dx, dt, rho = S["units"]
+        F, Pw, h, n = rho * dx ** 4 / dt ** 2, rho * dx ** 5 / dt ** 3, along(S) * S["mask"], S["copies"]
+        lift, flow = max(float(np.linalg.norm(S["reading"]["force"])), 1e-30), max(float(S["reading"]["flow"]), 1e-30)
+
+        def worth(df, dp, medium=medium, lift=lift, flow=flow):    # of a force along the scored way (N, on the machine) and a power to the fluid (W) that come on top
+            dl, dw = df / lift, dp / flow
+            return (steep["lift_weight"] * dl + steep["lift_watt"] * (dl - dw)) / 3 if medium == "air" else steep["pull_weight"] * dl / 3
+
+        f = [-(m["J"] @ h) * F * n for m in S["sheets"]]            # [P, M] a sheet
+        curve = sum(v.sum(1) for v in f)                            # the whole machine's force along the scored way, by phase
+        read = S["sheets"][0]["weight"] > 0
+        low = read & (curve < np.median(curve[read]))
+        for k, m in enumerate(S["sheets"]):
+            r = lambda a, m=m: np.asarray(a, float).reshape(m["shape"])
+            w, area = m["weight"][:, None], m["mk"] * dx * dx
+            on = area > 0
+            there[k] |= on.reshape(m["shape"])
+            per = lambda g, on=on, area=area: np.where(on, g / np.maximum(area, 1e-30), 0.0)
+            fp, pw, pwp = -(m["Jp"] @ h) * F * n, m["W"] * Pw * n, m["Wp"] * Pw * n
+            for name, df, dp, ww in (("load", f[k], pw, w), ("pressure", fp, pwp, w), ("shear", f[k] - fp, pw - pwp, w), ("phase", f[k], pw, w * low[:, None])):
+                out[name][k]["less"] += r(per(worth(-(df * ww).sum(0), -(dp * ww).sum(0))))
+                told[name] = True
+            if m.get("unsteady") is not None:
+                out["unsteady"][k]["less"] += r(per(m["unsteady"] * F * n)) / lift * float(np.mean(area[on])) if on.any() else 0.0
+                told["unsteady"] = True
+            if m.get("uf") is not None:
+                d = m["deep"]
+                rel = ((m["uf"][d] - m["va"][d]) * m["na"][d]).sum(-1) * dx / dt                    # [phases looked at, M], m/s: the fluid through the sheet's plane, as the sheet sees it
+                push = PLATE * rho * np.abs(rel) * rel                                             # N/m2 on a piece that stood there, along the sheet's normal
+                df = push * (m["na"][d] @ h) * n
+                dp = -push * (m["na"][d] * m["va"][d]).sum(-1) * dx / dt * n                        # what it would hand the fluid: the fluid is pushed the other way, at the sheet's own speed
+                out["through"][k]["more"] += r(np.where(on, 0.0, worth(df.mean(0), dp.mean(0))))
+                out["curl"][k]["more"] += r(np.where(on, 0.0, m["curl"][d].mean((0, 2)) * S["T"] / (2 * np.pi)))
+                told["through"] = told["curl"] = True
+    heavy = D.areal * t3.G / max(q["weight"], 1e-30) * (steep["lift_weight"] + steep["pull_weight"]) / 3          # what a square metre of sheet less is worth by its weight alone (one sheet's; its images' with it: per square metre of all of them)
+    for k in range(len(shape)):
+        on, o = there[k], out["load"][k]
+        if on.any() and not on.all():
+            for name in ("load", "pressure", "shear", "phase"):
+                less = out[name][k]["less"]
+                out[name][k]["more"] = np.where(on, 0.0, -less.reshape(-1)[nearest(on)].reshape(less.shape))
+        out["whole"][k] = dict(less=np.where(on, o["less"] + heavy, 0.0), more=np.where(on, 0.0, out["load"][k]["more"] - heavy))
+    told["whole"] = told["load"]
+    return dict(out, told=told, there=there, at=[m["at"] for m in first])
+
+
+def lay(F, at):
+    """A field over a sheet's markers [m1, m2] on the reference grid [RU, RV]: straight between the markers' middles, and beyond the outermost what they have."""
+    from scipy.interpolate import RectBivariateSpline
+    um, vm = at
+    return RectBivariateSpline(um, vm, np.asarray(F, float), kx=1, ky=1)(np.clip(d3.U, um[0], um[-1]), np.clip(d3.V, vm[0], vm[-1]))
+
+
+def patch_area(q):
+    """Of a sheet's patch, the area that each place of the reference grid stands for, in wing lengths squared."""
+    return np.linalg.norm(np.cross(np.gradient(q.X, axis=0), np.gradient(q.X, axis=1)), axis=-1)
+
+
+def blank(G):
+    """A design's own field with nothing in it."""
+    return np.zeros((G.own, d3.RU, d3.RV))
+
+
+def reshape(G, x, free, i, score, way, share, cells, grid, taken=None):
+    """The design's own field (`genome3`: ``free``) with sheet ``i`` changed where ``score`` [RU, RV] is highest: ``way`` "less" takes
+    material away where there is some, "more" puts some where there is none and material is no further than a marker and a half off
+    (``grid``: the sheet's markers each way, so that what is asked for is no finer than the solver can show).  So much of it that
+    ``share`` of the sheet's material is taken or added; only where the score is above nothing; never at the held end.  ``taken``: places
+    another change of the same round already has.  Returns (the field, the places changed [RU, RV], the share that was changed) or None
+    where nothing can be done.  The way of BESO (Huang and Xie, Evolutionary Topology Optimization of Continuum Structures, 2010): a number
+    for every place, smoothed over a radius, and the places with the most of it switched until so much is changed: here on a sheet's
+    distance to its outline, and with what the fluid shows in the number's place."""
+    from scipy.ndimage import binary_dilation, gaussian_filter
+    free = blank(G) if free is None else np.array(free, float)
+    q = G.make(x, free).skins[i]
+    phi, on, A = q.inside, q.inside > 0, patch_area(q)
+    wide = (d3.RU / grid[0], d3.RV / grid[1])                       # a marker, in places of the reference grid
+    score = gaussian_filter(np.where(np.isfinite(score), score, 0.0), (0.5 * wide[0], 0.5 * wide[1]), mode="nearest")
+    if q.whole:
+        score = 0.5 * (score + score[:, ::-1])
+    free_end = (q.s > max(q.hold, 0.0) + 0.06)[:, None]
+    if way == "less":
+        can = on & free_end
+    else:
+        near = binary_dilation(on, structure=np.ones((2 * int(np.ceil(1.5 * wide[0])) + 1, 2 * int(np.ceil(1.5 * wide[1])) + 1), bool))
+        can = ~on & near & (q.s >= 0)[:, None]
+    if taken is not None:
+        can &= ~taken
+    can &= score > 0
+    if not can.any():
+        return None
+    order = np.argsort(-np.where(can, score, -np.inf), axis=None)[:int(can.sum())]
+    upto = np.cumsum(A.reshape(-1)[order])
+    k = int(np.searchsorted(upto, share * A[on].sum())) + 1
+    pick = np.zeros(phi.size, bool)
+    pick[order[:k]] = True
+    pick = pick.reshape(phi.shape)
+    if q.whole:
+        pick |= pick[:, ::-1]
+    # the picked places as a shape of their own: how far every place is from their rim (less than nothing inside), and the sheet's distance to
+    # its outline cut by it or joined with it, as the genome's openings are cut (`genome3.Genome._skin`).  A step in that distance would ring in
+    # the smooth reading between the grid's places and move the outline elsewhere too (the first try, 2026-12-27: material added, and less shown)
+    from scipy.ndimage import distance_transform_edt
+    h = (float(np.linalg.norm(np.diff(q.X, axis=0), axis=-1).mean()), float(np.linalg.norm(np.diff(q.X, axis=1), axis=-1).mean()))
+    rim = np.where(pick, -(distance_transform_edt(pick, sampling=h) - 0.5 * min(h)), distance_transform_edt(~pick, sampling=h) - 0.5 * min(h))
+    new = free.copy()
+    new[i] = new[i] + (np.minimum(phi, rim) if way == "less" else np.maximum(phi, -rim)) - phi
+    return new, pick, float(A[pick].sum() / A[on].sum())
+
+
+def shown(G, x, free, cells):
+    """How much material each sheet shows the fluid at ``cells`` a wing length, in wing lengths squared [a sheet], or None where it cannot be built."""
+    D = G.make(x, free)
+    if d3.buildable([D], cells) != [""]:
+        return None
+    return [float(np.asarray(sh.mk, float).sum()) / cells ** 2 for sh in d3.machine(D, "air", cells, (0, 0, 0))["sheets"]]
+
+
+
+LOT = "lot"                                                         # the source that reads nothing: places drawn by lot, as smooth over the sheet as what the others read (a number a marker).  A name, typed
+SEEN_AT_LEAST = 1.0                                                 # cells squared: a change of shape that shows the fluid less than a cell more or less than before is no change to it at this many cells (`machine3.drawn_in` hides the last cells before every edge).  Typed
+SHARES = (0.005, 0.04, 0.3)                                         # of a sheet's material, how much one change takes or adds: at the least, to begin with, at the most.  Typed.  It is halved after a round in which no change read better and grows by half after one in which one did, as `climb` does with its step
+
+
+def fitted(G, x, free, i, score, way, want, cells, grid, taken, area0):
+    """`reshape` of ``want`` of the sheet's material, if the solver then shows the fluid something else than ``area0`` (`shown`: by a cell
+    at the least, `SEEN_AT_LEAST`); if it does not, of half as much again, and so on up to four times ``want``.  None where nothing can be
+    picked, where the design cannot then be built, and where even that much is nothing the solver sees at this many cells.
+    The size is that of the material and not of what is shown: the solver hides the last cells before every edge and every opening
+    (`machine3.drawn_in`, so that the fluid sees a sheet end where it ends), and on a coarse grid the smallest opening takes a band
+    of the sheet with it: at 12 cells one of 0.4 % of the hawkmoth's wing shows the fluid a tenth less (2026-12-27)."""
+    part = want
+    while part <= 4 * want:
+        got = reshape(G, x, free, i, score, way, part, cells, grid, taken)
+        if got is None:
+            return None
+        area = shown(G, x, got[0], cells)
+        if area is None:
+            return None
+        if abs(sum(area) - sum(area0)) * cells ** 2 >= SEEN_AT_LEAST:
+            return dict(way=way, sheet=int(i), share=got[2], free=got[0], pick=got[1], area=sum(area) / sum(area0))
+        if got[2] < 0.999 * part:                                   # nothing more to pick
+            return None
+        part *= 1.5
+    return None
+
+
+def arms_of(S, sources):
+    """The (source, way) pairs that have something to say of a watched run (`signs`), and those by lot."""
+    K = range(len(S["there"]))
+    return [(s, w) for s in sources for w in WAYS if s == LOT or (S["told"].get(s) and any((S[s][k][w] > 0).any() for k in K))]
+
+
+def thompson(arms, tally, rng):
+    """The arms in the order in which they are to be tried for one place of a round: each arm's share of changes that read better is drawn
+    from what is known of it so far (``tally`` {arm: [read better, tried]}; before anything is known every share is as likely as any other),
+    the highest first.  Thompson sampling (Thompson 1933; Chapelle and Li, An Empirical Evaluation of Thompson Sampling, 2011): an arm
+    gets places as often as it is likely to be the best one, so one that keeps failing is asked less and less and is never shut out."""
+    draw = {a: rng.beta(1 + tally.get(a, (0, 0))[0], 1 + tally.get(a, (0, 0))[1] - tally.get(a, (0, 0))[0]) for a in arms}
+    return sorted(arms, key=lambda a: -draw[a])
+
+
+def grow(G, x0, b, cells=12.0, rounds=4, each=6, seed=0, beats=None, free=None, tally=None, sources=None, say=True):
+    """A design's shape changed place by place by what its own run shows, each change tried in the flow and kept only if it reads better there.
+
+    A round: the design as it stands has been watched; `signs` reads its record in several ways, and each way is a source of changes,
+    taking material where it is or adding it where it is not (`reshape`), beside changes whose places are drawn by lot.  ``each`` changes
+    are made a round.  Which source makes each of them is drawn by how often its changes have read better so far (`thompson`; ``tally``
+    is carried from design to design), so the places go to what works and nothing is given a share by hand.  A change is made as large as it takes for
+    the solver to see it at this many cells (`fitted`, `SHARES`); what it does not see is left out.  The design and its changes then go through the flow in one batch, all
+    of them watched, and the best change takes the design's place if it reads more than the design does of the three numbers a held
+    machine has, together.  Only the shape is changed: the design's numbers stay as they are.
+
+    Returns dict(rounds: what each round read, free: the design's own field as it ended, tally, x, runs)."""
+    rng = np.random.default_rng(seed)
+    x, tally = np.asarray(x0, float), {} if tally is None else tally
+    free = blank(G) if free is None else np.array(free, float).reshape(blank(G).shape)
+    sources = tuple(SOURCES + (LOT,) if sources is None else sources)
+    lo, share, hi = SHARES
+    T, seen = observe([G.make(x, free)], b, cells, some=[0], beats=beats)
+    now, record, rows, runs, picks = T[0], seen[0], [], 1, []
+    for r in range(rounds):
+        if raw(now) is None:
+            rows.append(dict(round=r, none="the design as it stands has no reading", runs=runs))
+            break
+        S = signs(record, now, G.make(x, free))
+        K = len(S["there"])
+        own = lambda i: [k for k in range(K) if min(k, G.own - 1) == i]
+        area0 = shown(G, x, free, cells)
+        C, taken = [], [np.zeros((d3.RU, d3.RV), bool) for _ in range(G.own)]
+        for _ in range(each):
+            for source, way in thompson(arms_of(S, sources), tally, rng):
+                made = None
+                for i in rng.permutation(G.own):
+                    grid = S["there"][own(i)[0]].shape
+                    score = sum(lay(rng.normal(size=S["there"][k].shape) if source == LOT else S[source][k][way], S["at"][k]) for k in own(i))
+                    made = fitted(G, x, free, int(i), score, way, share, cells, grid, taken[i], area0)
+                    if made:
+                        made["source"] = source
+                        break
+                if made:
+                    taken[made["sheet"]] |= made["pick"]
+                    C.append(made)
+                    break
+        if not C:
+            rows.append(dict(round=r, none="no source has a change that the solver would see", share=share, runs=runs))
+            share = min(hi, 1.5 * share)
+            continue
+        T, seen = observe([G.make(x, free)] + [G.make(x, c["free"]) for c in C], b, cells, some=range(len(C) + 1), beats=beats)
+        runs += 1 + len(C)
+        N = [None if raw(q) is None else numbers(raw(q)).tolist() for q in T]
+        got = [n[3] if n is not None else -1.0 for n in N]
+        for c, g, n in zip(C, got[1:], N[1:]):
+            c.update(numbers=n, better=bool(g > got[0]))
+            t = tally.setdefault((c["source"], c["way"]), [0, 0])
+            t[0], t[1] = t[0] + int(c["better"]), t[1] + 1
+            picks.append(np.packbits(c["pick"]))
+        best = int(np.argmax(got[1:])) + 1
+        kept = got[best] > got[0]                                   # the flow's word, and nothing else
+        rows.append(dict(round=r, share=share, now=N[0], raw=[None if raw(q) is None else [float(v) for v in raw(q)] for q in T], moves=[{k: v for k, v in c.items() if k not in ("free", "pick")} for c in C],
+                         took=f"{C[best - 1]['source']} {C[best - 1]['way']}" if kept else None, runs=runs))
+        if say:
+            print(f"round {r}: stands at {got[0]:.4f}; " + ", ".join(f"{c['source']} {c['way']} {g:.4f}" for c, g in zip(C, got[1:])) + (f"; takes {rows[-1]['took']}" if kept else "; keeps what it has") + f"; share {share:.3f}, {runs} runs so far", flush=True)
+        if kept:
+            free, now, record, share = C[best - 1]["free"], T[best], seen[best], min(hi, 1.5 * share)
+        else:
+            now, record, share = T[0], seen[0], max(lo, 0.5 * share)
+    return dict(name=G.name, cells=cells, rounds=rows, x=x.tolist(), free=free, picks=np.array(picks), runs=runs, tally={f"{a} {w}": v for (a, w), v in tally.items()},
+                read=dict(cells=cells, beats=no_swim(beats), made=t3.made()))
+
+
+
+def grown(folders, say=print):
+    """What `grow` wrote in these folders: (by source and way [read better, tried], by start (name, worth at first, at last, changes kept))."""
+    tally, starts = {}, []
+    for f in sorted(q for d in folders for q in Path(d).glob("*.json")):
+        r = json.loads(f.read_text())
+        rounds = [q for q in r["rounds"] if "moves" in q]
+        for q in rounds:
+            for m in q["moves"]:
+                t = tally.setdefault((m["source"], m["way"]), [0, 0])
+                t[0], t[1] = t[0] + int(m["better"]), t[1] + 1
+        if rounds:
+            last = rounds[-1]
+            end = max([last["now"][3]] + [m["numbers"][3] for m in last["moves"] if m["numbers"]]) if last["took"] else last["now"][3]
+            starts.append((r["name"], rounds[0]["now"][3], end, sum(q["took"] is not None for q in rounds), len(rounds)))
+    say(f"{'source':9s} {'way':5s} better of tried")
+    for (a, w), (g, n) in sorted(tally.items(), key=lambda kv: -kv[1][0] / max(kv[1][1], 1)):
+        say(f"{a:9s} {w:5s} {g:3d} of {n:3d}")
+    for way in WAYS:
+        g, n = (sum(v[i] for (a, w), v in tally.items() if w == way and a != LOT) for i in (0, 1))
+        say(f"all readings, {way}: {g} of {n}; by lot: {tally.get((LOT, way), [0, 0])[0]} of {tally.get((LOT, way), [0, 0])[1]}")
+    for name, a, e, kept, n in starts:
+        say(f"{name:11s} {a:.4f} -> {e:.4f} ({e / a - 1:+.1%}), {kept} of {n} rounds kept a change")
+    return tally, starts
+
+
 # ---------------------------------------------------------------- the guided draw on made-up landscapes
 def made_slope(made, name, x):
     """The slope of the logarithm of the worth of a made-up landscape (`evolve3.Made`) at ``x``, its noise left out."""
@@ -1053,6 +1410,8 @@ if __name__ == "__main__":
     cells = float(k.get("cells", 48 if what == "pilot" else 12))
     if what == "tell":
         tell([r for p in arg for r in (lambda v: v if isinstance(v, list) else [v])(json.loads(Path(p).read_text()))])
+    elif what == "grown":
+        grown(arg)
     elif what == "made":
         Path(arg[0]).write_text(json.dumps(made_trial(range(int(k.get("seeds", 8))), int(k.get("rounds", 12)), share=float(k["share"]) if "share" in k else None)))
     elif what == "cost":
@@ -1083,6 +1442,22 @@ if __name__ == "__main__":
         elif what == "edge":
             r = try_edges(g3.Genome(arg[0]), np.zeros(g3.Genome(arg[0]).n), b, cells, seed=int(k.get("seed", 0)), picked=int(k.get("picked", 4)), step=float(k.get("step", 2.0)), alike=bool(int(k.get("alike", 0))))
             Path(arg[1]).write_text(json.dumps(r))
+        elif what == "grow":
+            out, tally = Path(arg[1]), {}
+            out.mkdir(parents=True, exist_ok=True)
+            for name in arg[0].split(","):
+                t0 = time.time()
+                G = g3.Genome(name)
+                try:
+                    r = grow(G, np.zeros(G.n), b, cells, rounds=int(k.get("rounds", 4)), each=int(k.get("each", 6)), seed=int(k.get("seed", 0)), tally=tally)
+                except Exception:                                   # a start that fails is told and does not take the others with it
+                    import traceback
+                    (out / f"{name}.failed.txt").write_text(traceback.format_exc())
+                    print(f"{name}: failed, see {name}.failed.txt", flush=True)
+                    continue
+                np.savez_compressed(out / f"{name}.npz", free=r.pop("free"), picks=r.pop("picks"))
+                (out / f"{name}.json").write_text(json.dumps(dict(r, seconds=time.time() - t0)))
+                print(f"{name}: {time.time() - t0:.0f} s", flush=True)
         elif what == "climb":
             r = climb(g3.Genome(arg[0]), np.zeros(g3.Genome(arg[0]).n), b, cells, rounds=int(k.get("rounds", 6)), picked=int(k.get("picked", 3)), by=k.get("by", "maps"), seed=int(k.get("seed", 0)))
             Path(arg[1]).write_text(json.dumps(r))

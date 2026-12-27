@@ -83,7 +83,7 @@ def _made_record(G, cells=CELLS, patch=None):
                 um, vm = sh.at
                 on = patch(*np.meshgrid(um, vm, indexing="ij")).reshape(-1)
                 J, W = np.where(on[None, :, None], -J, J), np.where(on[None], 5 * W, W)
-            sheets.append(dict(J=J, n=n, v=v, u=0.5 * v, x=np.broadcast_to(o3.at_marks(X0, c), v.shape).copy(), b=np.zeros((P, len(mk))), W=W, mk=mk, a=f3.OVER * mk, skin=0.004, share=sh.H.share, over=f3.OVER,
+            sheets.append(dict(Jp=J.copy(), Wp=W.copy(), J=J, n=n, v=v, u=0.5 * v, x=np.broadcast_to(o3.at_marks(X0, c), v.shape).copy(), b=np.zeros((P, len(mk))), W=W, mk=mk, a=f3.OVER * mk, skin=0.004, share=sh.H.share, over=f3.OVER,
                                weight=np.full(P, 1 / P), count=np.ones(P), work=np.zeros((P, 2)), sheet=sh, corners=c, at=sh.at, shape=(m1, m2)))
         J = np.array([q["J"].mean(0).sum(0) for q in sheets] + [np.zeros(3)])
         flow = np.array([q["W"].mean(0).sum() for q in sheets] + [0.0])
@@ -287,6 +287,153 @@ def test_a_design_is_changed_only_by_what_the_flow_then_reads_better():
     check("a move that the flow has turned down twice where the design stands is not put to it a third time: in the end the maps have nothing left to propose",
           last[-1] == 0 and r["rounds"][-1].get("none") and max(last) == 2, str(last))
     check("every run is counted: the watched one, and the design with its moves through the flow", r["runs"] == sum(1 + (1 + n if n else 0) for n in last), str(r["runs"]))
+
+
+def test_the_record_tells_pressure_from_friction_and_reads_the_fluid_itself():
+    T, seen = _watched()
+    for m in o3.PARTS:
+        q = seen[0][m]["sheets"][0]
+        shown, d, w = q["mk"] > 0, q["deep"], q["weight"][:, None]
+        across = (q["Jp"] * q["n"]).sum(-1)[..., None] * q["n"]
+        check(f"{m}: the pressure's part of the push is across the sheet", np.abs(q["Jp"] - across).max() < 0.02 * np.abs(q["Jp"]).max(), f"{np.abs(q['Jp'] - across).max() / np.abs(q['Jp']).max():.1e} of the largest")
+        friction = float(((q["W"] - q["Wp"]) * w).sum() / (q["W"] * w).sum())
+        check(f"{m}: what is left is the friction's, and it hands the fluid power, a small share of all", 0 < friction < 0.05, f"{friction:.1e} of the power")
+        check(f"{m}: the fluid itself is looked at once in every phase that was read", int(d.sum()) == int((q["count"] > 0).sum()) and int(d.sum()) >= o3.PHASES // 4 - 1, f"{int(d.sum())} phases")
+        u, uf = q["u"][d][:, shown], q["uf"][d][:, shown]
+        off, r = float(np.sqrt(((uf - u) ** 2).mean() / (u ** 2).mean())), min(float(np.corrcoef(u[..., k].ravel(), uf[..., k].ravel())[0, 1]) for k in range(3))
+        check(f"{m}: the fluid's velocity read off the grid at the markers is the one worked out from the sheet's push", off < 0.25 and r > 0.9, f"off by {off:.0%} of its size, goes with it as {r:.3f}")
+        size = np.array(seen[0][m]["cells"]) * 4
+        check(f"{m}: where the fluid is shown nothing a marker still has its place, its normal and the fluid's velocity there",
+              np.abs(q["xa"][d][:, ~shown]).max() > 1 and np.abs(np.linalg.norm(q["na"][d][:, ~shown], axis=-1) - 1).max() < 1e-6 and np.abs(q["uf"][d][:, ~shown]).max() > 0)
+        check(f"{m}: the fluid turns beside the sheet, and nowhere less than not at all", q["curl"][d].min() >= 0 and q["curl"][d][:, shown].mean() > 0)
+        check(f"{m}: of what does not come back from beat to beat nothing is told by a run of less than two beats", q["unsteady"] is None and q["stir"] is None and q["twice"] == 0)
+    # beat by beat, on numbers that no flow gave: three beats, four phases, two markers; the last phase was read in one beat only
+    bc = np.array([[2, 2, 2, 2], [2, 2, 2, 0], [2, 2, 2, 0]], float)
+    lift = np.array([0.0, 1.0, -1.0])                                # what each beat has over the others, at the first marker; the second comes back the same
+    bJ = (5.0 + lift[:, None, None] * np.array([1.0, 0.0])) * bc[..., None]
+    bu = np.zeros((3, 4, 2, 3))
+    bu[..., 0, 2] = lift[:, None] * 2.0 * bc
+    un, stir, twice = o3.spread(bJ, bu, bc)
+    check("what does not come back from beat to beat is the spread among the beats, phase by phase, where two beats or more have the phase",
+          twice == 3 and np.allclose(un, [1.0, 0.0]) and np.allclose(stir, [0.5 * 4.0, 0.0]), f"{un}, {stir}, {twice} phases")
+    check("with one beat there is none, which is not a spread of nothing", o3.spread(bJ[:1], bu[:1], bc[:1]) == (None, None, 0))
+
+
+def test_every_reading_of_a_record_says_where_material_is_worth_taking_or_adding():
+    G = _genome()
+    D = G.make(np.zeros(G.n))
+    patch = lambda u, v: (u > 0.45) & (u < 0.75)
+    T, seen = _made_record(G, patch=patch)
+    S = o3.signs(seen, T, D)
+    on = S["there"][0]
+    um, vm = S["at"][0]
+    bad = patch(*np.meshgrid(um, vm, indexing="ij")) & on
+    L = S["load"][0]
+    check("by the load: taking material away is worth something where it pushes the wrong way at five times the power, and nowhere else",
+          (L["less"][bad] > 0).all() and (L["less"][on & ~bad] < 0).all(), f"{int((L['less'][bad] > 0).sum())} of {int(bad.sum())} in the patch, {int((L['less'][on & ~bad] < 0).sum())} of {int((on & ~bad).sum())} outside it")
+    check("taking is told only where there is material, adding only where there is none", all(np.abs(S[s][0]["less"][~on]).max() == 0 and np.abs(S[s][0]["more"][on]).max() == 0 for s in o3.SOURCES))
+    check("where there is none, a place is worth what its nearest neighbour gives", (L["more"][~on] != 0).all() and set(np.unique(-L["more"][~on])) <= set(np.unique(L["less"][on])))
+    check("a push that is all across the sheet is the pressure's: the friction has nothing to say", np.allclose(S["pressure"][0]["less"], L["less"]) and np.abs(S["shear"][0]["less"]).max() < 1e-9 * np.abs(L["less"]).max())
+    heavy = (S["whole"][0]["less"] - L["less"])[on]
+    check("with its weight counted, a square metre less is worth the same more everywhere", heavy.min() > 0 and np.ptp(heavy) < 1e-9 * heavy.max() and np.allclose((L["more"] - S["whole"][0]["more"])[~on], heavy[0]))
+    check("what the record does not hold is not read: no word on the fluid beside the sheet or on beat after beat", S["told"]["load"] and S["told"]["phase"] and not (S["told"]["through"] or S["told"]["curl"] or S["told"]["unsteady"]))
+    # the fluid itself, made up: it stands still, so it goes through the sheet's plane as fast as the sheet sinks
+    T, seen = _made_record(G)
+    for m in seen.values():
+        for q in m["sheets"]:
+            q.update(uf=np.zeros_like(q["v"]), va=q["v"], na=q["n"], xa=q["x"], curl=np.ones(q["v"].shape[:2] + (2,)), deep=np.ones(o3.PHASES, bool))
+    S = o3.signs(seen, T, D)
+    on, th, ld = S["there"][0], S["through"][0]["more"], S["load"][0]["more"]
+    check("a still fluid that the sheet sinks through: a piece put where there is none is told to push as its neighbours do",
+          S["told"]["through"] and (th[~on] > 0).mean() > 0.95 and (ld[~on] > 0).mean() > 0.95 and np.abs(th[on]).max() == 0, f"{(th[~on] > 0).mean():.0%} of the places with none are worth adding to by the fluid's own speed, {(ld[~on] > 0).mean():.0%} by the neighbours' load")
+    check("and how strongly the fluid turns there is told where there is no material", S["told"]["curl"] and (S["curl"][0]["more"][~on] > 0).all() and np.abs(S["curl"][0]["more"][on]).max() == 0)
+
+
+def test_a_shape_is_changed_place_by_place_and_only_where_the_solver_sees_it():
+    G = _genome()
+    x = np.zeros(G.n)
+    q0 = G.make(x).skins[0]
+    on, A = q0.inside > 0, o3.patch_area(q0)
+    uu, vv = np.meshgrid(d3.U, d3.V, indexing="ij")
+    grid = (32, 6)
+    hill = np.exp(-((uu - 0.55) / 0.15) ** 2 - ((vv - 0.5) / 0.3) ** 2)
+    free, pick, part = o3.reshape(G, x, None, 0, hill, "less", 0.05, CELLS, grid)
+    q1 = G.make(x, free).skins[0]
+    after = q1.inside > 0
+    check("taking: the places with the most of the score, as much of the sheet as was asked", 0.045 < part < 0.065 and not (pick & ~on).any() and hill[pick].min() >= np.sort(hill[on & ~pick])[-max(1, int(0.02 * on.sum()))], f"{part:.3f} of the material")
+    check("there the sheet has none afterwards, and elsewhere what it had", (after == (on & ~pick)).mean() > 0.995 and not after[pick].any(), f"{(after != (on & ~pick)).sum()} places of {on.size} are not as asked")
+    check("and the weight of its wings goes down by as much", abs(t3.wings(G.make(x, free)) / t3.wings(G.make(x)) - (1 - part)) < 0.01, f"{t3.wings(G.make(x, free)) / t3.wings(G.make(x)):.3f} of what it was")
+    root = (q0.s <= max(q0.hold, 0.0) + 0.06)[:, None] & np.ones_like(on)
+    free, pick, part = o3.reshape(G, x, None, 0, 1.0 - uu, "less", 0.05, CELLS, grid)
+    check("nothing is taken at the held end, however much the score is there", not (pick & root).any() and pick.any())
+    free, pick, part = o3.reshape(G, x, None, 0, np.ones_like(uu), "more", 0.05, CELLS, grid)
+    after = G.make(x, free).skins[0].inside > 0
+    from scipy.ndimage import binary_dilation
+    near = binary_dilation(on, structure=np.ones((2 * int(np.ceil(1.5 * d3.RU / grid[0])) + 1, 2 * int(np.ceil(1.5 * d3.RV / grid[1])) + 1), bool))
+    check("adding: only where there was none, no further from the material than a marker and a half, and what was there stays", not (pick & on).any() and not (pick & ~near).any() and after[on].all() and after[pick].mean() > 0.98, f"{part:.3f} of the material added")
+    check("where the score is nothing or less there is nothing to do", o3.reshape(G, x, None, 0, -np.ones_like(uu), "less", 0.05, CELLS, grid) is None)
+    check("a place that another change of the round has is left to it", not (o3.reshape(G, x, None, 0, hill, "less", 0.05, CELLS, grid, taken=hill > 0.5)[1] & (hill > 0.5)).any())
+    # what the solver shows is made up here, so that a change is seen at once, only when it is larger, or never
+    was = o3.shown
+    count = lambda G, x, free, cells: [float((G.make(x, free).skins[0].inside > 0).sum()) / cells ** 2]
+    try:
+        o3.shown = count
+        a0 = count(G, x, None, CELLS)
+        m = o3.fitted(G, x, None, 0, hill, "less", 0.08, CELLS, grid, None, a0)
+        check("a change takes as much of the material as was asked where the solver sees that", m is not None and 0.075 < m["share"] < 0.09 and 0.9 < m["area"] < 0.95, f"{m['share']:.3f} of the material, {1 - m['area']:.3f} less shown")
+        o3.shown = lambda G, x, free, cells: a0 if free is None or count(G, x, free, cells)[0] > 0.89 * a0[0] else count(G, x, free, cells)
+        m = o3.fitted(G, x, None, 0, hill, "less", 0.08, CELLS, grid, None, a0)
+        check("where the solver does not see so little, half as much again is taken until it does", m is not None and 0.11 < m["share"] < 0.19, f"{m['share']:.3f} of the material")
+        o3.shown = lambda G, x, free, cells: a0
+        check("and what it does not see at four times as much is no change at all: it is not put to the flow", o3.fitted(G, x, None, 0, hill, "less", 0.08, CELLS, grid, None, a0) is None)
+        o3.shown = lambda G, x, free, cells: None
+        check("nor is one that cannot be built", o3.fitted(G, x, None, 0, hill, "less", 0.08, CELLS, grid, None, a0) is None)
+    finally:
+        o3.shown = was
+
+
+def test_the_places_of_a_round_go_to_the_sources_whose_changes_read_better():
+    rng = np.random.default_rng(0)
+    arms = [("load", "less"), ("curl", "more")]
+    first = lambda tally: np.mean([o3.thompson(arms, tally, rng)[0] == arms[0] for _ in range(2000)])
+    a, b, c = first({}), first({arms[0]: [0, 30], arms[1]: [5, 10]}), first({arms[0]: [0, 3], arms[1]: [1, 3]})
+    check("before anything is known each source is as likely to be asked as the other", 0.45 < a < 0.55, f"{a:.2f}")
+    check("one whose changes never read better in thirty tries is all but never asked before one that gained in five of ten", b < 0.01, f"{b:.3f}")
+    check("and after three tries it is still asked now and then: nothing is shut out by a few failures", 0.02 < c < 0.4, f"{c:.2f}")
+    # the whole procedure on a flow that is made up: one number of the shape's own field has a hill, the other only loses
+    from types import SimpleNamespace as N
+    G = N(make=lambda x, free=None: None if free is None else np.asarray(free, float).ravel()[:2].copy(), own=1, name="made up")
+    reads = lambda f: float(np.exp(-0.1 * ((f[0] - 3.0) ** 2 + f[1] ** 2)))
+    asked = []
+
+    def fitted(G, x, free, i, score, way, want, cells, grid, taken, area0):
+        asked.append(want)
+        new = np.array(free, float)
+        new.reshape(-1)[0 if way == "more" else 1] += 1.0
+        return dict(way=way, sheet=0, share=want, free=new, pick=np.zeros((d3.RU, d3.RV), bool), area=1.0)
+    was = (o3.observe, o3.signs, o3.arms_of, o3.fitted, o3.shown, o3.lay, o3.raw, o3.numbers)
+    o3.observe = lambda D, b, cells, some=(), beats=None, **k: ([reads(d) for d in D], {i: {} for i in some})
+    o3.signs = lambda record, now, D: dict(there=[np.ones((2, 2), bool)], at=[(np.array([0.25, 0.75]),) * 2], told={}, load=[dict(less=np.ones((2, 2)), more=np.ones((2, 2)))])
+    o3.arms_of, o3.fitted, o3.shown, o3.lay = (lambda S, sources: [("load", "more"), ("load", "less")]), fitted, (lambda G, x, free, cells: [1.0]), (lambda F, at: np.zeros((d3.RU, d3.RV)))
+    o3.raw, o3.numbers = (lambda q: [q]), (lambda r: np.array([0.0, 0.0, 0.0, np.asarray(r, float)[..., 0]]))
+    try:
+        r = o3.grow(G, np.zeros(2), None, rounds=10, each=3, seed=3, say=False)
+    finally:
+        o3.observe, o3.signs, o3.arms_of, o3.fitted, o3.shown, o3.lay, o3.raw, o3.numbers = was
+    f = r["free"].ravel()[:2]
+    rows = r["rounds"]
+    check("a change of shape is kept where the flow reads it better and only there: the shape goes up its hill and takes nothing that loses",
+          f[1] == 0.0 and 2.0 <= f[0] <= 4.0 and reads(f) > reads(np.zeros(2)), f"ends at {f.tolist()}, reads {reads(f):.3f} from {reads(np.zeros(2)):.3f}")
+    check("what it stands at never falls from one round to the next", all(b_["now"][3] >= a_["now"][3] - 1e-12 for a_, b_ in zip(rows, rows[1:])))
+    moves = [m for q in rows for m in q["moves"]]
+    tally = r["tally"]
+    check("every change that was tried is counted for its source, once, and as better only if it read better than the design beside it",
+          sum(v[1] for v in tally.values()) == len(moves) and tally["load less"][0] == 0 and tally["load more"][0] == sum(m["better"] for m in moves) > 0, str(tally))
+    check("the source whose changes lose is asked less than the one whose changes gain", tally["load less"][1] < tally["load more"][1], str(tally))
+    took = [q["took"] for q in rows]
+    check("after a round that kept a change the next asks for half as much again, after one that kept none for half, within what is written",
+          all(abs(b_["share"] - np.clip((1.5 if a_["took"] else 0.5) * a_["share"], o3.SHARES[0], o3.SHARES[2])) < 1e-12 for a_, b_ in zip(rows, rows[1:])) and None in took and "load more" in took, str([round(q["share"], 3) for q in rows]))
+    check("every run is counted: the first watched one, and each round the design with its changes", r["runs"] == 1 + sum(1 + len(q["moves"]) for q in rows), str(r["runs"]))
 
 
 def main() -> int:
