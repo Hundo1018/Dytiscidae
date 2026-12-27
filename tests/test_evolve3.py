@@ -234,7 +234,7 @@ def test_the_search_reads_a_lift_that_has_settled():
         went = "went on"
     finally:
         v3.t3.trial = was
-    now = dict(beats={k: list(v) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False)
+    now = dict(beats={k: list(v) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False)
     check("a folder whose designs do not say what beats they were read over is not gone on with: nothing is tried, and the reason is told",
           "other beats" in went and not seen and v3.stale({}) and v3.stale(dict(read=dict(beats=dict(v3.s3.SHORT)))) and not v3.stale(dict(read=now)) and v3.stale(dict(read=dict(beats={k: list(v) for k, v in v3.BEATS.items()}))), went[:60])
     check("nor one read on another grid, with another step, or of a genome that tied stiffness to mass otherwise",
@@ -638,6 +638,16 @@ def test_a_swimmer_that_takes_no_notice_reads_nothing_and_one_that_is_told_does(
     still = N(B=N(fl=N(steps=0), ask=lambda *a: None), own=lambda d, k: int(100 * k), pace=lambda *a: np.zeros(3), span=lambda *a: [], mark=lambda: N(back=lambda: None), to=lambda *a: None, jobs=[(D, "water")], cells=cells, T=np.array([100.0]))
     q = t3.swum(still, [0], 0, 1)[0]
     check("a machine that is not swimming has no way to tell a speed along: no reading, which is not a reading of nothing", q["faster"] is None and q["veer"] is None)
+    J = g3.Genome("jellyfish").make(np.zeros(g3.Genome("jellyfish").n))
+    boxed = N(B=N(fl=N(steps=0), ask=lambda *a: None), own=lambda d, k: int(100 * k), pace=lambda *a: np.array([0.1, 0.0, 0.02]), span=lambda *a: [], mark=lambda: N(back=lambda: None), to=lambda *a: None, jobs=[(J, "water")], cells=cells, T=np.array([100.0]))
+    q = t3.swum(boxed, [0], 0, 1)[0]
+    check("one that is run with more images than the one across y cannot go to a side in its box: no reading across, and along the one it has", q["veer"] is None and q["faster"] == 0.0, f"{J.kind}")
+    full = {k: t3.HALF[k] for k in t3.FIVE}
+    w = lambda **more: t3.worth(dict(full, **more))
+    check("what a swimmer was told counts in its worth: at what counts half it changes nothing, more is more", abs(w(faster=t3.HALF["faster"], veer=t3.HALF["veer"]) - w()) < 1e-12 and w(faster=4 * t3.HALF["faster"], veer=t3.HALF["veer"]) > w())
+    check("one that took no notice counts the least there, and is worth less than one that was never told; one that could not be read is not counted", w(faster=0.0, veer=0.0) < w(faster=t3.HALF["faster"]) < 1 and w(faster=0.0) < w() and w(faster=None, veer=None) == w())
+    now = dict(beats={k: list(map(float, v)) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False)
+    check("rows of designs that were not told while they swam are not ranked with rows of ones that were", not v3.stale(dict(read=now)) and (not v3.STEER or v3.stale(dict(read={k: v for k, v in now.items() if k != "swum"}))))
 
 
 def main() -> int:

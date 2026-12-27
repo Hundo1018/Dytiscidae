@@ -58,6 +58,11 @@ HALF["leave"], STEEP["leave"] = 1.0, 4.0
 # All four numbers are typed: there is no flown design yet to set them by (docs/CHOICES_3D_2612.md).
 HALF["aloft"], STEEP["aloft"] = 0.5, 4.0
 HALF["steer"], STEEP["steer"] = 0.5 * float(np.tan(0.2)), 1.0
+# The two numbers of a swimming machine that is told something (`swum`), g.  What counts half: the median of the starts that answer at all, as
+# they stand, at 12 cells with the search's own beats, 2026-12-28 (results/swum12/starts.json: along, 8 of 11 starts, 0.0002 to 0.0056;
+# across, 8 starts, 0.0002 to 0.0029); to be set again from the first round at 48 cells.  How steeply: 1, as for the steering in air.  Typed
+HALF["faster"], STEEP["faster"] = 0.0022, 1.0
+HALF["veer"], STEEP["veer"] = 0.0011, 1.0
 FLOWN = dict(shift=0.1, more=0.1,                                    # radians the flaps' middle is shifted by and the share they are widened by, held, to see which way and how hard each turns and lifts this machine (as `attitude3.SHIFT`, `MORE`: typed)
              told=((0.5, 1.0, 2.0), (2.5, 3.0, 4.0)),                # beats after the hover: (asked by, read from, to) for the shift, and for the widening
              go=5.0, hold=3.0, send=5.0,                             # let go after so many beats; left to hold itself for so many; each sending so many
@@ -507,8 +512,9 @@ def swum(R, every, go, k):
     whatever it is told (it is still gathering speed, it drifts) is in both and falls out of their difference.
     ``faster``: `sent` of its speed along the way it swam before, told wider and told narrower, in g, and counted whichever of the two
     made it faster (which way a drive works is the machine's own; that it works is what is asked).  ``veer``: the same of its speed
-    across that way (in the plane its images leave it), with the flaps' middle shifted either way.  None where the machine was not
-    swimming (no speed to tell a way by): no reading, which is not a reading of nothing.  ``paces``: the speeds themselves, m/s.
+    across that way (in the plane its images leave it), with the flaps' middle shifted either way; None for a machine that is run with
+    more images than the one across y, which cannot go to a side in its box whatever it does (as `flown` flies those up and down only).
+    None where the machine was not swimming (no speed to tell a way by): no reading, which is not a reading of nothing.  ``paces``: the speeds themselves, m/s.
     The run is left where it stood before any telling."""
     S, t0 = SWUM, int(R.B.fl.steps)
     at = lambda d, beats: t0 + R.own(d, beats)
@@ -536,7 +542,8 @@ def swum(R, every, go, k):
         way = before[d] / speed
         side = np.array([way[2], 0.0, -way[0]])
         v = {name: [float(before[d] @ to), float(got[name, 1.0][d] @ to), float(got[name, -1.0][d] @ to)] for name, to in (("faster", way), ("veer", side))}
-        out.append(dict(faster=abs(sent(v["faster"], seconds)), veer=abs(sent(v["veer"], seconds)), paces=v, seconds=seconds))
+        may = "mirror-y" in D.kind and not any(w in D.kind for w in ("mirror-x", "mirror-z", "turn"))
+        out.append(dict(faster=abs(sent(v["faster"], seconds)), veer=abs(sent(v["veer"], seconds)) if may else None, paces=v, seconds=seconds))
     return out
 
 
@@ -645,6 +652,7 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=None, parts=("air", "water"), b
                     if steer:                                       # told to go faster and slower, to one side and the other
                         for d, q in enumerate(swum(R, every, go, k)):
                             T[at[d]]["swum"] = q
+                            five(T[at[d]])
                 for d, i in enumerate(at):
                     raw(d, i, "water")
             elif medium == "air":
@@ -911,6 +919,8 @@ def five(q):
                 q["speed"] = q["metre"] = None
     if q.get("flown"):
         q["aloft"], q["steer"] = q["flown"].get("aloft"), q["flown"].get("steer")
+    if q.get("swum"):
+        q["faster"], q["veer"] = q["swum"].get("faster"), q["swum"].get("veer")
     q["worth"] = worth(q)
     return q
 
@@ -934,11 +944,14 @@ def settled(coarse, fine, bar=SETTLED):
 
 def worth(q):
     """One number, 0 .. 1: the geometric mean of what each counts, `counts`.  No number makes up for another that is missing; one more of
-    what is there always counts, but less and less.  A design that was let go in air (`flown`) has two numbers more: how long it stayed
+    what is there always counts, but less and less.  A design that was told something while it swam (`swum`) has up to two numbers more.  A design that was let go in air (`flown`) has two numbers more: how long it stayed
     aloft, and how it went where it was sent; one that did not stay aloft to the end has no steering to tell and counts the least there."""
     x = [counts(k, q.get(k)) for k in FIVE]
     if q.get("aloft") is not None:
         x += [counts("aloft", q["aloft"]), counts("steer", max(q.get("steer") or 0.0, FLOWN["floor"] * HALF["steer"]))]
+    for k in ("faster", "veer"):                                    # told while it swam (`swum`): one that took no notice counts the least there; one that could not be read is not counted
+        if q.get(k) is not None:
+            x.append(counts(k, max(q[k], FLOWN["floor"] * HALF[k])))
     return None if any(v is None for v in x) else float(np.exp(np.mean(np.log(x))))
 
 

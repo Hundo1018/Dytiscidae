@@ -36,6 +36,7 @@ SOURCES = ("cross3.h", "surf3.h", "flow3.h")
 DENSE = (m3.K11, m3.K22, m3.K12, m3.KL1, m3.KL2, m3.KD, m3.MS, m3.MA, m3.ME)      # the numbers of a sheet that are so many times the fluid's density
 ROWS = (*range(m3.ACT, m3.ACT + 15), m3.MS, m3.MA, m3.ME)           # the numbers of a sheet that differ between air and water: its muscles, its mass with the layer it rubs along, the layer it carries
 QF = 2.0 ** 40
+KEEP = 20                                                           # Typed: how many numbers `sea_ride` keeps of a body between steps (18 used), as cross3.h has it
 
 
 class Cpu(f3.Cpu):
@@ -124,13 +125,13 @@ class Sea:
                       busy=z((D, nt), np.uint8), m=z((D, n), np.float32), n=z((D, n), np.float32), F=z((D, 27 * n), np.float32), give=z((D, n), np.float32))
         self.S = s3.Sea()
         self.mix = z((D, nt * 40 * 256), np.uint8)
-        self.farw, self.grav, self.wb, self.sums, self.rest = z((D, f3.FAR), np.float32), z((D, 4), np.float32), z((D, 16), np.float32), z((D, s3.SUMS), np.int64), z((D, 2), np.float64)
-        self.kept, self.told = z((D, 16), np.float32), z((D, 4), np.int64)
+        self.farw, self.grav, self.wb, self.sums, self.rest = z((D, f3.FAR), np.float32), z((D, 4), np.float32), z((D, s3.WBN), np.float32), z((D, s3.SUMS), np.int64), z((D, 4), np.float64)
+        self.kept, self.told = z((D, KEEP), np.float32), z((D, 4), np.int64)
         self.now, self.wet = z((K * D, A.stride), np.float32), z((K * D, 2), np.int64)
         self.bnow, self.bn0 = z((D, 8, A.nb), np.float32), z((D,), np.int32)
         fill = np.broadcast_to(np.clip(np.asarray(fill, np.float64), 0.0, 1.0), (D, NZ, NY, NX))
         depth = None if depth is None else np.broadcast_to(np.asarray(depth, np.float64), (D, NZ, NY, NX))
-        farw, grav, wb = np.zeros((D, f3.FAR), np.float32), np.zeros((D, 4), np.float32), np.zeros((D, 16), np.float32)
+        farw, grav, wb = np.zeros((D, f3.FAR), np.float32), np.zeros((D, 4), np.float32), np.zeros((D, s3.WBN), np.float32)
         farw[:, 6], grav[:, 2] = nu_water, -g
         self.solid = np.zeros(D, bool)
         for d, m in enumerate(machines):
@@ -253,12 +254,27 @@ class Sea:
         A.read()                                                    # what the settling booked is no work of the run's
 
     # ---- the body
-    def free(self, design, mass, held=3.0, axes=(1, 0, 1), pull=None):
-        """Let a machine go from now on, its attitude held: ``mass`` of the whole machine with its images (the water's density, cells);
-        ``held``: see `machine3.Batch.free`; ``pull``: a steady force on it, its weight if not given."""
+    def free(self, design, mass, held=3.0, axes=(1, 0, 1), pull=None, turn=(0, 0, 0), inertia=(0.0, 0.0, 0.0), shape=None):
+        """Let a machine go from now on: ``mass`` of the whole machine with its images (the water's density, cells);
+        ``held``: see `machine3.Batch.free`; ``pull``: a steady force on it, its weight if not given.  Its attitude is held unless ``turn`` names
+        axes it may turn about; then ``inertia`` or ``shape`` is as `machine3.Batch.free` has it, about the box's axes as the machine was built
+        in it (a body with a lean: about those, not its own long axis), and the sheets' share of the weight hangs where they are."""
         pull = (0.0, 0.0, -mass * float(self.g[design])) if pull is None else pull
-        self.A.free(design, mass + float(self.film[design]), held, axes, pull)       # (the film is in the sheets' mass in air: the body's own is what is left of ``mass``)
+        self.A.free(design, mass + float(self.film[design]), held, axes, pull, turn=turn, inertia=inertia, shape=shape, weight=(0.0, 0.0, -float(self.g[design])))      # (the film is in the sheets' mass in air: the body's own is what is left of ``mass``)
         self.base[design] = pull[2]
+        self._may_turn(design, bool(self.A.loose[design, 12:15].any()))
+
+    def _may_turn(self, design, may):
+        B = np.array(self.b.get(self.A.bodies))
+        B[design, 26] = float(may)
+        self.b.put(self.A.bodies, B)
+
+    def spin(self, design, w):
+        """The body turning at ``w`` (3, radians a step, about the box's axes) from now on: held it goes on so, let go it starts so."""
+        self._may_turn(design, True)
+        B = np.array(self.b.get(self.A.bodies))
+        B[design, 20:23] = w
+        self.b.put(self.A.bodies, B)
 
     def throw(self, design, v):
         """The machine, body and sheets, at velocity ``v`` (cells a step) from now on (until something acts on it)."""
@@ -283,6 +299,9 @@ class Sea:
                 for q in (8, 9, 10, 11):
                     self._pass(q)
             b.call("scan", L, self.S, D)
+            for q in (12, 13):                                      # the drops
+                self._pass(q)
+            b.call("scan", L, self.S, D)                            # (they may have come into tiles that had nothing in them)
             self._pass(0)
             if self.solid.any():
                 self._pass(7)
@@ -329,12 +348,16 @@ class Sea:
     def fill(self, d=0):
         k, m = self.field("kind", d), self.field("m", d)
         rho = 1.0 + self.water(d)[..., 0]
-        return np.where(k == s3.WATER, 1.0, np.where(k == s3.FACE, np.clip(m / rho, 0.0, 1.0), 0.0))
+        return np.where(k == s3.WATER, 1.0, np.where(k == s3.FACE, np.clip(m / rho, 0.0, 1.0), np.where(k == s3.DROP, np.clip(m, 0.0, 1.0), 0.0)))
 
     def mass(self, d=0):
         """Of the water."""
         k, r = self.field("kind", d), self.water(d)[..., 0].astype(np.float64)
-        return float((1.0 + r[k == s3.WATER]).sum() + self.field("m", d)[k == s3.FACE].sum(dtype=np.float64) + self.b.get(self.rest)[d, 0])
+        return float((1.0 + r[k == s3.WATER]).sum() + self.field("m", d)[(k == s3.FACE) | (k == s3.DROP)].sum(dtype=np.float64) + self.b.get(self.rest)[d, 0])
+
+    def outside(self, d=0):
+        """The mass of the water outside the body's true outline (`surf3.Tank.water`): what stays the same while the body moves."""
+        return self.mass(d) - float(self.b.get(self.rest)[d, 2])
 
     def place(self, d=0):
         """Where the body is, (x, y, z) in nodes, and its velocity."""
@@ -563,7 +586,7 @@ class Cross:
         X = b.get(A.S[A.cur][:, :3])
         wet, s, told, clock = S.wetness(), b.get(S.s), b.get(S.told)[:, :3] / QF, b.get(A.t)
         kind, m, rho = S.w["kind"], S.w["m"], 1.0 + S.w["src"].view(b.f32).reshape(D, S.L.nt, 10, 256)[:, :, 0].reshape(D, -1)
-        mass = (kind == s3.WATER) * rho + (kind == s3.FACE) * m
+        mass = (kind == s3.WATER) * rho + ((kind == s3.FACE) | (kind == s3.DROP)) * m
         up = b.get((mass * self.high).sum(1))
         out = []
         for d, ((E, way), u) in enumerate(zip(self.jobs, self.U)):
@@ -579,7 +602,7 @@ class Cross:
         self.told0 = told
         pic = None
         if self.shots and len(self.log) % self.shots == 0:
-            e = ((kind == s3.WATER) * 1.0 + (kind == s3.FACE) * (m / rho).clip(0.0, 1.0)) * 255.0
+            e = ((kind == s3.WATER) * 1.0 + (kind == s3.FACE) * (m / rho).clip(0.0, 1.0) + (kind == s3.DROP) * m.clip(0.0, 1.0)) * 255.0
             pic = np.stack([b.get(e[:, p]).reshape(D, self.N[2], self.N[0]) for p in self.planes], 1).astype(np.uint8)
             self.frames.append((S.steps, pic, X.copy(), B[:, :3].copy()))
         self.log.append(out)

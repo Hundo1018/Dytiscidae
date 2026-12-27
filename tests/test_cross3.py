@@ -9,6 +9,7 @@ is pushed by its dry part alone; a disk that falls flat on the water goes on at 
 that leans lies where Archimedes has it, with air over it too; the drives stand between their two sets by how wet the sheets are; a design
 is turned to push up or down; what counts as out of the water and as in it, and the number a way out is judged by; what holds a machine back
 at the surface is put in at its most; a slow clock is a slow beat, in what its drives spend too; a machine counts as far as its muscles can take it; a machine that holds its drives still does not leave the water;
+a body that may turn is turned by still water as Archimedes has it, lies level, tumbles as Euler has it, gives the water what it loses, and is held back as Stokes has it;
 the card's compiler takes the kernels.
 """
 from __future__ import annotations
@@ -575,6 +576,127 @@ def test_the_cards_compiler_takes_the_kernels():
     check("  and every kernel that `cross3_cuda.Cuda` launches is in it", want <= have, ", ".join(sorted(want - have)) or f"{len(have)} kernels")
 
 
+def _hull(N, half, at, depth, g, nu, lean=0.0, turned=0.0, kind="open", nu_air=0.15):
+    """A body alone in the sea (its one sheet is next to nothing, in its middle), built with a ``lean`` and turned ``turned`` degrees more, nose down."""
+    k = np.arange(N[2])[:, None, None] + np.zeros((1, N[1], N[0]))
+    marks = m3.ellipsoid_marks(np.array(half), nu=nu_air)
+    c, w = math.cos(math.radians(lean)), math.sin(math.radians(lean))
+    for r in (0, 4):
+        x, z = marks[r].copy(), marks[r + 2].copy()
+        marks[r], marks[r + 2] = c * x - w * z, w * x + c * z
+    if kind == "mirror-y":
+        marks = marks[:, marks[1] > 0]
+    S = c3.Sea(N, [dict(sheets=[c3.still((at[0] - 1.0, at[1] if kind == "mirror-y" else at[1] - 1.0, at[2]))], body=marks, kind=kind, at=at, solid=dict(half=half, lean=lean))], depth - k, g, nu_air, nu, depth=depth - (k + 0.5), sponge=4)
+    a = -0.5 * math.radians(turned)                                 # (nose down is a turn of so much less about y)
+    B = np.array(S.b.get(S.A.bodies))
+    B[0, 16:20] = 0.0, math.sin(a), 0.0, math.cos(a) - 1.0
+    S.b.put(S.A.bodies, B)
+    return S
+
+
+def _lean(S):
+    q = S.A.stands()[0]
+    return -math.degrees(2.0 * math.atan2(q[2], q[0]))
+
+
+def _below(half, lean, level, n=160):
+    """Of an ellipsoid that leans: its volume under ``level`` over its centre, and that times how far along x it stands from the centre."""
+    u = (np.arange(n) + 0.5) / n * 2.0 - 1.0
+    x, y, z = np.meshgrid(u, u, u, indexing="ij")
+    c, q = math.cos(math.radians(lean)), math.sin(math.radians(lean))
+    w = (x * x + y * y + z * z <= 1.0) & (q * x * half[0] + c * z * half[2] <= level)
+    dv = 8.0 * float(np.prod(half)) / n ** 3
+    return float(w.sum()) * dv, float(((c * x * half[0] - q * z * half[2]) * w).sum()) * dv
+
+
+def _moment(S, g):
+    """About y, of what still water gives a body that stands still: its links and the slivers its whole cells miss."""
+    q = S.b.get(S.sums)[0] / c3.QF
+    return float(q[22] - np.cross(q[49:52], (0.0, 0.0, -g))[1])
+
+
+def test_still_water_turns_a_body_that_leans_as_archimedes_has_it():
+    half, N, depth = (10.0, 5.0, 5.0), (36, 24, 32), 16
+    g, at = 0.05 ** 2 / 16, (17.5, 11.5, 16.5)
+    want = -g * _below(half, 25.0, -1.0)[1]
+    for name, k, sign in (("built leaning 25 degrees", dict(lean=25.0), 1), ("turned to it", dict(turned=25.0), 1), ("turned 25 the other way", dict(turned=-25.0), -1)):
+        S = _hull(N, half, at, depth, g, 0.01, **k)
+        S.spin(0, (0.0, 0.0, 0.0))
+        t = []
+        for _ in range(600):
+            S.advance()
+            t.append(_moment(S, g))
+        a, b = float(np.mean(t[200:400])), float(np.mean(t[400:]))
+        check(f"an ellipsoid held one cell over half under, {name}: the water's moment on it is its buoyancy's, within 5 %", abs(b / (sign * want) - 1) <= 0.05 and abs(a - b) < 0.02 * abs(want), f"{b:+.5f} for {sign * want:+.5f}; {(a - b) / (sign * want):+.1e} of it more in the 200 steps before")
+
+
+def test_a_long_body_let_go_leaning_comes_to_lie_level():
+    half, N, depth = (10.0, 5.0, 5.0), (40, 29, 32), 16
+    g, vol = 0.05 ** 2 / 16, 4.0 / 3.0 * math.pi * 250.0
+    run = {}
+    for name, n, at, kind, share in (("whole", N, (19.5, 14.0, 15.5), "open", 1.0), ("half", (40, 15, 32), (19.5, 0.0, 15.5), "mirror-y", 1.0)):
+        S = _hull(n, half, at, depth, g, 0.01, turned=20.0, kind=kind)
+        S.free(0, 0.5 * vol, axes=(1, 0, 1), turn=(0, 1, 0), shape=(10.0, 25.0, 25.0))
+        S.advance(1)
+        m0, l = S.outside(), []
+        for _ in range(30 if name == "whole" else 5):
+            S.advance(100)
+            l.append(_lean(S))
+        run[name] = l, S.outside() / m0 - 1
+    l, off = run["whole"]
+    check("half as dense as the water and let go leaning 20 degrees, it has swung through level by 1,000 steps and lies within 2 degrees of it over the last 1,000 of 3,000", min(l[:10]) < 5.0 and max(abs(v) for v in l[20:]) < 2.0,
+          f"after 500 steps {l[4]:+.2f}, 1,000 {l[9]:+.2f}, then within {max(abs(v) for v in l[20:]):.2f}")
+    check("  the water outside its outline stays within 1e-5 while it turns", abs(off) < 1e-5, f"{off:+.1e}")
+    apart = max(abs(a - b) for a, b in zip(l, run["half"][0]))
+    check("  half of it against a mirror turns with the whole, within a tenth of a degree over the first 500 steps", apart < 0.1, f"{apart:.1e} degrees")
+
+
+def test_a_body_that_tumbles_goes_as_euler_has_it():
+    """Two thousand times as dense as the water, in air alone: nothing turns it but what it has.  Three unlike axes, spun about the middle one."""
+    from scipy.integrate import solve_ivp
+    half, w0, n = (8.0, 6.0, 4.0), (0.002, 0.008, 0.001), 1200
+    J = np.array([half[1] ** 2 + half[2] ** 2, half[0] ** 2 + half[2] ** 2, half[0] ** 2 + half[1] ** 2]) / 5.0
+    S = _hull((32, 32, 32), half, (15.5, 15.5, 15.5), -5, 0.0, 0.01)
+    S.spin(0, w0)
+    S.free(0, 2000.0 * 4.0 / 3.0 * math.pi * float(np.prod(half)), axes=(0, 0, 0), turn=(1, 1, 1), shape=tuple(J))
+    S.advance(n)
+
+    def euler(_, y):
+        q, w = y[:4], y[4:]                                         # (w about the body's own axes)
+        return np.concatenate([[-0.5 * float(q[1:] @ w)], 0.5 * (q[0] * w + np.cross(q[1:], w)), np.cross(J * w, w) / J])
+    y = solve_ivp(euler, (0, n), [1, 0, 0, 0, *w0], rtol=1e-10, atol=1e-12).y[:, -1]
+    q = S.A.stands()[0][:4]
+    apart = 2.0 * math.acos(min(1.0, abs(float(q @ y[:4]))))
+    check("after 1,200 steps, a turn and a half, it stands as Euler's equations have it within 0.02 radians", apart <= 0.02 and abs(y[5]) < 0.99 * 0.008, f"{apart:.4f} apart; its rate about the middle axis has gone from 0.0080 to {y[5]:.4f}")
+
+
+def test_what_a_spinning_body_loses_the_water_has():
+    half, w0, N, r = (12.0, 6.0, 6.0), 0.002, (56, 40, 56), 20.0
+    vol, J = 4.0 / 3.0 * math.pi * float(np.prod(half)), 36.0
+    S = _hull(N, half, tuple((n - 1) / 2 for n in N), 60, 0.0, 0.001, nu_air=0.015)
+    S.spin(0, (0.0, w0, 0.0))
+    S.free(0, r * vol, axes=(0, 0, 0), turn=(0, 1, 0), shape=(14.4, J, J))
+    S.advance(20)                                                   # (before what it sets going has come back from the walls)
+    w, wet, x = S.water().astype(np.float64), (S.field("kind") & 3) > 0, S.place()[0]
+    zz, _, xx = np.meshgrid(*[np.arange(n) for n in N[::-1]], indexing="ij")
+    has = float(((1 + w[..., 0]) * wet * ((zz - x[2]) * w[..., 1] - (xx - x[0]) * w[..., 3])).sum())
+    lost = r * vol * J * (w0 - float(S.b.get(S.A.bodies)[0, 21]))
+    check("an ellipsoid let go spinning in a box of still water: after 20 steps the water has the moment of momentum that the body has lost, within 5 %", abs(has / lost - 1) <= 0.05, f"{has:.1f} and {lost:.1f}")
+
+
+def test_a_ball_that_spins_is_held_back_as_stokes_has_it():
+    a, nu, w0, N = 8.0, 0.1, 0.002, (48, 48, 48)
+    S = _hull(N, (a, a, a), (23.5, 23.5, 23.5), 60, 0.0, nu)
+    S.spin(0, (0.0, w0, 0.0))
+    t = []
+    for _ in range(1600):
+        S.advance()
+        q = S.b.get(S.sums)[0] / c3.QF
+        t.append(float(q[22] - (q[34] - q[44]) * w0))
+    want, was, now = -8.0 * math.pi * nu * a ** 3 * w0, float(np.mean(t[1200:1400])), float(np.mean(t[1400:]))
+    check("held spinning in water with none of it going anywhere: once it has settled the moment on it is 8 pi mu a^3 w, within 10 %", abs(now / want - 1) <= 0.10 and abs(was / now - 1) < 0.01, f"{now:.4f} for {want:.4f} ({now / want:.3f}); {was / now - 1:+.1e} from the 200 steps before")
+
+
 def main() -> int:
     tests = [test_wholly_in_air_or_in_water_the_seas_step_is_the_batchs, test_the_seas_water_with_a_body_pulled_through_it_is_surf3s, test_what_the_markers_give_is_what_the_water_and_the_air_get,
              test_a_sheet_that_stands_through_the_surface_in_a_wind_is_pushed_by_its_dry_part, test_a_disk_that_falls_flat_on_the_water_goes_on_at_half_its_speed, test_the_air_meets_still_water_as_a_floor,
@@ -582,7 +704,8 @@ def main() -> int:
              test_what_counts_as_out_of_the_water_and_as_in_it, test_what_holds_a_machine_back_at_the_surface_is_put_in_at_its_most,
              test_a_slow_clock_is_a_slow_beat, test_a_machine_counts_as_far_as_its_muscles_can_take_it, test_a_machine_that_holds_its_drives_still_does_not_leave_the_water, test_a_machine_begins_where_the_means_of_its_drives_have_it,
              test_the_trials_part_at_the_surface_reads_the_burst_and_keeps_what_a_film_needs, test_the_boxs_own_arithmetic_runs_on_arrays_as_the_card_holds_them,
-             test_the_cards_compiler_takes_the_kernels]
+             test_still_water_turns_a_body_that_leans_as_archimedes_has_it, test_a_long_body_let_go_leaning_comes_to_lie_level, test_a_body_that_tumbles_goes_as_euler_has_it,
+             test_what_a_spinning_body_loses_the_water_has, test_a_ball_that_spins_is_held_back_as_stokes_has_it, test_the_cards_compiler_takes_the_kernels]
     only = sys.argv[1:]
     for t in tests:
         if only and not any(o in t.__name__ for o in only):

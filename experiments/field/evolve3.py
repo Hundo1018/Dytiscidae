@@ -53,6 +53,7 @@ SETTLE = dict(air=(2 * t3.KEEP, 14), held=(2 * t3.KEEP, 14), swim=(2 * t3.KEEP, 
                                                                     # `trial3.enough` asks; the most is what a design may cost, not a reading's length: one that has not settled by then has no number.
                                                                     # A machine let go gathers speed for longer than a held one's flow takes to form (two starts at 8 cells still drifted after 6 beats, 2026-12-26), hence 20.  Typed until designs' own series say how long it takes.
 STEER = True                                                        # whether a design is let go in air with its attitude free and sent where to go (`trial3.flown`): since 2026-12-26 (the user: a machine that is not asked to hold itself and go where it is sent has not been asked to fly)
+SWUM = "four swims from one state"                                  # how a swimming design is told and read since 2026-12-28 (`trial3.swum`); its two numbers count in the worth, so rows without them are not ranked with rows that have them (`stale`)
 STEERED = "two flights from one state"                              # how the flight test reads what it tells since 2026-12-27 (`trial3.flown`, `sent`): rows read the older way (one flight, sent one way and then the other: True) are stale
 CELLS, TIP = t3.CELLS, t3.TIP                                       # the grid and the step of the search's trial: the trial's own; a run on the processor before a paid one sets a coarser grid (`cells=`), and its folder is not gone on with at another
 AGAIN = 2                                                           # designs of every round that are tried once more with half the step, drawn among those that have a worth: the check on the
@@ -89,7 +90,7 @@ def stale(q):
     (`trial3.trial` stamps them since 2026-12-26): such a row is not ranked with ones that were, nor taken to the water's surface by what it
     says of the air."""
     r = q.get("read") or {}
-    return r.get("beats") != {k: list(map(float, v)) for k, v in BEATS.items()} or r.get("settle") != {k: list(map(float, v)) for k, v in SETTLE.items()} or r.get("cells") != float(CELLS) or r.get("tip") != float(TIP) or r.get("thin") != g3.THIN or r.get("steer", False) != (STEERED if STEER else False)
+    return r.get("beats") != {k: list(map(float, v)) for k, v in BEATS.items()} or r.get("settle") != {k: list(map(float, v)) for k, v in SETTLE.items()} or r.get("cells") != float(CELLS) or r.get("tip") != float(TIP) or r.get("thin") != g3.THIN or r.get("steer", False) != (STEERED if STEER else False) or r.get("swum", False) != (SWUM if STEER else False)
 
 
 GUIDED = 0.15                                                       # of a guided draw's squared length, the share along the way it was given (RESULT_OBSERVE3.md: of 0.5, 0.3, 0.15 the one that cost nothing with a useless way)
@@ -649,7 +650,7 @@ class Search:
         rows, k = [], 0
         for (n, h, x), d, q in zip(jobs, D, Q):
             if "read" in q:
-                q["read"] = dict(q["read"], thin=g3.THIN, steer=STEERED if STEER and not try_ else False, swum=bool(STEER and not try_))        # (of which genome the numbers were this machine: `stale`)
+                q["read"] = dict(q["read"], thin=g3.THIN, steer=STEERED if STEER and not try_ else False, swum=SWUM if STEER and not try_ else False)        # (of which genome the numbers were this machine: `stale`)
             if not try_:
                 q["cell"], (q["holes"], q["lobes"]) = s3.cell(q, d), g3.count(d)
             q["shape"] = len(self.kinds[n].shapes) - 1              # which of the start's shapes it was made with (`Kind.made`)

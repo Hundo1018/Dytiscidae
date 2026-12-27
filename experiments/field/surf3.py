@@ -4,7 +4,7 @@
     python experiments/field/surf3.py all OUT                                   # all of them, one json each, films under OUT
 
 `Tank` holds tanks of the same size side by side: every node gas, water, face or body, as `fs2d.py` has it in 2D.  Water is the fluid of
-flow3.h; above it is a space at constant pressure.  A rigid body that does not turn (box, ellipsoid, cylinder along y) is held, moved, or
+flow3.h; above it is a space at constant pressure; water that has come loose in it falls as drops.  A rigid body that does not turn (box, ellipsoid, cylinder along y) is held, moved, or
 let go along chosen axes.  What the fluid hands a free body is split in two: what it would hand a body at rest, and what goes off that for
 the body's own velocity in this very step; the second is in the body's own equation, so a light body does not answer the fluid a step
 late (the fault of fs2d's first free body, and of flow3's until 2026-12-23).
@@ -29,8 +29,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import flow3 as f3                                                  # noqa: E402
 
-GAS, WATER, FACE, BODY = 0, 1, 2, 4
-SUMS, QF = 20, 2.0 ** 40
+GAS, WATER, FACE, BODY, DROP = 0, 1, 2, 4, 8
+SUMS, WBN, QF = 52, 20, 2.0 ** 40                                   # Typed: how many sums a design has, how many numbers a rigid body (19 used), and the accumulators' unit, as surf3.h has them
 BOX, ELLIPSOID, CYLINDER = 1, 2, 3
 FAR_OFF = 1.0e6                                                     # a half-axis that reaches through the tank
 
@@ -62,7 +62,7 @@ def lib(defines=()):
     L = ct.CDLL(str(so))
     n = (ct.c_int * 4)()
     assert L.c_sea_sizes(n) == ct.sizeof(f3.Level) and n[0] == ct.sizeof(Sea) and n[1] == SUMS, "surf3.py and surf3.h disagree on a structure"
-    for name in ("c_sea", "c_scan", "c_place"):
+    for name in ("c_sea", "c_scan", "c_place", "c_rest"):
         getattr(L, name).restype = None
     _LIBS[defines] = L
     return L
@@ -130,9 +130,9 @@ class Tank:
         self.a = dict(src=z((L.nt * 40 * 256,), np.uint8), dst=z((L.nt * 40 * 256,), np.uint8), kind=z((n,), np.uint8), next=z((n,), np.uint8), mark=z((n,), np.uint8), keep=z((n,), np.uint8),
                       busy=z((L.nt,), np.uint8), m=z((n,), np.float32), n=z((n,), np.float32), F=z((27 * n,), np.float32), give=z((n,), np.float32))
         self.S = Sea()
-        self.far, self.grav, self.bodies, self.sums = z((f3.FAR,), np.float32), z((4,), np.float32), z((16,), np.float32), z((SUMS,), np.int64)
+        self.far, self.grav, self.bodies, self.sums = z((f3.FAR,), np.float32), z((4,), np.float32), z((WBN,), np.float32), z((SUMS,), np.int64)
         self.far[:, 6], self.grav[:, 2] = nu, -g
-        self.carried, self.moved, self.body = np.zeros(self.D), np.zeros(self.D), [None] * self.D
+        self.rest, self.body = z((4,), np.float64), [None] * self.D
         self.dropped, self.made = np.zeros(self.D), np.zeros(self.D)
         depth = None if depth is None else np.broadcast_to(np.asarray(depth, np.float64), fill.shape)
         for d in range(self.D):
@@ -146,9 +146,15 @@ class Tank:
         for k, v in self.a.items():
             setattr(self.S, k, v.ctypes.data)
 
+    def _scan(self):
+        self.lib.c_scan(ct.byref(self.L), ct.byref(self.S), ct.c_int(self.D))
+
     def _pass(self, n):
         p = lambda a: a.ctypes.data_as(ct.c_void_p)
         self.lib.c_sea(ct.c_int(n), ct.byref(self.L), self.Y, ct.byref(self.S), p(self.far), p(self.grav), p(self.bodies), p(self.sums), ct.c_int(self.D))
+
+    carried = property(lambda self: self.rest[:, 0])                # water that is still to be shared among the face nodes (`sea_rest`)
+    moved = property(lambda self: self.rest[:, 1])                  # how much has been shared so
 
     # ---- what stands in the tank
     def field(self, name, d=0):
@@ -161,11 +167,16 @@ class Tank:
     def fill(self, d=0):
         k, m = self.field("kind", d), self.field("m", d)
         rho = 1.0 + self.state(d)[..., 0]
-        return np.where(k == WATER, 1.0, np.where(k == FACE, np.clip(m / rho, 0.0, 1.0), 0.0))
+        return np.where(k == WATER, 1.0, np.where(k == FACE, np.clip(m / rho, 0.0, 1.0), np.where(k == DROP, np.clip(m, 0.0, 1.0), 0.0)))
 
     def mass(self, d=0):
         k, r = self.field("kind", d), self.state(d)[..., 0].astype(np.float64)
-        return float((1.0 + r[k == WATER]).sum() + self.field("m", d)[k == FACE].sum(dtype=np.float64) + self.carried[d])      # (a water node's mass is its density)
+        return float((1.0 + r[k == WATER]).sum() + self.field("m", d)[(k == FACE) | (k == DROP)].sum(dtype=np.float64) + self.carried[d])      # (a water node's mass is its density)
+
+    def water(self, d=0):
+        """The mass of the water outside the body's true outline: what stands in the cells less the slivers between that outline and the body's
+        whole cells.  This is what stays the same while a body moves (`sea_rest` of surf3.h), from the first step after it was put in on."""
+        return self.mass(d) - (self.body[d]["sliver"] if self.body[d] is not None else 0.0)
 
     def speed(self, d=0):
         """The greatest speed of the water, the half step of its weight counted in."""
@@ -183,7 +194,7 @@ class Tank:
         self.bodies[d, :11] = [shape, *at, *vel, *half, math.radians(lean)]
         self.body[d] = dict(mass=mass, free=np.array(free, bool), last=[np.zeros(3), np.zeros(3)], seen=[np.zeros(3), np.zeros(3)], force=np.zeros(3), acc=np.zeros(3), sliver=0.0)
         self._place(d)
-        self.dropped[d] = self.made[d] = 0.0                        # what it stands in at the start was never there
+        self.dropped[d] = self.made[d] = self.rest[d, 3] = 0.0      # what it stands in at the start was never there
 
     def _place(self, d):
         p = lambda a: a.ctypes.data_as(ct.c_void_p)
@@ -224,8 +235,10 @@ class Tank:
             self.sums[:] = 0
             for d in bodies:
                 self._place(d)
-            self.sums[:] = 0
-            self.lib.c_scan(ct.byref(self.L), ct.byref(self.S), ct.c_int(self.D))
+            self._scan()
+            for q in (12, 13):                                      # the drops
+                self._pass(q)
+            self._scan()                                            # (they may have come into tiles that had nothing in them)
             self._pass(0)
             if bodies:
                 self._pass(7)
@@ -233,11 +246,7 @@ class Tank:
                     self._drive(d)
             for q in (1, 2, 3, 4, 5):
                 self._pass(q)
-            lost, faces = self.sums[:, 0] / QF + self.carried, self.sums[:, 1] / 2.0 ** 20
-            some = faces > 0
-            self.grav[:, 3] = np.where(some, lost / np.maximum(faces, 1.0), 0.0)
-            self.moved += np.where(some, np.abs(lost), 0.0)
-            self.carried = np.where(some, 0.0, lost)
+            self.lib.c_rest(*(v.ctypes.data_as(ct.c_void_p) for v in (self.sums, self.grav, self.rest)), ct.c_int(self.D))
             self._pass(6)
             a["src"], a["dst"] = a["dst"], a["src"]
             a["kind"], a["next"] = a["next"], a["kind"]
