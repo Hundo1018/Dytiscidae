@@ -890,6 +890,13 @@ MUTATIONS: tuple = (
         defect="a paid search whose round costs more than was written before it runs on until the money is gone",
         suites=("test_evolve3::test_a_paid_search_stops_by_what_was_written_before_it",), item="3D search"),
     Mutation(
+        id="audit3-two-machines-far-apart-count-as-alike",
+        path="experiments/field/audit3.py",
+        find='all(v[0] is None or v[0] <= bar for v in r["off"].values())',
+        replace='all(v[0] is None or v[0] <= 1e9 for v in r["off"].values())',
+        defect="a card whose numbers are far from the processor's passes the comparison before a paid search, which then runs on numbers no one has held against anything",
+        suites=("test_evolve3::test_two_machines_are_alike_only_within_the_bar",), item="3D search"),
+    Mutation(
         id="turn3-the-sheets-moment-is-not-taken-off",
         path="experiments/field/flow3.h",
         find="                g[3 + c] += B[23 + c] + (double)acc[24 + c] / QF - ra[c];",

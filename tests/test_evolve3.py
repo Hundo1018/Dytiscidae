@@ -512,6 +512,21 @@ def test_a_paid_search_stops_by_what_was_written_before_it():
     check("a round 1 within what was written goes on, and so does a later dear one", v3.halts(search(2, 11, 11), 2900.0, 0.001) == "" and v3.halts(search(3, 11, 11), 9e3, 0.001) == "", "")
 
 
+def test_two_machines_are_alike_only_within_the_bar():
+    """PREREG_RUN2.md G1: the card's rows against the processor's, before a paid search goes on."""
+    import audit3 as a3
+    from types import SimpleNamespace as N
+
+    def search(lift, worth=0.2, x=0.0):
+        q = dict(lift_weight=lift, lift_watt=0.02, speed=0.2, metre=0.1, pull_weight=0.9, worth=worth, settled=dict(lift=True))
+        return N(kinds=dict(alcid=N(X=[np.full(4, x)], Q=[q], how=["start"], round=[0])))
+    near, far = a3.same(search(1.000), search(1.005)), a3.same(search(1.000), search(1.02))
+    check("half a percent apart is alike at a bar of one", a3.alike(near, 0.01) and abs(near["off"]["lift_weight"][0] - 0.005) < 1e-3, str(near["off"]["lift_weight"]))
+    check("two percent apart is not", not a3.alike(far, 0.01), str(far["off"]["lift_weight"]))
+    check("another design in the same place is not, whatever its numbers", not a3.alike(a3.same(search(1.0), search(1.0, x=0.3)), 0.01))
+    check("a worth in one and none in the other is not", not a3.alike(a3.same(search(1.0), search(1.0, worth=None)), 0.01))
+
+
 def main() -> int:
     print("=" * 68)
     print("evolve3: the search in the 3D flow, on made-up landscapes")

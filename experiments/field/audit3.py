@@ -8,7 +8,7 @@
            One search and one seed stand behind it: the interval is of which designs were drawn, not of what another seed would have done.
            With several folders, searches of the same starts with a seed each, what each says is told side by side (`seeds`).
   foretold with upto=R: how well the search's own model, learned on the rounds before R, ranks the designs of the rounds after (`foretold`).
-  what=same other=DIR: the same search run on two machines, row by row (`same`).
+  what=same other=DIR [bar=0.01]: the same search run on two machines, row by row (`same`); with a bar, the exit status says whether they are alike.
   what=blocks: which blocks of the genome the worth turns on, by a regression held against designs left out (`blocks`).
   limits   of each number of the machine that `genome3.Genome.make` holds between limits (speeds, stiffness, areal mass, size, the switch):
            the share of the designs that stand at a limit or past it, among all and among each start's best tenth.  Where the best crowd a
@@ -165,6 +165,13 @@ def same(S, T):
     return out
 
 
+def alike(r, bar):
+    """Whether what `same` found passes: every row the same design in the same place, and no number that both have further apart than
+    ``bar`` (PREREG_RUN2.md G1: 0.01, `attitude3.ALIKE`).  A worth in one and none in the other is told, and is no pass either: one of the
+    two machines then read a part that the other could not."""
+    return not r["unlike"] and not r["worth"] and all(v[0] is None or v[0] <= bar for v in r["off"].values())
+
+
 def seeds(V):
     """Of several searches of the same starts, each with a seed of its own (`versus` of each): for every start and for all, the difference of
     the medians in each search, and whether every one of them lies on the same side of nothing.  This, not the interval inside one search,
@@ -182,6 +189,10 @@ if __name__ == "__main__":
         if not r["unlike"]:
             print(f"  a worth in one and none in the other: {r['worth']}; parts that settled in one and not in the other: {r['settled']}")
             print("  greatest difference of a number where both have it: " + "; ".join(f"{f} {v[0]:.4f} ({v[1]} rows)" if v[1] else f"{f} - (0 rows)" for f, v in r["off"].items()))
+        if "bar" in k:                                              # .. bar=0.01: the exit status says whether the two are alike, for a run that goes on only then
+            ok = alike(r, float(k["bar"]))
+            print(f"  {'alike' if ok else 'NOT alike'} within {float(k['bar']):.2%}")
+            sys.exit(0 if ok else 1)
         sys.exit()
     if k.get("what") == "blocks":
         B = blocks(v3.Search(folders[0]))

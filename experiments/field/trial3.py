@@ -276,7 +276,8 @@ def made():
         h = hashlib.sha256()
         for f in sorted([*here.glob("*.py"), *here.glob("*.h")]):
             h.update(f.name.encode() + b"\0" + f.read_bytes())
-        _made_once = dict(commit=git("rev-parse", "HEAD") or None, changed=bool(git("status", "--porcelain", "--", ".")), sources=h.hexdigest()[:16])
+        told = here / "COMMIT"                                        # on a rented machine the sources come without their repository: the upload writes the commit beside them
+        _made_once = dict(commit=git("rev-parse", "HEAD") or (told.read_text().strip() if told.exists() else None), changed=bool(git("status", "--porcelain", "--", ".")), sources=h.hexdigest()[:16])
     return dict(_made_once)
 
 
