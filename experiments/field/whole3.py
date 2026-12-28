@@ -1,7 +1,7 @@
 """A machine built whole: both of its sides as sheets of their own, in a box with no mirror.
 
     python experiments/field/whole3.py read OUT.json [cells=12] [names=hawkmoth,bat]     # roll and yaw of the starts, their two sides told apart (`trial3.apart`)
-    python experiments/field/whole3.py same OUT.json [cells=12] [names=..] [beats=4]      # each start built whole against its half with the mirror, told nothing (`same`)
+    python experiments/field/whole3.py same OUT.json [cells=12] [names=..] [beats=4] [nudges=1e-6,-1e-6]      # each start built whole against its half with the mirror, told nothing (`same`)
 
 Every trial runs half a machine against a mirror across y, which can neither roll nor yaw and whose two wings do the same whatever is asked.
 Here the half that `design3.machine` builds stays as it is (side +1, y > 0) and its other side (-1) is made from it, number by number, as its
@@ -152,7 +152,7 @@ def inertia(D):
     return float(m.sum()), c, own + np.einsum("n,nij->ij", m, (r ** 2).sum(1)[:, None, None] * np.eye(3) - r[:, :, None] * r[:, None, :])
 
 
-def same(name, b, medium="air", cells=12.0, beats=4, push=None):
+def same(name, b, medium="air", cells=12.0, beats=4, push=None, nudges=()):
     """A start built whole beside the same start as a half against its mirror, both told nothing, in boxes that are each other's half: for every
     beat, how far the whole one's force is from the half's (the greatest difference of a component, over the half's force), and what its
     drives spend and what the fluid is given over the half's, less one.  The two are one machine and agree to rounding (RESULT_WHOLE3.md): with
@@ -160,7 +160,13 @@ def same(name, b, medium="air", cells=12.0, beats=4, push=None):
     differed wherever wings came near the middle plane.  ``push``: `Shell.push` for every sheet (0: no contact); None: as built.  A start
     that cannot be built whole (`why_not`) is run as it is, and says why.
     dict(force, drives, fluid: [beat]; lift: [beat], the half's force; raw: dict(half, whole: [beat] of dict(force, muscle, flow)), what each
-    read as it read it; nodes, seconds: (half, whole); why, if there is no whole one)."""
+    read as it read it; nodes, seconds: (half, whole); why, if there is no whole one).
+
+    ``nudges``: shares the grid is made finer or coarser by (1e-6: ``cells`` times 1.000001), in the same box.  For each, the half and the
+    whole are run once more, and what each reads is held against the same build not nudged, as the whole is held against the half: null:
+    dict(half, whole: dict(force, drives, fluid: [beat][nudge])), and raw gets "half+1e-06" and the like.  Two builds of one machine can be no
+    nearer each other than a build is to itself nudged: at 48 cells on a card the whole machines parted from their halves beat by beat
+    (RESULT_WHOLE3.md, 2026-12-28 evening), and this is what tells a flow that takes any nudge apart from two builds that differ (`against`)."""
     import time
     import trial3 as t3
     D = halved(t3.begin(name, best=True))
@@ -172,15 +178,33 @@ def same(name, b, medium="air", cells=12.0, beats=4, push=None):
         for r in R:
             for s in range(len(r.M[0]["sheets"])):
                 r.B.H[s].push = float(push)
+    ways = ("half", "whole")[:len(R)]
+    X = [(i, float(e), (e3.Run([(D, medium)], cells * (1.0 + float(e)), L, o, ax, backend=b) if i == 0 else Run(D, medium, cells * (1.0 + float(e)), L, o, b))) for i in range(len(R)) for e in nudges]
+    if push is not None:
+        for _, _, r in X:
+            for s in range(len(r.M[0]["sheets"])):
+                r.B.H[s].push = float(push)
     out, took, raw = dict(force=[], drives=[], fluid=[], lift=[]), [0.0] * len(R), [[] for _ in R]
+    null, more = {w: dict(force=[], drives=[], fluid=[]) for w in ways}, {f"{ways[i]}{e:+g}": [] for i, e, _ in X}
+    kept = lambda q: dict(force=[float(v) for v in q["force"]], muscle=float(q["muscle"]), flow=float(q["flow"]))
     for n in range(int(beats)):
         for i, r in enumerate(R):
             t0 = time.time()
             r.to(r.own(0, n + 1.0))
             took[i] += time.time() - t0
         got = [r.reading(0, 1.0) for r in R]
+        for w in null.values():
+            for k in w:
+                w[k].append([])
+        for i, e, r in X:                                           # each build once more on a grid a hair finer or coarser, against itself
+            r.to(r.own(0, n + 1.0))
+            q, own = r.reading(0, 1.0), got[i]
+            more[f"{ways[i]}{e:+g}"].append(kept(q))
+            null[ways[i]]["force"][-1].append(float(np.abs(np.asarray(q["force"]) - np.asarray(own["force"])).max() / np.linalg.norm(own["force"])))
+            null[ways[i]]["drives"][-1].append(float(q["muscle"] / own["muscle"] - 1))
+            null[ways[i]]["fluid"][-1].append(float(q["flow"] / own["flow"] - 1))
         for i, q in enumerate(got):                                 # what each read, as it read it: a later question is answered from this (CLAUDE.md, rule 12)
-            raw[i].append(dict(force=[float(v) for v in q["force"]], muscle=float(q["muscle"]), flow=float(q["flow"])))
+            raw[i].append(kept(q))
         h = got[0]
         lift = float(np.linalg.norm(h["force"]))
         out["lift"].append(lift)
@@ -189,7 +213,29 @@ def same(name, b, medium="air", cells=12.0, beats=4, push=None):
             out["force"].append(float(np.abs(np.asarray(w["force"]) - np.asarray(h["force"])).max() / lift))
             out["drives"].append(float(w["muscle"] / h["muscle"] - 1))
             out["fluid"].append(float(w["flow"] / h["flow"] - 1))
-    return dict(out, **(dict(why=why) if why else {}), raw=dict(zip(("half", "whole"), raw)), nodes=tuple(float(r.B.fl.cells()) for r in R), seconds=took, cells=cells, medium=medium, push=push)
+    return dict(out, **(dict(why=why) if why else {}), **(dict(null=null, nudges=[float(e) for e in nudges]) if nudges else {}), raw=dict(zip(ways, raw), **more),
+                nodes=tuple(float(r.B.fl.cells()) for r in R), seconds=took, cells=cells, medium=medium, push=push)
+
+
+TENFOLD = 10.0                                                      # times the greatest of a build's nudged runs that two builds must stand apart by to be called two.  Typed: an order of magnitude; between one and ten nothing is said (`against`)
+
+
+def against(q):
+    """What `same` wrote of one start with nudges, read: for force, drives and fluid, in every beat, how far the whole stands from the half
+    (``apart``), the greatest by which a nudged whole stands from the whole (``whole``) and a nudged half from the half (``half``); and for the
+    last beat a word.  "a nudge": the builds are no further apart than the whole is from itself nudged, in all three: they cannot be told
+    apart, and with n nudges a difference that was only another nudge would be the greatest of them one time in n + 1.  "apart": in one of
+    the three, more than `TENFOLD` times the greatest nudge: two builds, or one that keeps a symmetry the other lost.  "between": neither.
+    None where there is no whole machine, no nudge, or a beat was not read: nothing is said."""
+    if q.get("why") or not q.get("null") or not q.get("nudges") or not q.get("force"):
+        return None
+    size = lambda v: [abs(float(x)) for x in v]
+    out = {k: dict(apart=size(q[k]), **{w: [max(size(b)) if b else None for b in q["null"][w][k]] for w in ("whole", "half")}) for k in ("force", "drives", "fluid")}
+    last = [(out[k]["apart"][-1], out[k]["whole"][-1]) for k in out]
+    if any(n is None for _, n in last):
+        return None
+    word = "a nudge" if all(a <= n for a, n in last) else "apart" if any(a > TENFOLD * n for a, n in last) else "between"
+    return dict(out, word=word, nudges=len(q["nudges"]), chance=1.0 / (len(q["nudges"]) + 1))
 
 
 def moved(before, after):
@@ -223,13 +269,19 @@ if __name__ == "__main__":
             print(name + ": " + ";  ".join(f"{way} force " + ", ".join(f"{v:.2%}" for v in r["force"]) + ", drives " + ", ".join(f"{v:+.2%}" for v in r["drives"]) + ", fluid " + ", ".join(f"{v:+.2%}" for v in r["fluid"]) for way, r in q.items()))
         sys.exit()
     k = dict(a.split("=", 1) for a in sys.argv[3:])
-    if sys.argv[1] == "same":                                       # whole3.py same OUT.json [cells=12] [names=..] [beats=4] [push=0]: each start whole against its half
+    if sys.argv[1] == "same":                                       # whole3.py same OUT.json [cells=12] [names=..] [beats=4] [push=0] [nudges=1e-6,-1e-6]: each start whole against its half
         b, got = t3.ready(sheets=4), {}
         for name in (k["names"].split(",") if "names" in k else d3.HOW):
-            got[name] = same(name, b, cells=float(k.get("cells", 12.0)), beats=int(k.get("beats", 4)), push=float(k["push"]) if "push" in k else None)
-            out.write_text(json.dumps(dict(got, made=t3.made())))
+            got[name] = same(name, b, cells=float(k.get("cells", 12.0)), beats=int(k.get("beats", 4)), push=float(k["push"]) if "push" in k else None,
+                             nudges=tuple(float(e) for e in k["nudges"].split(",")) if k.get("nudges") else ())
             q = got[name]
+            r = against(q)
+            if r:
+                q["against"] = r
+            out.write_text(json.dumps(dict(got, made=t3.made())))
             print(name, (q["why"] + f"; run as it is, force {q['lift'][-1]:.3g}") if q.get("why") else "force off " + ", ".join(f"{v:.2%}" for v in q["force"]) + "; drives " + ", ".join(f"{v:+.2%}" for v in q["drives"]) + "; fluid " + ", ".join(f"{v:+.2%}" for v in q["fluid"]) + f"; {q['seconds'][0]:.0f} and {q['seconds'][1]:.0f} s", flush=True)
+            if r:
+                print(f"   last beat, apart / the greatest of {r['nudges']} nudged wholes / of nudged halves: " + "; ".join(f"{w} {r[w]['apart'][-1]:.1e} / {r[w]['whole'][-1]:.1e} / {r[w]['half'][-1]:.1e}" for w in ("force", "drives", "fluid")) + f": {r['word']}", flush=True)
         sys.exit()
     b, got = f3.backend(1, sheets=4), json.loads(out.read_text()) if out.exists() else {}
     for name in (k["names"].split(",") if "names" in k else d3.HOW):

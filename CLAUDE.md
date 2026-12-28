@@ -511,6 +511,20 @@ Each rule below was paid for by a score that rewarded the wrong thing.
     December because a reading upstream changed and the series were gone; the
     one run that had kept them (attitude, 2026-12-24) was read again with a
     corrected axis for nothing.
+13. **A difference between two runs is read beside what one run differs from
+    itself by.** 2026-12-28 (`experiments/field/RESULT_WHOLE3.md`, evening): a
+    bar for a machine built whole against its half (force within 0.5 %, powers
+    within 0.1 %, every beat) was set at 12 cells, where two runs of a flow
+    agree to 5e-5 whatever is nudged, and failed at 48 cells on a card, where
+    the whole machine parted from its half by 2.5 % (delfly) and 10 %
+    (butterfly) within four beats; nobody could say whether a build parts from
+    itself as far. That noon the delfly's gap had been put down to the contact
+    by guess; it stood unchanged after the contact was mended. So: whoever
+    holds two runs against each other (two builds, card and processor, a
+    design and its change) runs one of them again with a nudge that should not
+    matter (the grid by a millionth: `whole3.same(nudges=...)`, read by
+    `whole3.against`) and reads the difference beside that. And a cause is
+    written down as a cause only when taking it away took the effect away.
 
 ## Where things are
 
