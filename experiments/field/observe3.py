@@ -1009,11 +1009,20 @@ def signs(seen, q, D):
     return dict(out, told=told, there=there, at=[m["at"] for m in first])
 
 
+FADES = 1.0                                                         # markers past the outermost one's own strip over which what it reads falls to 1/e.  Typed: `reshape` adds no further than a marker and a half from material
+
+
 def lay(F, at):
-    """A field over a sheet's markers [m1, m2] on the reference grid [RU, RV]: straight between the markers' middles, and beyond the outermost what they have."""
+    """A field over a sheet's markers [m1, m2] on the reference grid [RU, RV]: straight between the markers' middles; beyond the outermost, what
+    they have, fading with the way from them (`FADES`).  A reading is of where its marker stands: carried on unchanged into the room round the
+    sheet, the best marker at the rim made every place straight out from it as good as itself, and what grew there was a strip one marker
+    wide and as long as `reshape` allows (2026-12-28, the first run with the room open: hawkmoth, delfly).  In the way of BESO a place with no
+    material has only what the smoothing brings it from material beside it, which falls off with the way."""
     from scipy.interpolate import RectBivariateSpline
-    um, vm = at
-    return RectBivariateSpline(um, vm, np.asarray(F, float), kx=1, ky=1)(np.clip(d3.U, um[0], um[-1]), np.clip(d3.V, vm[0], vm[-1]))
+    um, vm = (np.asarray(v, float) for v in at)
+    L = RectBivariateSpline(um, vm, np.asarray(F, float), kx=1, ky=1)(np.clip(d3.U, um[0], um[-1]), np.clip(d3.V, vm[0], vm[-1]))
+    past = lambda x, m: np.maximum(0.0, np.maximum(m[0] - x, x - m[-1]) / ((m[-1] - m[0]) / max(len(m) - 1, 1)) - 0.5)       # in markers, past the outermost one's own strip
+    return L * np.exp(-np.hypot(past(d3.U, um)[:, None], past(d3.V, vm)[None]) / FADES)
 
 
 def patch_area(q):

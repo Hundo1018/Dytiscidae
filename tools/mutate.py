@@ -1226,6 +1226,13 @@ MUTATIONS: tuple = (
         defect="a change adds material at places that touch none of the sheet's: `trim` then takes it away unseen and the change put to the flow is not the one that was picked",
         suites=('test_observe3::test_material_grows_past_the_rim_of_a_starts_patch',), item="3D search"),
     Mutation(
+        id='observe3-what-a-marker-at-the-rim-reads-is-carried-on-unchanged-into-the-room',
+        path='experiments/field/observe3.py',
+        find='    return L * np.exp(-np.hypot(past(d3.U, um)[:, None], past(d3.V, vm)[None]) / FADES)',
+        replace='    return L',
+        defect='every place straight out from the best marker at the rim is as good as that marker: what grows past the rim is a strip one marker wide and as long as `reshape` allows',
+        suites=('test_observe3::test_material_grows_past_the_rim_of_a_starts_patch',), item="3D search"),
+    Mutation(
         id='genome3-what-grows-in-the-room-is-stiffer-than-its-mass-allows',
         path='experiments/field/genome3.py',
         find='q.stiff[d3.beyond()] -= over(q, self.base.skins[k])[d3.beyond()]',

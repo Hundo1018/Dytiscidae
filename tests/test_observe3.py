@@ -452,6 +452,21 @@ def test_material_grows_past_the_rim_of_a_starts_patch():
     check("with more points, not with the same ones further apart: along the span the start's stand where they stood", now.n1 > 17 and off < 0.5, f"{now.n1} for {was.n1}, the first 17 off by {off:.2f} cells of 48 a wing length")
     slow = d3.period(D, "air", 48.0) / d3.period(G.make(x), "air", 48.0)
     check("its longer reach is given a longer beat, so its tip goes no faster through the solver's cells; in seconds the beat is the same", D.reach > 1.1 and abs(slow / D.reach - 1) < 0.01 and d3.rate(D, "air") == d3.rate(G.make(x), "air"), f"reach {D.reach:.3f}, beat x {slow:.3f}")
+    # what a marker at the rim reads is not carried on unchanged into the room: it fades, so what grows there is no strip straight out from the best marker
+    sh = d3.sheets(G.make(x), "air", CELLS)[0]
+    um, vm = sh.at
+    F = np.ones((len(um), len(vm)))
+    F[len(um) // 2, -1] = 3.0                                       # one marker at the trailing rim reads three times what the others do
+    L = o3.lay(F, (um, vm))
+    i, j = int(np.argmin(np.abs(d3.U - um[len(um) // 2]))), int(np.argmin(np.abs(d3.V - vm[-1])))
+    step = (vm[-1] - vm[0]) / (len(vm) - 1)
+    out = lambda k: int(np.argmin(np.abs(d3.V - (vm[-1] + k * step))))
+    check("within the markers a reading is laid as it was, and past the outermost it fades: a marker and a half out it counts less than half",
+          abs(L[i, j] - 3.0) < 0.3 and abs(L[int(np.argmin(np.abs(d3.U - um[2]))), int(np.argmin(np.abs(d3.V - 0.5)))] - 1.0) < 1e-9 and L[i, out(1.5)] < 0.5 * L[i, j] and L[i, out(1.5)] > 0, f"{L[i, j]:.2f} at the rim, {L[i, out(1.5)]:.2f} a marker and a half out")
+    free, pick, _ = o3.reshape(G, x, None, 0, L, "more", 0.04, CELLS, (len(um), len(vm)))
+    far = np.nonzero(pick & (np.arange(d3.RV)[None] > j))
+    along, across = (np.ptp(far[0]) + 1) / (d3.RU0 / len(um)), (np.ptp(far[1]) + 1) / (d3.RV0 / len(vm))
+    check("so material added behind that marker lies along the rim, not as a strip straight out from it", len(far[0]) > 0 and along > 2 * across, f"{along:.1f} markers along the rim, {across:.1f} out from it")
     # the tail of the flying fish: the best places lie between its flukes, where a piece would hang on nothing
     F = g3.Genome("flyingfish")
     y = np.zeros(F.n)

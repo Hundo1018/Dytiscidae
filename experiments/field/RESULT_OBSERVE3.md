@@ -225,3 +225,17 @@ At 24 and 48 cells the same step shows within 0.7 %.  So changes past the rim ar
   by a crash in the build.  Two older mutations whose target lines this change had moved were given their new lines and run again: caught.
 - Not run again here: the eleven flow runs of the table (before = after) and the three grown machines.  `grow` with its own readings has not been
   run with the room open, on any grid; nothing here was on a card.
+
+## 2026-12-28, later: what grew past the rim was a strip, and why
+
+The first run of `grow` with the room open (hawkmoth and delfly, 12 cells, 4 rounds of 6; `results/grow12_room`, not in the repository) ran through:
+hawkmoth 0.542 to 0.560 with two changes kept of 24 tried (both adding; none of the 12 that took material read better), delfly 0.017 to 0.048 with two kept.
+Of the hawkmoth's field, 5,373 of 5,584 changed places lie in the room past the old rim. The picture showed the fault: what was added stood
+straight out from the rim as strips one marker wide and a marker and a half long.
+
+Why: `lay` carried what the outermost marker reads on unchanged into the room, so every place straight out from the best marker at the rim was as good
+as that marker, and `reshape` took them in a row. Mended: past the outermost marker's own strip a reading falls off with the way (`FADES`, to 1/e in
+one marker), as in BESO a place with no material has only what the smoothing brings it from material beside it. With one marker at the rim
+reading three times the others, what is added behind it now lies 3.2 markers along the rim and 1.2 out. One mutation, caught.
+
+None of this says which shapes are better: 12 cells does not read a change across the rim fairly (above), and the two numbers per start are one seed.
