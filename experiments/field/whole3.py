@@ -155,48 +155,81 @@ def inertia(D):
 def same(name, b, medium="air", cells=12.0, beats=4, push=None):
     """A start built whole beside the same start as a half against its mirror, both told nothing, in boxes that are each other's half: for every
     beat, how far the whole one's force is from the half's (the greatest difference of a component, over the half's force), and what its
-    drives spend and what the fluid is given over the half's, less one.  With no contact between sheets the two agree to rounding
-    (RESULT_WHOLE3.md); with it they differ by how the mirror's push and the push off the other side's points differ.  ``push``: `Shell.push`
-    for every sheet (0: no contact); None: as built.  dict(force, drives, fluid: [beat]; nodes: (half, whole); seconds: (half, whole))."""
+    drives spend and what the fluid is given over the half's, less one.  The two are one machine and agree to rounding (RESULT_WHOLE3.md): with
+    contact between sheets too since 2026-12-28, when a mirror was made to push as the image behind it does (`flow3.h`); until then they
+    differed wherever wings came near the middle plane.  ``push``: `Shell.push` for every sheet (0: no contact); None: as built.  A start
+    that cannot be built whole (`why_not`) is run as it is, and says why.
+    dict(force, drives, fluid: [beat]; lift: [beat], the half's force; raw: dict(half, whole: [beat] of dict(force, muscle, flow)), what each
+    read as it read it; nodes, seconds: (half, whole); why, if there is no whole one)."""
     import time
     import trial3 as t3
     D = halved(t3.begin(name, best=True))
     why = why_not(D)
-    if why:
-        return dict(why=why)
     box = t3.reach([D], medium, b, cells)[0]
     L, o, ax = e3.nest(box[0] - 1, box[1] + 1, D.kind, grow=tuple(tuple(int(round(v * cells / 48.0)) for v in g) for g in ((16, 16), (72, 72))))
-    R = [e3.Run([(D, medium)], cells, L, o, ax, backend=b), Run(D, medium, cells, L, o, b)]
+    R = [e3.Run([(D, medium)], cells, L, o, ax, backend=b)] + ([] if why else [Run(D, medium, cells, L, o, b)])
     if push is not None:
         for r in R:
             for s in range(len(r.M[0]["sheets"])):
                 r.B.H[s].push = float(push)
-    out, took = dict(force=[], drives=[], fluid=[], lift=[]), [0.0, 0.0]
+    out, took, raw = dict(force=[], drives=[], fluid=[], lift=[]), [0.0] * len(R), [[] for _ in R]
     for n in range(int(beats)):
         for i, r in enumerate(R):
             t0 = time.time()
             r.to(r.own(0, n + 1.0))
             took[i] += time.time() - t0
-        h, w = (r.reading(0, 1.0) for r in R)
+        got = [r.reading(0, 1.0) for r in R]
+        for i, q in enumerate(got):                                 # what each read, as it read it: a later question is answered from this (CLAUDE.md, rule 12)
+            raw[i].append(dict(force=[float(v) for v in q["force"]], muscle=float(q["muscle"]), flow=float(q["flow"])))
+        h = got[0]
         lift = float(np.linalg.norm(h["force"]))
         out["lift"].append(lift)
-        out["force"].append(float(np.abs(np.asarray(w["force"]) - np.asarray(h["force"])).max() / lift))
-        out["drives"].append(float(w["muscle"] / h["muscle"] - 1))
-        out["fluid"].append(float(w["flow"] / h["flow"] - 1))
-    return dict(out, nodes=(float(R[0].B.fl.cells()), float(R[1].B.fl.cells())), seconds=took, cells=cells, medium=medium, push=push)
+        if not why:
+            w = got[1]
+            out["force"].append(float(np.abs(np.asarray(w["force"]) - np.asarray(h["force"])).max() / lift))
+            out["drives"].append(float(w["muscle"] / h["muscle"] - 1))
+            out["fluid"].append(float(w["flow"] / h["flow"] - 1))
+    return dict(out, **(dict(why=why) if why else {}), raw=dict(zip(("half", "whole"), raw)), nodes=tuple(float(r.B.fl.cells()) for r in R), seconds=took, cells=cells, medium=medium, push=push)
+
+
+def moved(before, after):
+    """Two outputs of `same` (dicts by start), from two versions of the code: for every start in both, how far the later one's half machine is
+    from the earlier one's, beat by beat (force: the greatest difference of a component over the earlier force; drives and fluid: the ratio less
+    one), and the same for the machine built whole where there is one.  {name: dict(half: dict(force, drives, fluid), whole: ...)}."""
+    out = {}
+    for name in before:
+        a, b = before[name], after.get(name)
+        if not (isinstance(a, dict) and isinstance(b, dict) and "raw" in a and "raw" in b):
+            continue
+        out[name] = {}
+        for way in a["raw"]:
+            if way not in b["raw"]:
+                continue
+            A, B = a["raw"][way], b["raw"][way]
+            n = min(len(A), len(B))
+            out[name][way] = dict(force=[float(np.abs(np.asarray(B[i]["force"]) - np.asarray(A[i]["force"])).max() / np.linalg.norm(A[i]["force"])) for i in range(n)],
+                                  drives=[B[i]["muscle"] / A[i]["muscle"] - 1 for i in range(n)], fluid=[B[i]["flow"] / A[i]["flow"] - 1 for i in range(n)])
+    return out
 
 
 if __name__ == "__main__":
     import json
     import trial3 as t3
-    out, k = Path(sys.argv[2]), dict(a.split("=", 1) for a in sys.argv[3:])
+    out = Path(sys.argv[2])
+    if sys.argv[1] == "moved":                                      # whole3.py moved OUT.json BEFORE.json AFTER.json: what a change of the code did to each start
+        got = moved(json.loads(Path(sys.argv[3]).read_text()), json.loads(Path(sys.argv[4]).read_text()))
+        out.write_text(json.dumps(got))
+        for name, q in got.items():
+            print(name + ": " + ";  ".join(f"{way} force " + ", ".join(f"{v:.2%}" for v in r["force"]) + ", drives " + ", ".join(f"{v:+.2%}" for v in r["drives"]) + ", fluid " + ", ".join(f"{v:+.2%}" for v in r["fluid"]) for way, r in q.items()))
+        sys.exit()
+    k = dict(a.split("=", 1) for a in sys.argv[3:])
     if sys.argv[1] == "same":                                       # whole3.py same OUT.json [cells=12] [names=..] [beats=4] [push=0]: each start whole against its half
         b, got = t3.ready(sheets=4), {}
         for name in (k["names"].split(",") if "names" in k else d3.HOW):
             got[name] = same(name, b, cells=float(k.get("cells", 12.0)), beats=int(k.get("beats", 4)), push=float(k["push"]) if "push" in k else None)
             out.write_text(json.dumps(dict(got, made=t3.made())))
             q = got[name]
-            print(name, q.get("why") or "force off " + ", ".join(f"{v:.2%}" for v in q["force"]) + "; drives " + ", ".join(f"{v:+.2%}" for v in q["drives"]) + "; fluid " + ", ".join(f"{v:+.2%}" for v in q["fluid"]) + f"; {q['seconds'][0]:.0f} and {q['seconds'][1]:.0f} s", flush=True)
+            print(name, (q["why"] + f"; run as it is, force {q['lift'][-1]:.3g}") if q.get("why") else "force off " + ", ".join(f"{v:.2%}" for v in q["force"]) + "; drives " + ", ".join(f"{v:+.2%}" for v in q["drives"]) + "; fluid " + ", ".join(f"{v:+.2%}" for v in q["fluid"]) + f"; {q['seconds'][0]:.0f} and {q['seconds'][1]:.0f} s", flush=True)
         sys.exit()
     b, got = f3.backend(1, sheets=4), json.loads(out.read_text()) if out.exists() else {}
     for name in (k["names"].split(",") if "names" in k else d3.HOW):

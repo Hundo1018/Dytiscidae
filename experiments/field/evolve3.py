@@ -90,10 +90,11 @@ SHORED = "told and told nothing from one state"                     # how ``leav
 def stale(q):
     """Whether a design's numbers were read over other beats than the search's own are now, on another grid or with another step, or of a
     genome that ties the stiffness to the mass otherwise (`genome3.THIN`: the same numbers were another machine), or do not say
-    (`trial3.trial` stamps them since 2026-12-26), or has a way out of the water that was read as a height alone (until 2026-12-28; `SHORED`): such
+    (`trial3.trial` stamps them since 2026-12-26), or were read while a mirror kept sheets off by a law of its own (until 2026-12-28;
+    `trial3.CONTACT`), or has a way out of the water that was read as a height alone (until 2026-12-28; `SHORED`): such
     a row is not ranked with ones that were, nor taken to the water's surface by what it says of the air."""
     r = q.get("read") or {}
-    return r.get("beats") != {k: list(map(float, v)) for k, v in BEATS.items()} or r.get("settle") != {k: list(map(float, v)) for k, v in SETTLE.items()} or r.get("cells") != float(CELLS) or r.get("tip") != float(TIP) or r.get("thin") != g3.THIN or r.get("steer", False) != (STEERED if STEER else False) or r.get("swum", False) != (SWUM if STEER else False) or (q.get("leave") is not None and r.get("shore") != SHORED)
+    return r.get("beats") != {k: list(map(float, v)) for k, v in BEATS.items()} or r.get("settle") != {k: list(map(float, v)) for k, v in SETTLE.items()} or r.get("cells") != float(CELLS) or r.get("tip") != float(TIP) or r.get("thin") != g3.THIN or r.get("steer", False) != (STEERED if STEER else False) or r.get("swum", False) != (SWUM if STEER else False) or r.get("contact") != t3.CONTACT or (q.get("leave") is not None and r.get("shore") != SHORED)
 
 
 GUIDED = 0.15                                                       # of a guided draw's squared length, the share along the way it was given (RESULT_OBSERVE3.md: of 0.5, 0.3, 0.15 the one that cost nothing with a useless way)

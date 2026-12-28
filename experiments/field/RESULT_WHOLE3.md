@@ -116,6 +116,7 @@ the fluid's within 1e-5 (2e-5), and it does not grow. With contact on, a point n
 mirror; built whole, it is pushed off every point of the other side within `gap`. `gap` is 2.5 cells on every grid, a fifth of a wing at 12
 cells and a twentieth at 48. At 12 cells that moves the delfly's lift by 12 %, the butterfly's by 11 %, and the drives' power of the butterfly by 65 % and
 the hawkmoth's by 15 %. Neither contact is known to be the right one. Until 48 cells has been read, a number of those three at 12 cells carries that doubt, half or whole.
+(Later the same day the mirror's law was changed to the other one: the last section.)
 
 ## Which cannot be built whole
 
@@ -155,3 +156,70 @@ are; the share of a start's free points within reach):
 
 So the doubt is of the 12-cell grid, which is used for rehearsing the drivers and for nothing that is ranked; at 48 cells no start but the jellyfish is within
 reach at rest. Not known: what the two ways of pushing differ by at 48 cells while the wings beat (a half against a whole there needs a card).
+
+## One contact for both builds (2026-12-28, afternoon)
+
+Read at 48 cells on a card that noon (`RESULT_CHECK48.md`, W): the butterfly built whole stood 5 to 7 % of its lift from its half and its drives spent 55 %
+less; the delfly 0.7 and 2.6 % in beats 3 and 4, growing. Two builds of one machine were two machines wherever wings clap.
+
+**What was changed** (`flow3.h`, `shell_step`). A mirror no longer pushes by a law of its own (a point nearer than half of `gap` to the plane was pushed
+straight off it, as by one point of its own mass). A sheet that stands for its image in a mirror (`Shell.wall`) is now met as that image is: every
+point of the image pushes as a point of another sheet does, by the one law there was already for two sheets. For a wall that is a plane of symmetry
+this is the method of images (the ghost particles of particle methods): what a point feels from across the plane is what the other half would do to
+it. The images are those of the sheet that pushes, so a sheet that stands across the mirror whole (a tail) is taken once. Nothing was fitted: no
+number was added, and `gap` and `push` are what they were.
+
+**Whole against half, 12 cells, air, told nothing, four beats** (`whole3.py same`; the greatest over the beats; before: 81704af; `results/contact12/`):
+
+| start | force off, of the lift: before, after | drives' power: before, after | power to the fluid: before, after |
+|---|---|---|---|
+| butterfly | 1.3e-1, 4.1e-5 | 6.5e-1, 2.5e-6 | 6.2e-2, 6.0e-6 |
+| delfly | 2.4e-1, 5.0e-4 | 1.3e-2, 3.5e-5 | 1.1e-1, 2.8e-5 |
+| hawkmoth | 4.4e-3, 1.2e-5 | 1.5e-1, 4.3e-6 | 2.5e-3, 1.0e-5 |
+| flyingfish | 2.4e-3, 1.7e-5 | 7.2e-2, 3.9e-6 | 4.2e-3, 8.9e-6 |
+| bat | 1.1e-3, 1.1e-5 | 1.5e-2, 2.8e-6 | 1.1e-3, 1.8e-6 |
+| manta | 2.6e-3, 1.7e-5 | 1.1e-3, 2.5e-6 | 3.4e-3, 1.0e-5 |
+| dragonfly | 9.4e-4, 1.5e-5 | 3.4e-3, 1.8e-6 | 6.0e-4, 4.3e-6 |
+| alcid | 1.1e-4, 1.1e-5 | 2.3e-3, 5.0e-6 | 8.3e-5, 3.8e-6 |
+| beetle | 1.6e-5, 1.6e-5 | 3.4e-6, 1.9e-6 | 6.6e-6, 6.6e-6 |
+
+After the change the nine agree as they did before only with contact switched off (4e-5, 1.3e-5, 1e-5 above). The delfly is ten times the others in
+force: it is also the start whose reading moves most when anything is nudged (the grid changed by one part in a million, 12 to 12.00001 cells, moved
+its force by 3e-5 to 1.5e-4 in two beats, the butterfly's and the hawkmoth's by 1e-6 to 7e-6).
+
+**What it did to the numbers** (`whole3.py moved`, the same two runs). The machines built whole read what they read before, to the last digit, but
+for the delfly. The halves moved to where the wholes stood: the table's "before" column is by how much. So at 12 cells a half machine's drives spend
+15 % more for the hawkmoth and 54 to 65 % more for the butterfly than they were read to. `jellyfish` and `rotor`, flown with every image a sheet of
+its own and no mirror, read the same to the last digit. The delfly's whole machine moved too (force by 6 % of the lift in the first beat, the drives by
+1e-4): not by the kernel, which does nothing new where there is no mirror, but because the box is cut by how far the half reaches when run dry
+(`trial3.reach`), that reach changed from 9.03 to 9.00 cells in z, and the box lost a cell on each side. A delfly at 12 cells reads otherwise by that
+much when its box's wall stands a cell nearer. Not looked into further; it is on the list of what is owed.
+
+**At rest** (`near_rest.py`, now by the new rule): at 12 cells 6 to 8 % of the free points of dragonfly, butterfly, delfly and manta and 2 % of the
+flying fish's stand within `gap` of a point of their own image (the held points at the root among them) and are pushed while at rest, as they were
+when built whole; at 24 and 48 cells none of any start.
+
+**Every reading says which rule it was read under.** `trial3.CONTACT` is stamped on every row (`read.contact`), and `evolve3.stale` does not rank
+a row without it with rows that have it. The 22 rows of the noon check and everything older are such rows. For most starts the two rules differ by
+little at 48 cells (hawkmoth 0.3 % of force, alcid and dragonfly up to 0.02 %); for the butterfly by half its drives' power. Which is not known row by row,
+so none is carried over.
+
+**Checks.** `tests/test_turn3.py`: a whole hawkmoth and a whole butterfly (whose free points stand 0.1 cells from the middle plane) against their
+halves in the fluid, force, drives and fluid within 1e-4 (they stand at 3e-6 to 6e-6; the drives' bar was 2 % before); with no fluid and a contact made
+to reach from the flying fish's wing to its tail (10 cells), wing and tail of the half stand where the whole machine's do within a thousandth of a
+cell (1e-5), the contact having moved the wing by 3.3 cells and the tail's push alone by 0.9. Mutations, each run once and caught by the check
+that names the fault: a mirror that does not push as its image; images taken of the pushed sheet instead of the pushing one (a tail met twice); a
+half turn's images not felt (its target moved); a row of the old rule ranked; the card driver's bar passing with nothing read, or by sign. The card's
+compiler takes the kernel (NVRTC, two and four sheets and with the sea: no error, no warning).
+
+**The card's chain, rehearsed on the processor** (`run_check48_card.py … small=1 cells=12 upto=same`, the driver and the bars of
+`PREREG_CONTACT48.md`; `results/contact12/small`): the comparing step of G1 passed; a hawkmoth flown and swum deaf read 0.0 for `steer`, `faster`
+and `veer`; the hawkmoth whole against its half stood at 3.4e-6, 1.9e-6 and 1.4e-6 over two beats, inside the bars (5e-3, 1e-3, 1e-3), and the chain
+returned 0. The first rehearsal stopped in the new bar: its function had the name of a variable of the driver. Renamed; nothing else was changed
+between the two.
+
+**Not done.** Nothing here was on a card. The kernel's text changed, so the known answers have to pass on a card again before anything is paid for,
+and whole against half has to be read at 48 cells under the new rule: `PREREG_CONTACT48.md` (four stages, 0.25 to 0.4 dollars estimated, not
+approved). What the starts read at 48 cells under the new rule is not known; the butterfly's worth there (0.028 at noon) was read with drives
+that spent twice what the whole machine's did.
+

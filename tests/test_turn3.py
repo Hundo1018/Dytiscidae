@@ -212,10 +212,52 @@ def test_a_whole_machine_pushes_as_its_half_and_its_image_do():
     side = np.abs(-half.sums(0, 0.5)[:, 6:9].sum(0)) * (lambda u: u[2] * u[0] ** 5 / u[1] ** 2)(d3.units(half.jobs[0][0], "air", 12.0, half.T[0]))
     check("force, and the power the fluid gets, are the half machine's with its image within a hundred-thousandth", np.abs(np.array(w["force"]) - h["force"]).max() < 1e-5 * lift and abs(w["flow"] / h["flow"] - 1) < 1e-5,
           f"force off by {np.abs(np.array(w['force']) - h['force']).max() / lift:.1e}, power by {w['flow'] / h['flow'] - 1:+.1e}")
-    check("what the drives spend within 2 % (the roots' rows, nearer than a contact's reach, are pushed off each other and not off a mirror)", abs(w["muscle"] / h["muscle"] - 1) < 0.02, f"{w['muscle'] / h['muscle'] - 1:+.1e}")
+    check("what the drives spend within a ten-thousandth: a mirror pushes as the other side's points do (2026-12-28; it was within 2 %, the roots being pushed off a mirror by another law)", abs(w["muscle"] / h["muscle"] - 1) < 1e-4, f"{w['muscle'] / h['muscle'] - 1:+.1e}")
     check("it does not roll or yaw, within a ten-thousandth of what one side alone would make it, and pitches as the half does", abs(M[0]) < 1e-4 * side[0] and abs(M[2]) < 1e-4 * side[2] and abs(M[1] / one - 1) < 1e-4,
           f"roll {M[0] / side[0]:+.1e}, yaw {M[2] / side[2]:+.1e} of one side's; pitch off by {M[1] / one - 1:+.1e}")
     check("a box and its image: the whole box has the half's nodes twice", abs(R.B.fl.cells() / half.B.fl.cells() - 2) < 0.2 and all(v["nodes"][1] % 2 == 1 for v in R.B.fl.lev), f"{R.B.fl.cells():.0f} and {half.B.fl.cells():.0f}")
+    # a start whose wings clap: at 12 cells its free points stand within a contact's reach of the other side's root at rest, so the two pushes are at work from the first step
+    half, R = both_ways("butterfly")
+    for q in (half, R):
+        q.to(q.own(0, 0.5))
+    h, w = half.reading(0, 0.5), R.reading(0, 0.5)
+    lift = np.linalg.norm(h["force"])
+    X, y = R.B.places(0), R.M[0]["at"][1]
+    near = float(np.abs(X[0][..., 1] - y).min())
+    check("a butterfly, whose wings stand within reach of each other: force, the fluid's power and the drives' are the half machine's too",
+          near < R.M[0]["sheets"][0].H.gap and np.abs(np.array(w["force"]) - h["force"]).max() < 1e-4 * lift and abs(w["flow"] / h["flow"] - 1) < 1e-4 and abs(w["muscle"] / h["muscle"] - 1) < 1e-4,
+          f"nearest point {near:.2f} cells from the middle plane; force off by {np.abs(np.array(w['force']) - h['force']).max() / lift:.1e}, fluid {w['flow'] / h['flow'] - 1:+.1e}, drives {w['muscle'] / h['muscle'] - 1:+.1e}")
+
+
+def test_a_mirror_pushes_as_what_stands_behind_it_and_a_sheet_across_it_once():
+    """With no fluid, and a contact that reaches from the flying fish's wing to its tail (GAP cells; they stand 6.9 apart): the half machine, whose
+    wing stands for its image and whose tail stands across the mirror whole, moves as the same machine built whole does."""
+    half, R = both_ways("flyingfish")
+    T, GAP = R.M[0]["period"], 10.0
+
+    def run(q, push=None, tail=1):
+        n = len(q.M[0]["sheets"])
+        if not hasattr(q, "began"):
+            q.began, q.pushed = [np.array(x) for x in q.B.places(0)], [q.B.H[s].push for s in range(n)]
+        for s in range(n):
+            q.B.H[s].gap, q.B.H[s].push = GAP, q.pushed[s] if push is None else push
+        q.B.H[1].on = tail                                          # (the tail is the second sheet of both)
+        for S in q.B.S:                                             # from rest at its first place
+            S[...] = 0.0
+            for s, x in enumerate(q.began):
+                S[s, :3, :x.shape[0] * x.shape[1]] = x.reshape(-1, 3).T
+        q.B.t[...] = 0.75 * T
+        q.B.dry(T // 4)
+        q.B.H[1].on = 1
+        return [np.array(x) for x in q.B.places(0)]
+    h, w, free, alone = run(half), run(R), run(half, push=0.0), run(half, tail=0)
+    y = np.array([0, R.M[0]["at"][1], 0])
+    off = [float(np.abs(w[k] - y - h[k]).max()) for k in (0, 1)]
+    by, tail = float(np.abs(h[0] - free[0]).max()), float(np.abs(h[0] - alone[0]).max())
+    check("the wing and the tail are where the whole machine's are, within a thousandth of a cell; the contact moved the wing, and the tail's push is part of that (else nothing was tried)",
+          max(off) < 1e-3 and by > 0.5 and tail > 0.05, f"wing off by {off[0]:.1e}, tail by {off[1]:.1e} cells; the contact moved the wing by {by:.2f}, the tail's push by {tail:.3f}")
+    left = float(np.abs((w[0] - y) * w3.S - (w[2][:, ::-1] - y)).max())
+    check("  and the whole machine's two wings are each other's image still", left < 1e-3, f"{left:.1e}")
 
 
 def test_a_tail_is_taken_once_and_what_has_no_sides_is_not_built():
@@ -255,6 +297,18 @@ def test_a_machine_told_nothing_apart_reads_nothing_to_the_last_bit():
     check("with the telling left out all five arms, each from the one state, read the same to the last bit, and their differences are nought", alike and q["cost"]["steps"] == 6 * beat and q["wider"]["unsettled"] == [0.0, 0.0] and q["shifted"]["unsettled"] == [0.0, 0.0] and np.abs(q["each"]["null"]["force"]).max() > 0.01,
           f"{len(q['each'])} arms; {q['cost']['steps']} steps")
     check("  and one beat is no reading: None", q["wider"]["moment"] is None and q["wider"]["answers"] is None and q["shifted"]["moment"] is None)
+
+
+def test_the_card_drivers_bar_for_a_whole_machine_against_its_half():
+    """`run_check48_card.agree`: what `whole3.py same` wrote, held against `SAME`."""
+    import run_check48_card as rc
+    near = dict(force=[1e-5, 2e-5], drives=[-1e-6, 2e-6], fluid=[1e-6, -1e-6])
+    good = dict(hawkmoth=near, rotor=dict(why="half-turn: no sides", lift=[0.1]), made=dict(commit="x"))
+    ok, most = rc.agree(good)
+    check("starts within the bar in every beat pass; one that cannot be built whole is not counted, nor the stamp", ok and list(most) == ["hawkmoth"] and most["hawkmoth"]["force"] == 2e-5, str(most))
+    check("one beat of one start past the bar does not (the butterfly under the mirror's own law: 6 % of its lift)", not rc.agree(dict(good, butterfly=dict(near, force=[1e-5, 6e-2])))[0])
+    check("nor a drive that spends less by more than the bar: the size counts, not the sign", not rc.agree(dict(good, butterfly=dict(near, drives=[1e-6, -0.55])))[0])
+    check("and with no start read there is nothing that passed", not rc.agree(dict(rotor=dict(why="half-turn: no sides"), made={}))[0] and not rc.agree({})[0] and not rc.agree(dict(hawkmoth=dict(force=[], drives=[], fluid=[])))[0])
 
 
 def main() -> int:

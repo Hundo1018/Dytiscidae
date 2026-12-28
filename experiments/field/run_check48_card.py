@@ -1,12 +1,14 @@
 """The check at 48 cells on a card, in one go and under a cap (PREREG_CHECK48.md, bars K, G1, D, W, S, T).
 
-    python run_check48_card.py OUT G1_REFERENCE_DIR [cap=2600] [price=0.0012] [cells=48] [small=0]
+    python run_check48_card.py OUT G1_REFERENCE_DIR [cap=2600] [price=0.0012] [cells=48] [small=0] [upto=grow]
 
   known   the known answers of the solver as it now stands (`known3.py run`, `keep`).  Not passed: nothing more is run (`trial3.ready` refuses).
   g1      the search's own driver, one start at 12 cells, here and on the processor (G1_REFERENCE_DIR, the folder the processor wrote), row by
           row within 1 % (`audit3.py what=same`); and its shape step, which is a watched run, did not lose a batch.  Not passed: nothing more is run.
   deaf    machines flown and swum taking no notice of what they are told read exactly nothing (`deaf3.py`).  Not passed: nothing more is run.
   same    starts built whole against their halves at ``cells`` (`whole3.py same`), beside the two stages above: it is small, and they are.
+          Since 2026-12-28 a mirror pushes as its image does and the two are one machine: passed when every beat of every start is within `SAME`
+          (PREREG_CONTACT48.md, bar W2).  Not passed: the stage says so, and with ``upto=same`` the chain returns 1.
   search  one round of the search at ``cells``, two designs a start (the start itself and one drawn), without the step that changes shapes: what the trial
           reads of the starts and what a design costs.
   grow    the shape step of all eleven starts together at ``cells``, up to three rounds of six changes, two of each round a control by lot
@@ -14,7 +16,7 @@
 
 What each stage took goes to OUT/stages.json as it ends, its output to OUT/<stage>.log.  ``cap``: seconds from the start; a stage is not begun
 with less than its least time left, and the last is told what is left.  ``small=1``: the same chain at 12 cells with two starts, for the
-processor (the rehearsal before the paid run).
+processor (the rehearsal before the paid run).  ``upto=same``: known, g1, deaf and same only (what a change of the kernel has to pass again).
 """
 from __future__ import annotations
 
@@ -26,10 +28,22 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 STARTS = "jellyfish,alcid,hawkmoth,dragonfly,butterfly,delfly,bat,beetle,flyingfish,manta,rotor"
+# How far a start built whole may stand from its half, of the half's lift, of its drives' power and of the power the fluid is given, in any beat
+# read.  Typed, from one grid: ten times the worst of nine starts over four beats at 12 cells under the image rule (the delfly: 5e-4, 3.5e-5,
+# 2.8e-5; the other eight 4e-5, 5e-6, 1e-5; results/contact12), rounded up.  Under the rule before it the butterfly stood 5e-2 to 7e-2 and 0.55
+# off at 48 cells (RESULT_CHECK48.md, W): the bar tells the two rules apart by ten times.
+SAME = dict(force=5e-3, drives=1e-3, fluid=1e-3)
 LEAST = dict(search=350.0, grow=700.0)                              # seconds a stage needs at the least to be worth beginning.  Typed: 22 trials were estimated at 250 to 350 s; the shape step needs its first batch (11 designs) and a round (77), estimated at 90 and 600
 
 
-def main(out, reference, cap=2600.0, price=0.0012, cells=48.0, small=False):
+def agree(S):
+    """What `whole3.py same` wrote, against `SAME`: (whether every start that can be built whole is within it in every beat and there is one,
+    {start: the greatest of each})."""
+    most = {n: {k: max(map(abs, q[k])) for k in SAME} for n, q in S.items() if isinstance(q, dict) and n != "made" and not q.get("why") and all(q.get(k) for k in SAME)}
+    return bool(most) and all(v[k] <= SAME[k] for v in most.values() for k in SAME), most
+
+
+def main(out, reference, cap=2600.0, price=0.0012, cells=48.0, small=False, upto="grow"):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     t0, done = time.time(), {}
@@ -73,9 +87,12 @@ def main(out, reference, cap=2600.0, price=0.0012, cells=48.0, small=False):
     note("deaf", seconds=round(time.time() - t, 1), returned=back, passed=bool(D.get("passed")), why=D.get("why"), rows=D.get("rows"))
     back = side.wait()
     S = json.loads((out / "same.json").read_text()) if (out / "same.json").exists() else {}
-    note("same", seconds=round(time.time() - t_side, 1), returned=back, **{n: {k: q.get(k) for k in ("force", "drives", "fluid", "why", "seconds")} for n, q in S.items() if isinstance(q, dict) and n != "made"})
+    within, most = agree(S)
+    note("same", seconds=round(time.time() - t_side, 1), returned=back, passed=back == 0 and within, most=most, bars=SAME, **{n: {k: q.get(k) for k in ("force", "drives", "fluid", "why", "seconds")} for n, q in S.items() if isinstance(q, dict) and n != "made"})
     if not D.get("passed") and not small:
         return 1
+    if upto == "same":
+        return 0 if back == 0 and within else 1
     if left() >= LEAST["search"] or small:
         t = time.time()
         back = run("search", "evolve3.py", "run", out / "search", "rounds=1", f"each={1 if small else 2}", f"cells={cells:g}", "shaped=0", f"price={price}", *((f"names={names}",) if small else ()))
@@ -97,4 +114,4 @@ def main(out, reference, cap=2600.0, price=0.0012, cells=48.0, small=False):
 if __name__ == "__main__":
     o, r, *arg = sys.argv[1:]
     k = dict(a.split("=") for a in arg)
-    sys.exit(main(o, r, float(k.get("cap", 2600)), float(k.get("price", 0.0012)), float(k.get("cells", 48)), k.get("small", "0") == "1"))
+    sys.exit(main(o, r, float(k.get("cap", 2600)), float(k.get("price", 0.0012)), float(k.get("cells", 48)), k.get("small", "0") == "1", k.get("upto", "grow")))

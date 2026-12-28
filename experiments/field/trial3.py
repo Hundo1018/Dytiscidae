@@ -66,6 +66,11 @@ HALF["steer"], STEEP["steer"] = 0.5 * float(np.tan(0.2)), 1.0
 # settled; across, 8 starts, 0.0002 to 0.0054, median 0.0014.  Near what stands here; eleven designs are too few to set it by, so it stands until a round of a search.)
 HALF["faster"], STEEP["faster"] = 0.0023, 1.0
 HALF["veer"], STEEP["veer"] = 0.0011, 1.0
+# How sheets that come near a mirror are kept off it (`flow3.h`, contact), stamped on every reading (`read.contact`).  Since 2026-12-28 a sheet
+# that stands for its image is met as that image is, by the law two sheets are kept apart by: until then a mirror pushed by a law of its own, and
+# a machine built as a half read otherwise than the same one built whole (12 cells: the butterfly's lift by 5 to 13 %, its drives' power by 54 to
+# 65 %, the hawkmoth's by 15 %; RESULT_WHOLE3.md).  Typed: a name.  A row without it is not ranked with ones that have it (`evolve3.stale`).
+CONTACT = "a mirror pushes as its image"
 FLOWN = dict(shift=0.1, more=0.1,                                    # radians the flaps' middle is shifted by and the share they are widened by, held, to see which way and how hard each turns and lifts this machine (as `attitude3.SHIFT`, `MORE`: typed)
              told=((0.5, 1.0, 2.0), (2.5, 3.0, 4.0)),                # beats after the hover: (asked by, read from, to) for the shift, and for the widening
              go=5.0, hold=3.0, send=5.0,                             # let go after so many beats; left to hold itself for so many; each sending so many
@@ -633,7 +638,7 @@ def apart(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72, 72))
         def turning(arm):
             """[beat, 2]: roll and yaw about the centre of mass."""
             return (np.array(each[arm]["moment"]) - np.cross(centre, np.array(each[arm]["force"]))) @ lines.T
-        q = dict(up=up.tolist(), centre=centre.tolist(), inertia=about.tolist(), each=each, made=made(), read=dict(cells=float(cells), tip=float(tip), **A))
+        q = dict(up=up.tolist(), centre=centre.tolist(), inertia=about.tolist(), each=each, made=made(), read=dict(cells=float(cells), tip=float(tip), contact=CONTACT, **A))
         for w in ("wider", "shifted"):
             k = int(A["least"])
             while True:
@@ -678,7 +683,7 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=None, parts=("air", "water"), b
     beats = dict(BEATS, **(beats or {}))
     # every design's numbers carry what they were read over: a number of one reading is not held against one of another unawares
     # (an archive's lift of beats 1.5 to 3 was taken for one of beats 7 and 8: PREREG_ATTITUDE3.md, 2026-12-26)
-    T = [dict(weight=weight(D), wings=wings(D), made=made(), read=dict(cells=float(cells), tip=float(tip), beats={k: list(map(float, v)) for k, v in beats.items()}, settle={k: list(map(float, v)) for k, v in (settle or {}).items()})) for D in designs]
+    T = [dict(weight=weight(D), wings=wings(D), made=made(), read=dict(cells=float(cells), tip=float(tip), contact=CONTACT, beats={k: list(map(float, v)) for k, v in beats.items()}, settle={k: list(map(float, v)) for k, v in (settle or {}).items()})) for D in designs]
     runs = {}
     for medium in parts:
         if medium == "cross":

@@ -234,11 +234,13 @@ def test_the_search_reads_a_lift_that_has_settled():
         went = "went on"
     finally:
         v3.t3.trial = was
-    now = dict(beats={k: list(v) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False)
+    now = dict(contact=v3.t3.CONTACT, beats={k: list(v) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False)
     check("a folder whose designs do not say what beats they were read over is not gone on with: nothing is tried, and the reason is told",
           "other beats" in went and not seen and v3.stale({}) and v3.stale(dict(read=dict(beats=dict(v3.s3.SHORT)))) and not v3.stale(dict(read=now)) and v3.stale(dict(read=dict(beats={k: list(v) for k, v in v3.BEATS.items()}))), went[:60])
     check("nor one read on another grid, with another step, or of a genome that tied stiffness to mass otherwise",
           v3.stale(dict(read=dict(now, cells=24.0))) and v3.stale(dict(read=dict(now, tip=0.05))) and v3.stale(dict(read=dict(now, thin=0.0))) and v3.stale(dict(read={k: v for k, v in now.items() if k != "thin"})))
+    check("nor one read while a mirror kept sheets off by a law of its own (until 2026-12-28): a half machine read otherwise than the same one built whole",
+          v3.stale(dict(read={k: v for k, v in now.items() if k != "contact"})) and v3.stale(dict(read=dict(now, contact="a mirror pushes what stands within half the gap"))))
     check("nor one whose flights were one flight sent one way and then the other (the second search, 2026-12-27), which read drifting as steering",
           v3.stale(dict(read=dict(now, steer=True))) and (not v3.STEER or v3.stale(dict(read=dict(now, steer=False)))))
     class Row(dict):
@@ -654,7 +656,7 @@ def test_a_swimmer_that_takes_no_notice_reads_nothing_and_one_that_is_told_does(
     w = lambda **more: t3.worth(dict(full, **more))
     check("what a swimmer was told counts in its worth: at what counts half it changes nothing, more is more", abs(w(faster=t3.HALF["faster"], veer=t3.HALF["veer"]) - w()) < 1e-12 and w(faster=4 * t3.HALF["faster"], veer=t3.HALF["veer"]) > w())
     check("one that took no notice counts the least there, and is worth less than one that was never told; one that could not be read is not counted", w(faster=0.0, veer=0.0) < w(faster=t3.HALF["faster"]) < 1 and w(faster=0.0) < w() and w(faster=None, veer=None) == w())
-    now = dict(beats={k: list(map(float, v)) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False)
+    now = dict(contact=v3.t3.CONTACT, beats={k: list(map(float, v)) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False)
     check("rows of designs that were not told while they swam are not ranked with rows of ones that were", not v3.stale(dict(read=now)) and (not v3.STEER or v3.stale(dict(read={k: v for k, v in now.items() if k != "swum"}))))
     check("nor is a row whose way out of the water was read as a height alone ranked with rows of ones read against themselves told nothing",
           v3.stale(dict(read=now, leave=0.5)) and not v3.stale(dict(read=dict(now, shore=v3.SHORED), leave=0.5)) and not v3.stale(dict(read=now, leave=None)))

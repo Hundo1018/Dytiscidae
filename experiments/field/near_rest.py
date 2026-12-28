@@ -10,8 +10,9 @@ import numpy as np
 from scipy.spatial import cKDTree
 import design3 as d3, trial3 as t3, starts3d as s3d
 GAP = 2.5
-print("share of the free points of a start that stand, at rest, nearer than half the gap to the mirror across y (pushed off it), and nearer than the gap to a point of another of its sheets")
-print(f"{'start':11s} " + "   ".join(f"{c} cells: mirror, other sheet" for c in (12, 24, 48)))
+print("share of the free points of a start that stand, at rest, nearer than the gap to a point of the image across y of one of its sheets (the held ones at the roots among them:")
+print("pushed off it, `flow3.h` since 2026-12-28; until then a mirror pushed what stood nearer than half the gap to its plane), and nearer than the gap to a point of another of its sheets")
+print(f"{'start':11s} " + "   ".join(f"{c} cells: image, other sheet" for c in (12, 24, 48)))
 for name in s3d.STARTS:
     D = t3.begin(name, best=True)
     row = []
@@ -19,7 +20,8 @@ for name in s3d.STARTS:
         S = d3.sheets(D, "air", cells, gap=GAP)
         free = [~np.asarray(s.fx, bool).reshape(s.n1, s.n2) if hasattr(s, "fx") else np.ones(s.X0.shape[:2], bool) for s in S]
         n = sum(int(f.sum()) for f in free)
-        wall = sum(int((f & (s.X0[..., 1] < 0.5 * GAP)).sum()) for s, f in zip(S, free) if s.H.wall[1])
+        behind = [t.X0.reshape(-1, 3) * [1, -1, 1] for t in S if t.H.wall[1]]
+        wall = sum(int((f & (cKDTree(np.concatenate(behind)).query(s.X0.reshape(-1, 3))[0].reshape(f.shape) < GAP)).sum()) for s, f in zip(S, free)) if behind else 0
         other = 0
         for i, (s, f) in enumerate(zip(S, free)):
             rest = [t.X0.reshape(-1, 3) for j, t in enumerate(S) if j != i]
