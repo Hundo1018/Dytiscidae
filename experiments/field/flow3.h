@@ -1082,26 +1082,37 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
         V3 x = at(X, n), v = at(V, n), c = ms * (v + v3(far[3], far[4], far[5])) + (1.0f / QV) * v3(G[n], G[SN + n], G[2 * SN + n]);
         if (H.damp > 0.0f) c = c + (H.damp * ms) * ride(B, x);
         if (P[FIX * SN + n] > 0.5f && P[FIX * SN + n] < 1.5f) set(V, n, held(H, P, n, B, t + tick) - x);       // 2: the driver has written the velocity
-        if (H.push > 0.0f) {                                   // what comes near: the other sheets, far parts of this one, mirrors
+        if (H.push > 0.0f) {                                   // what comes near: the other sheets, far parts of this one, and the images of all of them
             int j = n % H.n2, i = n / H.n2, reach1 = (int)(2.0f * H.gap / H.a1) + 1, reach2 = (int)(2.0f * H.gap / H.a2) + 1;
             int turn = Y.on[2] && Y.S[2][0] < 0;               // half a turn on stand the sheets' images
-            for (int s = 0; s < SHEETS; s++) for (int g = 0; g <= turn; g++) {
+            // A sheet that stands for its image in a mirror (`wall`) is met as that image is: every point of the image pushes as a point of
+            // another sheet does.  Until 2026-12-28 a mirror pushed by itself, as one point of the pushed point's own mass straight across
+            // would: a machine built as a half was then another machine than the same one built whole (whole3.py), whose other side pushes
+            // with every point within reach, the held ones at its root among them.  Where two wings clap that was 5 to 7 % of the lift and
+            // half the drives' power at 48 cells (butterfly; RESULT_CHECK48.md, W).  An image is looked at only from within twice the gap of
+            // its mirror: nothing behind the mirror is nearer than the mirror is, unless it has come through by more than the gap.
+            for (int s = 0; s < SHEETS; s++) {
                 if (!Hs[s].on) continue;
                 const float *Q = Ss + (i64)s * SS * SN, *PQ = Ps + (i64)s * SF * SN;
-                int side = s != me || g;
-                for (int o = 0, m = Hs[s].n1 * Hs[s].n2; o < m; o++) {
-                    V3 r = x - (g ? v3(Y.t[2][0] - Q[o], -Q[SN + o], Q[2 * SN + o]) : v3(Q[o], Q[SN + o], Q[2 * SN + o]));
-                    float q = dot(r, r);
-                    if (q >= H.gap * H.gap || q < 1e-8f) continue;
-                    if (!side) { int dj = o % H.n2 - j, di = o / H.n2 - i; if (di <= reach1 && di >= -reach1 && dj <= reach2 && dj >= -reach2) continue; }
-                    float l = sqrtf(q), mo = PQ[MS * SN + o] + PQ[MA * SN + o] + PQ[ME * SN + o], mine = P[MS * SN + n] + P[MA * SN + n] + P[ME * SN + n];
-                    c = c + (H.push * mo * mine / (mo + mine) * (H.gap - l) / l) * r;
+                const int walls = (Hs[s].wall[0] ? 1 : 0) | (Hs[s].wall[1] ? 2 : 0) | (Hs[s].wall[2] ? 4 : 0);
+                for (int g = 0; g <= turn; g++) for (int im = 0; im < 8; im++) {
+                    if (im & ~walls) continue;                 // across the mirrors it stands for its image in, each alone and together
+                    if (((im & 1) && x.x >= 2.0f * H.gap) || ((im & 2) && x.y >= 2.0f * H.gap) || ((im & 4) && x.z >= 2.0f * H.gap)) continue;
+                    int side = s != me || g || im;
+                    for (int o = 0, m = Hs[s].n1 * Hs[s].n2; o < m; o++) {
+                        V3 y = g ? v3(Y.t[2][0] - Q[o], -Q[SN + o], Q[2 * SN + o]) : v3(Q[o], Q[SN + o], Q[2 * SN + o]);
+                        if (im & 1) y.x = -y.x;
+                        if (im & 2) y.y = -y.y;
+                        if (im & 4) y.z = -y.z;
+                        V3 r = x - y;
+                        float q = dot(r, r);
+                        if (q >= H.gap * H.gap || q < 1e-8f) continue;
+                        if (!side) { int dj = o % H.n2 - j, di = o / H.n2 - i; if (di <= reach1 && di >= -reach1 && dj <= reach2 && dj >= -reach2) continue; }
+                        float l = sqrtf(q), mo = PQ[MS * SN + o] + PQ[MA * SN + o] + PQ[ME * SN + o], mine = P[MS * SN + n] + P[MA * SN + n] + P[ME * SN + n];
+                        c = c + (H.push * mo * mine / (mo + mine) * (H.gap - l) / l) * r;
+                    }
                 }
             }
-            float k = H.push * (P[MS * SN + n] + P[MA * SN + n] + P[ME * SN + n]);
-            if (H.wall[0] && x.x < 0.5f * H.gap) c.x += k * (0.5f * H.gap - x.x);
-            if (H.wall[1] && x.y < 0.5f * H.gap) c.y += k * (0.5f * H.gap - x.y);
-            if (H.wall[2] && x.z < 0.5f * H.gap) c.z += k * (0.5f * H.gap - x.z);
         }
         set(C, n, c);                                          // all of the right-hand side but the elastic force
         for (int e = 0; e < 3; e++) U[e * SN + n] = flexed(P, n, e, H, t + tick, B);

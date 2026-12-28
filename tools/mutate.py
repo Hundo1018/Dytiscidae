@@ -675,8 +675,8 @@ MUTATIONS: tuple = (
     Mutation(
         id="flow3-image-across-a-half-turn-not-felt",
         path="experiments/field/flow3.h",
-        find='for (int g = 0; g <= turn; g++) {',
-        replace='for (int g = 0; g <= 0 * turn; g++) {',
+        find='for (int g = 0; g <= turn; g++) for (int im = 0; im < 8; im++) {',
+        replace='for (int g = 0; g <= 0 * turn; g++) for (int im = 0; im < 8; im++) {',
         defect="in a box with a half turn a leaf keeps clear of its neighbour on one side only and passes through the image on the other",
         suites=("test_flow3::test_a_machine_whose_images_are_sheets_of_their_own_pushes_as_before",), item="3D search"),
     Mutation(
@@ -1050,6 +1050,41 @@ MUTATIONS: tuple = (
         replace='const float more = B[28], shift = B[27];',
         defect='the flap at the root is told what the whole machine is told and nothing of its own side',
         suites=('test_turn3::test_a_machine_built_whole_is_its_own_mirror_image',), item="3D search"),
+    Mutation(
+        id='flow3-a-mirror-does-not-push-as-the-image-behind-it',
+        path='experiments/field/flow3.h',
+        find='                    if (im & ~walls) continue;                 // across the mirrors it stands for its image in, each alone and together',
+        replace='                    if (im) continue;',
+        defect='a sheet that stands for its image in a mirror is not met by that image: a wing can pass through the middle plane, and a machine built as a half is another machine than the same one built whole',
+        suites=('test_turn3::test_a_whole_machine_pushes_as_its_half_and_its_image_do',), item="3D search"),
+    Mutation(
+        id='flow3-a-sheet-across-the-mirror-is-met-twice',
+        path='experiments/field/flow3.h',
+        find='const int walls = (Hs[s].wall[0] ? 1 : 0) | (Hs[s].wall[1] ? 2 : 0) | (Hs[s].wall[2] ? 4 : 0);',
+        replace='const int walls = (H.wall[0] ? 1 : 0) | (H.wall[1] ? 2 : 0) | (H.wall[2] ? 4 : 0);',
+        defect="the images are those of the pushed point's own sheet, not of the sheet that pushes: a tail that stands across the mirror, and is there whole already, pushes a wing once more as its own image",
+        suites=('test_turn3::test_a_mirror_pushes_as_what_stands_behind_it_and_a_sheet_across_it_once',), item="3D search"),
+    Mutation(
+        id='evolve3-a-row-read-under-the-old-mirror-is-ranked',
+        path='experiments/field/evolve3.py',
+        find=' or r.get("contact") != t3.CONTACT',
+        replace='',
+        defect="a row read while a mirror kept sheets off by a law of its own is ranked with rows read since: the butterfly's drives read half as much again there",
+        suites=('test_evolve3::test_the_search_reads_a_lift_that_has_settled',), item="3D search"),
+    Mutation(
+        id='check48-nothing-read-of-whole-against-half-passes',
+        path='experiments/field/run_check48_card.py',
+        find='    return bool(most) and all(v[k] <= SAME[k]',
+        replace='    return all(v[k] <= SAME[k]',
+        defect="the card's check of a whole machine against its half passes when no start was read: could not measure is taken for agreed",
+        suites=('test_turn3::test_the_card_drivers_bar_for_a_whole_machine_against_its_half',), item="3D search"),
+    Mutation(
+        id='check48-whole-against-half-by-sign',
+        path='experiments/field/run_check48_card.py',
+        find='{k: max(map(abs, q[k])) for k in SAME}',
+        replace='{k: max(q[k]) for k in SAME}',
+        defect="a whole machine whose drives spend half of what its half's do passes the card's check: only a difference upward is held against the bar",
+        suites=('test_turn3::test_the_card_drivers_bar_for_a_whole_machine_against_its_half',), item="3D search"),
     Mutation(
         id='whole3-the-image-twists-the-way-its-original-does',
         path='experiments/field/whole3.py',
