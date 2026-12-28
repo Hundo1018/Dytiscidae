@@ -4,7 +4,7 @@
 
   known   the known answers of the solver as it now stands (`known3.py run`, `keep`).  Not passed: nothing more is run (`trial3.ready` refuses).
   g1      the search's own driver, one start at 12 cells, here and on the processor (G1_REFERENCE_DIR, the folder the processor wrote), row by
-          row within 1 % (`audit3.py what=same`).  Not passed: nothing more is run.
+          row within 1 % (`audit3.py what=same`); and its shape step, which is a watched run, did not lose a batch.  Not passed: nothing more is run.
   deaf    machines flown and swum taking no notice of what they are told read exactly nothing (`deaf3.py`).  Not passed: nothing more is run.
   same    starts built whole against their halves at ``cells`` (`whole3.py same`), beside the two stages above: it is small, and they are.
   search  one round of the search at ``cells``, two designs a start (the start itself and one drawn), without the step that changes shapes: what the trial
@@ -62,8 +62,9 @@ def main(out, reference, cap=2600.0, price=0.0012, cells=48.0, small=False):
     t = time.time()
     back = 0 if small else run("g1", "evolve3.py", "run", out / "g1", "rounds=1", "each=4", "names=alcid", "cells=12")      # (the rehearsal: the processor's own folder is held against itself, so that the comparing is rehearsed)
     alike = run("g1", "audit3.py", reference if small else out / "g1", "what=same", f"other={reference}", "bar=0.01", log="g1_same") if back == 0 else None
-    note("g1", seconds=round(time.time() - t, 1), returned=back, alike=alike, passed=back == 0 and alike == 0)
-    if not (back == 0 and alike == 0):
+    lost = (out / "g1.log").exists() and "failed and has no reading" in (out / "g1.log").read_text()      # its shape step is the watched run's first time on this card: a batch that failed there would fail at ``cells`` too
+    note("g1", seconds=round(time.time() - t, 1), returned=back, alike=alike, watched=not lost, passed=back == 0 and alike == 0 and not lost)
+    if not (back == 0 and alike == 0 and not lost):
         side.wait()
         return 1
     t = time.time()

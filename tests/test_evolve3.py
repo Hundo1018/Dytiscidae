@@ -408,6 +408,10 @@ def test_designs_that_have_been_to_the_waters_surface_are_ranked_with_the_sixth_
     K.Q[2].update(leave=0.5)
     t3.six(K.Q[2])
     check("once one has been, it is ranked with its sixth number, before those that have not", K.ashore() and K.good(3) == [2, 0, 1], str(K.good(3)))
+    from types import SimpleNamespace as N
+    r = v3.fair(N(kinds=dict(a=N(Q=[dict(worth=0.3)], how=["control"]))))
+    check("a start that has only its control yet has no median for the search, which is None; the table is made all the same (a round of two designs a start ended the run's report)",
+          r["a"]["search"] is None and r["a"]["control"] == (0.3, 0.3) and r["all"]["search"] is None and r["all"]["n"] == 1)
 
 
 def test_the_search_learns_the_numbers_of_the_surface():

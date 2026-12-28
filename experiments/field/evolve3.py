@@ -847,8 +847,9 @@ def fair(S):
         s = [value(q) for q, h in zip(k.Q, k.how) if h.startswith(("cma", "model"))][:len(c)]
         every["control"] += c
         every["search"] += s
-        out[n] = dict(n=len(c), control=(float(np.median(c)), max(c)), search=(float(np.median(s)), max(s)))
-    out["all"] = dict(n=len(every["control"]), **{k: (float(np.median(v)), max(v)) for k, v in every.items()})
+        of = lambda v: (float(np.median(v)), max(v)) if v else None   # (a side with no design yet has no median: None.  A round of two designs a start has the start and one of the control, 2026-12-28)
+        out[n] = dict(n=len(c), control=of(c), search=of(s))
+    out["all"] = dict(n=len(every["control"]), **{k: ((float(np.median(v)), max(v)) if v else None) for k, v in every.items()})
     return out
 
 
@@ -867,9 +868,11 @@ def tell(S, full=True):
     print("at the same number of designs (median/best), and the best of all:")
     for n, r in F.items():
         now = max(q.get("worth") or 0 for k in (S.kinds.values() if n == "all" else [S.kinds[n]]) for q in k.Q)
-        print(f"  {n:10s} {r['n']:4d} each: control {r['control'][0]:.3f}/{r['control'][1]:.3f}, search {r['search'][0]:.3f}/{r['search'][1]:.3f};" + (f" start {base[n]['worth'] or 0:.3f}," if n != "all" else "") + f" best now {now:.3f}")
-    wins = [sum(r["search"][i] > r["control"][i] for n, r in F.items() if n != "all") for i in (0, 1)]
-    print(f"  the search has the better median in {wins[0]} and the better best in {wins[1]} of {len(F) - 1} starts")
+        two = lambda v: "none yet" if v is None else f"{v[0]:.3f}/{v[1]:.3f}"
+        print(f"  {n:10s} {r['n']:4d} each: control {two(r['control'])}, search {two(r['search'])};" + (f" start {base[n]['worth'] or 0:.3f}," if n != "all" else "") + f" best now {now:.3f}")
+    both = [r for n, r in F.items() if n != "all" and r["search"] is not None and r["control"] is not None]
+    wins = [sum(r["search"][i] > r["control"][i] for r in both) for i in (0, 1)]
+    print(f"  the search has the better median in {wins[0]} and the better best in {wins[1]} of {len(both)} starts that have both")
     if not full:
         return
     A = S.archive()

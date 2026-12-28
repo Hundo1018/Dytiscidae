@@ -1282,6 +1282,13 @@ MUTATIONS: tuple = (
         defect='asked for no draws (a round of two designs a start: the start and one control), the search adds its mean to a row of no numbers and ends there, as the rehearsal of the 48-cell check did on 2026-12-28',
         suites=('test_observe3::test_a_way_at_cosine_one_half_to_the_slope_finds_better_designs',), item="3D search"),
     Mutation(
+        id='evolve3-a-start-with-no-searched-design-yet-ends-the-report',
+        path='experiments/field/evolve3.py',
+        find='        of = lambda v: (float(np.median(v)), max(v)) if v else None',
+        replace='        of = lambda v: (float(np.median(v)), max(v))',
+        defect='the report at the end of a run takes the best of no designs and ends in an error after the round was paid for: the rows are written, the summary is not',
+        suites=('test_evolve3::test_designs_that_have_been_to_the_waters_surface_are_ranked_with_the_sixth_number',), item="3D search"),
+    Mutation(
         id='genome3-what-grows-in-the-room-is-stiffer-than-its-mass-allows',
         path='experiments/field/genome3.py',
         find='q.stiff[d3.beyond()] -= over(q, self.base.skins[k])[d3.beyond()]',
