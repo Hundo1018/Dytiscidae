@@ -550,6 +550,9 @@ HD float beat(const float* q, int by, const Shell& H, float t) {
 }
 // the muscles: change of the rest curvature (times a^2, the spacing) in component c = 0 (along i), 1 (along j), 2 (twist)
 HD float muscle(const float* P, int n, int c, const Shell& H, float t) { return beat(P + (ACT + 5 * c) * SN + n, SN, H, t); }
+// the same as its body is asked to beat wider or narrower (B[28], as `held` takes it for a flap at the root): what a machine is told reaches
+// every drive a sheet has, not the root's alone (2026-12-28: told to beat wider in water, a sheet that swims by its muscles took no notice)
+HD float flexed(const float* P, int n, int c, const Shell& H, float t, const float* B) { return (1.0f + B[28]) * muscle(P, n, c, H, t); }
 HD V3 about(V3 q, V3 a, float w) { float c = cosf(w), s = sinf(w); return c * q + s * cross(a, q) + ((1 - c) * dot(a, q)) * a; }
 // numbers of a body: its place (3) and its velocity (3) in its box, its rate of turn about z and its angle; how far it stands from where it was at rest in its box (3),
 // the momentum that is owed it (3), steps since it was let go, 1 if it went too fast to be followed (`body_step`);
@@ -1093,7 +1096,7 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
             if (H.wall[2] && x.z < 0.5f * H.gap) c.z += k * (0.5f * H.gap - x.z);
         }
         set(C, n, c);                                          // all of the right-hand side but the elastic force
-        for (int e = 0; e < 3; e++) U[e * SN + n] = muscle(P, n, e, H, t + tick);
+        for (int e = 0; e < 3; e++) U[e * SN + n] = flexed(P, n, e, H, t + tick, B);
     }
     SYNC
     elastic(H, P, X, M, F, U);
@@ -1108,7 +1111,7 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
                 for (int c = 0; c < 3; c++) {
                     if (c == 0 ? (i == 0 || i == H.n1 - 1) : c == 1 ? (j == 0 || j == H.n2 - 1) : (i == H.n1 - 1 || j == H.n2 - 1)) continue;
                     if (c == 2) { V3 x = at(X, n), xu = at(X, n + H.n2), xr = at(X, n + 1), xx = at(X, n + H.n2 + 1); nn = unit(cross(xr + xx - x - xu, xu + xx - x - xr)); }
-                    float a1 = U[c * SN + n], a0 = muscle(P, n, c, H, t), before = t >= tick ? muscle(P, n, c, H, t - tick) : a0;
+                    float a1 = U[c * SN + n], a0 = flexed(P, n, c, H, t, B), before = t >= tick ? flexed(P, n, c, H, t - tick, B) : a0;
                     D[c * SN + n] = -0.5f * (dot(at(M + 3 * c * SN, n), nn) + P[(K11 + c) * SN + n] * (a1 - a0)) * (a1 - before);
                 }
             }

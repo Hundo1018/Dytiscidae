@@ -59,9 +59,10 @@ HALF["leave"], STEEP["leave"] = 1.0, 4.0
 HALF["aloft"], STEEP["aloft"] = 0.5, 4.0
 HALF["steer"], STEEP["steer"] = 0.5 * float(np.tan(0.2)), 1.0
 # The two numbers of a swimming machine that is told something (`swum`), g.  What counts half: the median of the starts that answer at all, as
-# they stand, at 12 cells with the search's own beats, 2026-12-28 (results/swum12/starts.json: along, 8 of 11 starts, 0.0002 to 0.0056;
+# they stand, at 12 cells with the search's own beats, 2026-12-28 (results/swum12/starts.json, and manta_flexed.json for the two starts
+# that swim by their muscles, read again once what a machine is told reached those: along, 9 of 11 starts, 0.0002 to 0.0121;
 # across, 8 starts, 0.0002 to 0.0029); to be set again from the first round at 48 cells.  How steeply: 1, as for the steering in air.  Typed
-HALF["faster"], STEEP["faster"] = 0.0022, 1.0
+HALF["faster"], STEEP["faster"] = 0.0023, 1.0
 HALF["veer"], STEEP["veer"] = 0.0011, 1.0
 FLOWN = dict(shift=0.1, more=0.1,                                    # radians the flaps' middle is shifted by and the share they are widened by, held, to see which way and how hard each turns and lifts this machine (as `attitude3.SHIFT`, `MORE`: typed)
              told=((0.5, 1.0, 2.0), (2.5, 3.0, 4.0)),                # beats after the hover: (asked by, read from, to) for the shift, and for the widening

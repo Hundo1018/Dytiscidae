@@ -1016,6 +1016,20 @@ MUTATIONS: tuple = (
         defect="a reading of exactly nothing (the machine took no notice of what it was told) is left out of the worth like a missing one: measured zero and could not measure share a value, and deaf swimmers rank with the best",
         suites=("test_evolve3::test_a_swimmer_that_takes_no_notice_reads_nothing_and_one_that_is_told_does",), item="3D search"),
     Mutation(
+        id='flow3-what-a-machine-is-told-does-not-reach-its-muscles',
+        path='experiments/field/flow3.h',
+        find='return (1.0f + B[28]) * muscle(P, n, c, H, t); }',
+        replace='return muscle(P, n, c, H, t); }',
+        defect="told to beat wider, a sheet's own muscles do what they did: a machine that swims by them (manta, jellyfish) reads exactly 0 for what it was told, as it did until 2026-12-28",
+        suites=('test_flow3::test_what_the_muscles_spend_the_fluid_gets',), item="3D search"),
+    Mutation(
+        id='flow3-the-work-of-muscles-told-to-beat-wider-is-booked-as-if-untold',
+        path='experiments/field/flow3.h',
+        find='a0 = flexed(P, n, c, H, t, B), before = t >= tick ? flexed(P, n, c, H, t - tick, B) : a0;',
+        replace='a0 = muscle(P, n, c, H, t), before = t >= tick ? muscle(P, n, c, H, t - tick) : a0;',
+        defect='the sheet bends by what it is told and the work of its muscles is booked by what they would have done untold: the books of a told machine no longer close',
+        suites=('test_flow3::test_what_the_muscles_spend_the_fluid_gets',), item="3D search"),
+    Mutation(
         id='surf3-what-a-moving-body-sends-into-the-water-is-not-booked',
         path='experiments/field/surf3.h',
         find='    lost -= (double)sums[20] / MF;',

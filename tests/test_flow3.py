@@ -232,6 +232,17 @@ def test_what_the_muscles_spend_the_fluid_gets():
     B.advance(T)
     r = B.read()[0, 0]
     check("a beat's work of the muscles is the fluid's within 4 %", r[9] > 0 and abs(r[1] / r[9] - 1) < 0.04, f"{r[1]:.3f} spent, {r[9]:.3f} handed over ({r[1] / r[9] - 1:+.1%})")
+    # what a machine is told reaches its muscles (2026-12-28): the same sheet twice in one batch, one of them asked to beat half as wide again
+    two = lambda: fb.sheet(Rl=24.0, W=10.0, n=(9, 5), at=(19.0, 3.0, 24.3), mass=8.0, D=(1200.0, 400.0, 300.0), amp=0.8, twist=0.0, T=T, fixed=2)
+    B = m3.Batch([dict(tiles=(6, 5, 12))], [dict(sheets=[two()], kind="open"), dict(sheets=[two()], kind="open")], nu=0.02, sponge=4)
+    B.ask(1, 0.0, 0.5)
+    B.advance(2 * T)
+    B.read()
+    B.advance(T)
+    r2 = B.read()[:, 0]
+    check("  a sheet told nothing spends what it spent alone", abs(r2[0, 1] / r[1] - 1) < 1e-3, f"{r2[0, 1]:.4f} beside {r[1]:.4f}")
+    check("  one told to beat half as wide again bends further and spends more", r2[1, 1] > 1.5 * r2[0, 1], f"{r2[1, 1]:.3f} against {r2[0, 1]:.3f} ({r2[1, 1] / r2[0, 1]:.2f} times)")
+    check("  and its books still close within 4 %", r2[1, 9] > 0 and abs(r2[1, 1] / r2[1, 9] - 1) < 0.04, f"{r2[1, 1]:.3f} spent, {r2[1, 9]:.3f} handed over ({r2[1, 1] / r2[1, 9] - 1:+.1%})")
 
 
 def test_what_the_drives_at_the_root_spend_the_fluid_gets():
