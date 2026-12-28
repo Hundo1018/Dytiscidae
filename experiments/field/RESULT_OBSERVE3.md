@@ -239,3 +239,9 @@ one marker), as in BESO a place with no material has only what the smoothing bri
 reading three times the others, what is added behind it now lies 3.2 markers along the rim and 1.2 out. One mutation, caught.
 
 None of this says which shapes are better: 12 cells does not read a change across the rim fairly (above), and the two numbers per start are one seed.
+
+The same run again with the fading (74bffd2; hawkmoth and delfly, 12 cells, 3 rounds of 6, seed 0; `results/grow12_room2`): hawkmoth 0.542 to 0.568, delfly
+0.017 to 0.068, each with two rounds of three keeping a change. Adding read better 8 of 18 by a reading (pressure 5 of 6) and 1 of 3 by lot; taking
+0 of 12 and 0 of 3. In the picture what is added now lies along the rim in bands a marker or two deep, no longer in strips straight out; it is
+still as blocky as the markers of this grid are, and the hawkmoth's band along its leading edge joins the old wing only in places. Two starts, one
+seed, a grid that does not read a change across the rim fairly: a check that the path runs and of what the shapes look like, not a result.
