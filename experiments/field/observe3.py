@@ -63,6 +63,19 @@ STEP = 0.5                                                          # by how muc
 GROUPS = dict(shape=("edge", "holes", "plan", "bulge", "form", "mount"), material=("mass", "stiff"), drives=("air_root", "water_root", "air_act", "water_act"))
 
 
+GROWN = dict(air=(12.0, 2.0), held=(10.0, 2.0))                     # the beats `grow` is run with by the search and from the command line, and how many at their end are read: `trial3.BEATS` has 8 and 3,
+                                                                    # of which the held part's third beat is the flow starting (CLAUDE.md, rule 10).  Held: the least the trial runs a part before it may stop
+                                                                    # (`evolve3.SETTLE`, 10); air two more: at 48 cells 8 of 10 designs settled in beats 11 to 12 (PREREG_RUN2.md, G3).  Whether each reading did settle is told with it (`settled`)
+
+
+def settled(q):
+    """Whether what `observe` read of a design had settled in air and in water (`trial3.told` of each part's force beat by beat); None where it cannot be said."""
+    if not isinstance(q, dict):
+        return None
+    v = [((q.get(part) or {}).get("stood") or {}).get("settled") for part in PARTS.values()]
+    return None if any(x is None for x in v) else all(v)
+
+
 def no_swim(beats=None):
     """The beats of a trial that stops before the machine is let go."""
     return dict(ev.BEATS, **(beats or {}), swim=(0.0, 0.0))             # in air as the search reads it: settled (`evolve3.BEATS`)
@@ -300,6 +313,8 @@ def observe(designs, b, cells=12.0, some=(), beats=None, tip=t3.TIP, room=0.08, 
         R.B.watch = None
         for d in range(len(designs)):
             T[d][part] = t3.read(R, d, last, total)
+            by = [float(np.linalg.norm(R.reading(d, 1.0, k + 1.0)["force"])) for k in range(int(total))]      # the force of every beat, and whether it had come to stand still (`trial3.told`): what is read over the last beats counts only if it had
+            T[d][part].update(by_beat=by, stood=t3.told(by))       # (not under ``told``: with that a part is read as the trial reads one it ran beat by beat, `trial3.five`)
         for d in seen:
             D = designs[d]
             J, Wf, _, _ = R.mean(d, last, total)
@@ -1147,8 +1162,77 @@ def thompson(arms, tally, rng):
     return sorted(arms, key=lambda a: -draw[a])
 
 
-def grow(G, x0, b, cells=12.0, rounds=4, each=6, seed=0, beats=None, free=None, tally=None, sources=None, say=True):
+def observed(designs, b, cells, beats=None):
+    """`observe` of designs of several starts, all of them watched: in batches of one symmetry and like boxes, as many designs in each as the
+    card's memory takes (`trial3.groups`, `trial3.fits`; a start's designs stay in one batch, so a change is read in the box its design is
+    read in).  One start's designs alone are one call of `observe`, as they were.  Returns what `observe` does, for all of them."""
+    n = len(designs)
+    box = np.stack([t3.reach(designs, m, b, cells) for m in PARTS])
+    boxes = np.stack([box[:, :, 0].min(0), box[:, :, 1].max(0)], 1)
+    T = [max(d3.period(D, m, cells) for m in PARTS) for D in designs]
+    out, seen = [None] * n, {}
+    for at, _, _ in t3.groups(designs, boxes, min(48, t3.fits(b, designs, boxes, range(n))), T=T):
+        try:
+            q, w = observe([designs[i] for i in at], b, cells, some=range(len(at)), beats=beats)
+        except Exception:                                           # a batch that fails (a machine that cannot be built after all, a card out of memory) has no reading, which is not a low one,
+            import traceback                                        # and does not take the other batches with it
+            why = traceback.format_exc()
+            print(f"a batch of {len(at)} designs ({', '.join(dict.fromkeys(designs[i].name for i in at))}) failed and has no reading:\n{why}", flush=True)
+            q, w = [dict(failed=why) for _ in at], [{} for _ in at]
+        for j, i in enumerate(at):
+            out[i], seen[i] = q[j], w[j]
+    return out, seen
+
+
+def grow(G, x0, b, cells=12.0, rounds=4, each=6, seed=0, beats=None, free=None, tally=None, sources=None, say=True, lots=0):
+    """`growing` of one design: see there."""
+    return grow_many([G], [x0], b, cells, rounds, each, seed, beats, [free], tally, sources, say, lots)[0]
+
+
+def grow_many(Gs, xs, b, cells=12.0, rounds=4, each=6, seed=0, beats=None, frees=None, tally=None, sources=None, say=True, lots=0, until=None):
+    """`growing` of several designs at once, one of a start each: what all of them ask of the flow in a round goes through it together
+    (`observed`), so that a card is given as many machines at a time as it holds, and what is learned of the sources (``tally``) is all of
+    theirs.  ``until``: a time (`time.time`) after which no new round is begun; each design then ends as it stands.  A list, a design each:
+    what `growing` returns, or dict(name, failed) for one whose own part raised."""
+    tally = {} if tally is None else tally
+    frees = [None] * len(Gs) if frees is None else frees
+    tell = lambda G: False if not say else True if len(Gs) == 1 else (lambda v, n=G.name: print(f"{n}: {v}", flush=True))
+    gens = [growing(G, x, cells, rounds, each, seed + i, beats, f, tally, sources, tell(G), lots) for i, (G, x, f) in enumerate(zip(Gs, xs, frees))]
+    out, asks, took = [None] * len(Gs), [None] * len(Gs), 0.0
+
+    def step(i, got):
+        try:
+            asks[i] = gens[i].send(got) if got is not False else next(gens[i])
+        except StopIteration as e:
+            out[i], asks[i] = e.value, None
+        except Exception:                                           # a start that fails is told and does not take the others with it
+            import traceback
+            out[i], asks[i] = dict(name=Gs[i].name, failed=traceback.format_exc()), None
+    for i in range(len(Gs)):
+        step(i, False)
+    while any(a is not None for a in asks):
+        live = [i for i, a in enumerate(asks) if a is not None]
+        D = [d for i in live for d in asks[i]]
+        if until is not None and time.time() + 1.15 * took * len(D) > until:      # (``took``: seconds a design of the batch before; the first batch, the designs as they stand, is always run)
+            for i in live:
+                step(i, None)
+            continue
+        t0 = time.time()
+        T, seen = observed(D, b, cells, beats)
+        took, k = (time.time() - t0) / len(D), 0
+        if say and len(Gs) > 1:
+            print(f"{len(D)} designs of {len(live)} starts through the flow in {took * len(D):.0f} s", flush=True)
+        for i in live:
+            n = len(asks[i])
+            step(i, (T[k:k + n], [seen[k + j] for j in range(n)]))
+            k += n
+    return out
+
+
+def growing(G, x0, cells=12.0, rounds=4, each=6, seed=0, beats=None, free=None, tally=None, sources=None, say=True, lots=0):
     """A design's shape changed place by place by what its own run shows, each change tried in the flow and kept only if it reads better there.
+    A generator: it yields the designs it wants watched (`observe`) and is sent what was read of them, (trials, what was seen); sent None,
+    it ends as it stands (`grow` drives one, `grow_many` several through the flow together).
 
     A round: the design as it stands has been watched; `signs` reads its record in several ways, and each way is a source of changes,
     taking material where it is or adding it where it is not (`reshape`), beside changes whose places are drawn by lot.  ``each`` changes
@@ -1158,14 +1242,25 @@ def grow(G, x0, b, cells=12.0, rounds=4, each=6, seed=0, beats=None, free=None, 
     of them watched, and the best change takes the design's place if it reads more than the design does of the three numbers a held
     machine has, together.  Only the shape is changed: the design's numbers stay as they are.
 
+    ``lots``: of a round's ``each`` changes, so many are a control: each stands beside one of the round's first changes by a reading (``beside``,
+    its place among the round's moves), on the same sheet, the same way and begun at the same size, its places drawn by lot; the sources
+    then have no arm by lot of their own.  What a reading knows of where to change a shape is what its changes read more than these do.
+
     Returns dict(rounds: what each round read, free: the design's own field as it ended, tally, x, runs)."""
     rng = np.random.default_rng(seed)
+    say = (lambda v: print(v, flush=True)) if say is True else say
     x, tally = np.asarray(x0, float), {} if tally is None else tally
     free = blank(G) if free is None else np.array(g3.on_grid(free))
-    sources = tuple(SOURCES + (LOT,) if sources is None else sources)
+    sources = tuple(SOURCES + (() if lots else (LOT,)) if sources is None else sources)
     lo, share, hi = SHARES
-    T, seen = observe([G.make(x, free)], b, cells, some=[0], beats=beats)
-    now, record, rows, runs, picks = T[0], seen[0], [], 1, []
+    rows, runs, picks = [], 0, []
+    done = lambda: dict(name=G.name, cells=cells, rounds=rows, x=x.tolist(), free=free, picks=np.array(picks), runs=runs, tally={f"{a} {w}": v for (a, w), v in tally.items()},
+                        read=dict(cells=cells, beats=no_swim(beats), made=t3.made(), lots=int(lots)))
+    sent = yield [G.make(x, free)]
+    if sent is None:
+        return done()
+    T, seen = sent
+    now, record, runs = T[0], seen[0], 1
     for r in range(rounds):
         if raw(now) is None:
             rows.append(dict(round=r, none="the design as it stands has no reading", runs=runs))
@@ -1175,7 +1270,7 @@ def grow(G, x0, b, cells=12.0, rounds=4, each=6, seed=0, beats=None, free=None, 
         own = lambda i: [k for k in range(K) if min(k, G.own - 1) == i]
         area0 = shown(G, x, free, cells)
         C, taken = [], [np.zeros(blank(G)[0].shape, bool) for _ in range(G.own)]
-        for _ in range(each):
+        for _ in range(each - lots):
             for source, way in thompson(arms_of(S, sources), tally, rng):
                 made = None
                 for i in rng.permutation(G.own):
@@ -1193,27 +1288,36 @@ def grow(G, x0, b, cells=12.0, rounds=4, each=6, seed=0, beats=None, free=None, 
             rows.append(dict(round=r, none="no source has a change that the solver would see", share=share, runs=runs))
             share = min(hi, 1.5 * share)
             continue
-        T, seen = observe([G.make(x, free)] + [G.make(x, c["free"]) for c in C], b, cells, some=range(len(C) + 1), beats=beats)
+        for at, c in list(enumerate(C))[:lots]:                     # the control: beside each of the first changes one by lot, on its sheet, its way, begun at its size
+            i = c["sheet"]
+            made = fitted(G, x, free, i, sum(lay(rng.normal(size=S["there"][k].shape), S["at"][k]) for k in own(i)), c["way"], c["share"], cells, S["there"][own(i)[0]].shape, taken[i], area0)
+            if made:
+                made.update(source=LOT, beside=at)
+                taken[i] |= made["pick"]
+                C.append(made)
+        sent = yield [G.make(x, free)] + [G.make(x, c["free"]) for c in C]
+        if sent is None:
+            return done()
+        T, seen = sent
         runs += 1 + len(C)
         N = [None if raw(q) is None else numbers(raw(q)).tolist() for q in T]
         got = [n[3] if n is not None else -1.0 for n in N]
-        for c, g, n in zip(C, got[1:], N[1:]):
-            c.update(numbers=n, better=bool(g > got[0]))
+        for c, g, n, q in zip(C, got[1:], N[1:], T[1:]):
+            c.update(numbers=n, better=bool(N[0] is not None and g > got[0]), settled=settled(q))      # (beside a design that has no reading nothing reads better: not measured is not the least)
             t = tally.setdefault((c["source"], c["way"]), [0, 0])
             t[0], t[1] = t[0] + int(c["better"]), t[1] + 1
             picks.append(np.packbits(c["pick"]))
         best = int(np.argmax(got[1:])) + 1
-        kept = got[best] > got[0]                                   # the flow's word, and nothing else
-        rows.append(dict(round=r, share=share, now=N[0], raw=[None if raw(q) is None else [float(v) for v in raw(q)] for q in T], moves=[{k: v for k, v in c.items() if k not in ("free", "pick")} for c in C],
+        kept = N[0] is not None and got[best] > got[0]              # the flow's word, and nothing else
+        rows.append(dict(round=r, share=share, now=N[0], settled=settled(T[0]), raw=[None if raw(q) is None else [float(v) for v in raw(q)] for q in T], moves=[{k: v for k, v in c.items() if k not in ("free", "pick")} for c in C],
                          took=f"{C[best - 1]['source']} {C[best - 1]['way']}" if kept else None, runs=runs))
         if say:
-            print(f"round {r}: stands at {got[0]:.4f}; " + ", ".join(f"{c['source']} {c['way']} {g:.4f}" for c, g in zip(C, got[1:])) + (f"; takes {rows[-1]['took']}" if kept else "; keeps what it has") + f"; share {share:.3f}, {runs} runs so far", flush=True)
+            say(f"round {r}: stands at {got[0]:.4f}; " + ", ".join(f"{c['source']} {c['way']} {g:.4f}" for c, g in zip(C, got[1:])) + (f"; takes {rows[-1]['took']}" if kept else "; keeps what it has") + f"; share {share:.3f}, {runs} runs so far")
         if kept:
             free, now, record, share = C[best - 1]["free"], T[best], seen[best], min(hi, 1.5 * share)
         else:
             now, record, share = T[0], seen[0], max(lo, 0.5 * share)
-    return dict(name=G.name, cells=cells, rounds=rows, x=x.tolist(), free=free, picks=np.array(picks), runs=runs, tally={f"{a} {w}": v for (a, w), v in tally.items()},
-                read=dict(cells=cells, beats=no_swim(beats), made=t3.made()))
+    return done()
 
 
 
@@ -1239,7 +1343,50 @@ def grown(folders, say=print):
         say(f"all readings, {way}: {g} of {n}; by lot: {tally.get((LOT, way), [0, 0])[0]} of {tally.get((LOT, way), [0, 0])[1]}")
     for name, a, e, kept, n in starts:
         say(f"{name:11s} {a:.4f} -> {e:.4f} ({e / a - 1:+.1%}), {kept} of {n} rounds kept a change")
+    P = beside(folders)
+    for way in (*WAYS, "both"):
+        v = P[way]
+        if v["pairs"]:
+            z = v["settled"]
+            say(f"beside its control by lot, {way}: the reading's change read more in {v['wins']} of {v['pairs']} pairs (by chance as many or more: {v['chance']:.3f}); "
+                f"of those read on beats that stood still, {z['wins']} of {z['pairs']}" + (f" ({z['chance']:.3f})" if z["pairs"] else "") + "; "
+                f"better than the design it changed: by a reading {v['reading'][0]} of {v['reading'][1]}, by lot {v['lot'][0]} of {v['lot'][1]}")
     return tally, starts
+
+
+def beside(folders):
+    """Of what `grow` wrote with a control (``lots``): for each way, the pairs of a change by a reading and the change by lot that stood beside it
+    (same design, sheet, way, begun at the same size, in one batch): in how many the reading's read more of the three numbers together, and
+    how likely that many or more are if neither knows more than the other (a sign test, one-sided; ties are left out); and of each side how
+    many read more than the design they changed.  A change that had no reading counts as the least."""
+    from scipy.stats import binomtest
+    out = {w: dict(pairs=0, wins=0, ties=0, reading=[0, 0], lot=[0, 0], gains=[], settled=dict(pairs=0, wins=0)) for w in WAYS}
+    for f in sorted(q for d in folders for q in Path(d).glob("*.json")):
+        for q in json.loads(f.read_text())["rounds"]:
+            M = q.get("moves", [])
+            for m in M:
+                if "beside" in m:
+                    a, v = M[m["beside"]], out[m["way"]]
+                    x, y = ((n["numbers"] or [0, 0, 0, -1.0])[3] for n in (a, m))
+                    v["pairs"] += x != y
+                    v["wins"] += x > y
+                    if q.get("settled") is True and a.get("settled") is True and m.get("settled") is True:      # the design and both changes read on beats that stood still
+                        v["settled"]["pairs"] += x != y
+                        v["settled"]["wins"] += int(x > y)
+                    v["ties"] += x == y
+                    v["gains"].append([x / q["now"][3] - 1, y / q["now"][3] - 1] if q["now"][3] > 0 else [None, None])
+                    for side, n in (("reading", a), ("lot", m)):
+                        v[side][0] += bool(n["better"])
+                        v[side][1] += 1
+    for v in list(out.values()):
+        v["chance"] = float(binomtest(v["wins"], v["pairs"], 0.5, alternative="greater").pvalue) if v["pairs"] else None
+        v["settled"]["chance"] = float(binomtest(v["settled"]["wins"], v["settled"]["pairs"], 0.5, alternative="greater").pvalue) if v["settled"]["pairs"] else None
+    both = dict(pairs=sum(out[w]["settled"]["pairs"] for w in WAYS), wins=sum(out[w]["settled"]["wins"] for w in WAYS))
+    both["chance"] = float(binomtest(both["wins"], both["pairs"], 0.5, alternative="greater").pvalue) if both["pairs"] else None
+    out["both"] = dict(pairs=sum(out[w]["pairs"] for w in WAYS), wins=sum(out[w]["wins"] for w in WAYS), ties=sum(out[w]["ties"] for w in WAYS), reading=[sum(out[w]["reading"][i] for w in WAYS) for i in (0, 1)],
+                       lot=[sum(out[w]["lot"][i] for w in WAYS) for i in (0, 1)], gains=[g for w in WAYS for g in out[w]["gains"]], settled=both)
+    out["both"]["chance"] = float(binomtest(out["both"]["wins"], out["both"]["pairs"], 0.5, alternative="greater").pvalue) if out["both"]["pairs"] else None
+    return out
 
 
 # ---------------------------------------------------------------- the guided draw on made-up landscapes
@@ -1440,7 +1587,7 @@ if __name__ == "__main__":
         sec, parts = seconds_on_card(int(k.get("elites", 20)), int(k.get("random", 10)), cells=cells)
         print(f"about {sec:.0f} s on the card: " + ", ".join(f"{w} {v:.0f}" for w, v in parts.items()) + "; the part with no fluid and the runs of one design alone have not been timed there")
     else:
-        b = t3.ready() if what == "pilot" else f3.Cpu(1, sheets=2)
+        b = t3.ready() if what in ("pilot", "grow") else f3.Cpu(1, sheets=2)      # (`ready`: the card where there is one, and then not before the known answers have passed)
         if what == "maps":
             import pickle
             save_maps(arg[0], b, arg[1], cells, watched=pickle.loads(Path(k["watched"]).read_bytes()) if "watched" in k else None)
@@ -1464,22 +1611,29 @@ if __name__ == "__main__":
         elif what == "edge":
             r = try_edges(g3.Genome(arg[0]), np.zeros(g3.Genome(arg[0]).n), b, cells, seed=int(k.get("seed", 0)), picked=int(k.get("picked", 4)), step=float(k.get("step", 2.0)), alike=bool(int(k.get("alike", 0))))
             Path(arg[1]).write_text(json.dumps(r))
-        elif what == "grow":
-            out, tally = Path(arg[1]), {}
+        elif what == "grow":                                        # .. [lots=2]: so many of a round's changes are a control by lot (`growing`); [seconds=]: no new round after so long; [together=0]: one start after another, as before 2026-12-28
+            out, tally, t0 = Path(arg[1]), {}, time.time()
             out.mkdir(parents=True, exist_ok=True)
-            for name in arg[0].split(","):
-                t0 = time.time()
-                G = g3.Genome(name)
-                try:
-                    r = grow(G, np.zeros(G.n), b, cells, rounds=int(k.get("rounds", 4)), each=int(k.get("each", 6)), seed=int(k.get("seed", 0)), tally=tally)
-                except Exception:                                   # a start that fails is told and does not take the others with it
-                    import traceback
-                    (out / f"{name}.failed.txt").write_text(traceback.format_exc())
+            names = arg[0].split(",")
+            key = dict(rounds=int(k.get("rounds", 4)), each=int(k.get("each", 6)), seed=int(k.get("seed", 0)), tally=tally, lots=int(k.get("lots", 0)), beats=None if k.get("short") == "1" else GROWN)      # [short=1]: the trial's own short beats, as before 2026-12-28
+            until = t0 + float(k["seconds"]) if "seconds" in k else None
+            if int(k.get("together", 1)):
+                Gs = [g3.Genome(n) for n in names]
+                R = grow_many(Gs, [np.zeros(G.n) for G in Gs], b, cells, until=until, **key)
+            else:
+                R = []
+                for n in names:
+                    G = g3.Genome(n)
+                    R += grow_many([G], [np.zeros(G.n)], b, cells, until=until, **key)
+            for name, r in zip(names, R):
+                if "failed" in r:
+                    (out / f"{name}.failed.txt").write_text(r["failed"])
                     print(f"{name}: failed, see {name}.failed.txt", flush=True)
                     continue
                 np.savez_compressed(out / f"{name}.npz", free=r.pop("free"), picks=r.pop("picks"))
                 (out / f"{name}.json").write_text(json.dumps(dict(r, seconds=time.time() - t0)))
-                print(f"{name}: {time.time() - t0:.0f} s", flush=True)
+            print(f"{len(names)} starts: {time.time() - t0:.0f} s", flush=True)
+            grown([out])
         elif what == "climb":
             r = climb(g3.Genome(arg[0]), np.zeros(g3.Genome(arg[0]).n), b, cells, rounds=int(k.get("rounds", 6)), picked=int(k.get("picked", 3)), by=k.get("by", "maps"), seed=int(k.get("seed", 0)))
             Path(arg[1]).write_text(json.dumps(r))

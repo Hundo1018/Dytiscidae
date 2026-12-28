@@ -164,7 +164,7 @@ class Normal:
         """``k`` draws.  ``way`` [n]: a way along which the worth is thought to grow (`observe3.guide`), or None.  With it, ``share`` of a draw's
         squared length lies along it, to either side as chance has it (Guided ES, Maheswaranathan et al. 2019): the estimate widens the search
         along itself and decides nothing, so one that is wrong costs that share of the draws' spread and no more."""
-        X = np.array([self.s * np.sqrt(self.C) * rng.normal(size=self.n) * self.some(rng) for _ in range(k)])
+        X = np.array([self.s * np.sqrt(self.C) * rng.normal(size=self.n) * self.some(rng) for _ in range(k)]).reshape(k, self.n)      # (none asked for: none, and not a row of no numbers)
         if way is not None and np.any(way):
             u = np.sqrt(self.C) * way
             long = self.s * np.sqrt(SOME * self.C.sum())             # the length of a plain draw
@@ -446,7 +446,7 @@ class Kind:
 
     def ask(self, k, all_kinds, models):
         """[(how, x)] for a round."""
-        control = max(1, int(round(k / 4)))
+        control = min(k, max(1, int(round(k / 4))))                 # (a round of one or two designs a start: 2026-12-28, the check at 48 cells; with one, the start itself and nothing drawn)
         rest, r = k - control, self.rng
         first = Normal(self.G.n, self.cma.blocks)
         out = [("control", x) for x in first.draw(r, control)]
@@ -595,7 +595,7 @@ class Search:
         def one(job):
             n, i = job
             k = self.kinds[n]
-            return grow(k.G, k.X[i], b, CELLS, rounds=1, each=SHAPED, seed=self.seed + 7919 * self.round + i, free=k.shapes[-1], tally={a: list(v) for a, v in self.tally.items()}, say=False)        # (a count of its own to deal by: what it tried is added to the search's here, once)
+            return grow(k.G, k.X[i], b, CELLS, rounds=1, each=SHAPED, seed=self.seed + 7919 * self.round + i, beats=o3.GROWN, free=k.shapes[-1], tally={a: list(v) for a, v in self.tally.items()}, say=False)        # (a count of its own to deal by: what it tried is added to the search's here, once)
         kept = []
         for (n, i), r in zip(jobs, [one(q) for q in jobs] if grow_ else t3.side_by_side(one, jobs, b)):
             k = self.kinds[n]
@@ -1110,6 +1110,8 @@ if __name__ == "__main__":
         sys.exit(tell_shore(r))
     if "cells" in k and what == "run":
         CELLS = float(k["cells"])
+    if "shaped" in k and what == "run":                             # .. [shaped=0]: a run without the step that changes shapes (a check of what a round of trials alone costs)
+        SHAPED = int(k["shaped"])
     if what == "run":                                               # .. [surface=3]: with so many designs of a start a round taken to the water's surface
         until = time.time() + float(k.get("seconds", 1e9))
         t = 0.0

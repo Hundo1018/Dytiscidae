@@ -1,6 +1,7 @@
 """A machine built whole: both of its sides as sheets of their own, in a box with no mirror.
 
     python experiments/field/whole3.py read OUT.json [cells=12] [names=hawkmoth,bat]     # roll and yaw of the starts, their two sides told apart (`trial3.apart`)
+    python experiments/field/whole3.py same OUT.json [cells=12] [names=..] [beats=4]      # each start built whole against its half with the mirror, told nothing (`same`)
 
 Every trial runs half a machine against a mirror across y, which can neither roll nor yaw and whose two wings do the same whatever is asked.
 Here the half that `design3.machine` builds stays as it is (side +1, y > 0) and its other side (-1) is made from it, number by number, as its
@@ -151,10 +152,52 @@ def inertia(D):
     return float(m.sum()), c, own + np.einsum("n,nij->ij", m, (r ** 2).sum(1)[:, None, None] * np.eye(3) - r[:, :, None] * r[:, None, :])
 
 
+def same(name, b, medium="air", cells=12.0, beats=4, push=None):
+    """A start built whole beside the same start as a half against its mirror, both told nothing, in boxes that are each other's half: for every
+    beat, how far the whole one's force is from the half's (the greatest difference of a component, over the half's force), and what its
+    drives spend and what the fluid is given over the half's, less one.  With no contact between sheets the two agree to rounding
+    (RESULT_WHOLE3.md); with it they differ by how the mirror's push and the push off the other side's points differ.  ``push``: `Shell.push`
+    for every sheet (0: no contact); None: as built.  dict(force, drives, fluid: [beat]; nodes: (half, whole); seconds: (half, whole))."""
+    import time
+    import trial3 as t3
+    D = halved(t3.begin(name, best=True))
+    why = why_not(D)
+    if why:
+        return dict(why=why)
+    box = t3.reach([D], medium, b, cells)[0]
+    L, o, ax = e3.nest(box[0] - 1, box[1] + 1, D.kind, grow=tuple(tuple(int(round(v * cells / 48.0)) for v in g) for g in ((16, 16), (72, 72))))
+    R = [e3.Run([(D, medium)], cells, L, o, ax, backend=b), Run(D, medium, cells, L, o, b)]
+    if push is not None:
+        for r in R:
+            for s in range(len(r.M[0]["sheets"])):
+                r.B.H[s].push = float(push)
+    out, took = dict(force=[], drives=[], fluid=[], lift=[]), [0.0, 0.0]
+    for n in range(int(beats)):
+        for i, r in enumerate(R):
+            t0 = time.time()
+            r.to(r.own(0, n + 1.0))
+            took[i] += time.time() - t0
+        h, w = (r.reading(0, 1.0) for r in R)
+        lift = float(np.linalg.norm(h["force"]))
+        out["lift"].append(lift)
+        out["force"].append(float(np.abs(np.asarray(w["force"]) - np.asarray(h["force"])).max() / lift))
+        out["drives"].append(float(w["muscle"] / h["muscle"] - 1))
+        out["fluid"].append(float(w["flow"] / h["flow"] - 1))
+    return dict(out, nodes=(float(R[0].B.fl.cells()), float(R[1].B.fl.cells())), seconds=took, cells=cells, medium=medium, push=push)
+
+
 if __name__ == "__main__":
     import json
     import trial3 as t3
     out, k = Path(sys.argv[2]), dict(a.split("=", 1) for a in sys.argv[3:])
+    if sys.argv[1] == "same":                                       # whole3.py same OUT.json [cells=12] [names=..] [beats=4] [push=0]: each start whole against its half
+        b, got = t3.ready(sheets=4), {}
+        for name in (k["names"].split(",") if "names" in k else d3.HOW):
+            got[name] = same(name, b, cells=float(k.get("cells", 12.0)), beats=int(k.get("beats", 4)), push=float(k["push"]) if "push" in k else None)
+            out.write_text(json.dumps(dict(got, made=t3.made())))
+            q = got[name]
+            print(name, q.get("why") or "force off " + ", ".join(f"{v:.2%}" for v in q["force"]) + "; drives " + ", ".join(f"{v:+.2%}" for v in q["drives"]) + "; fluid " + ", ".join(f"{v:+.2%}" for v in q["fluid"]) + f"; {q['seconds'][0]:.0f} and {q['seconds'][1]:.0f} s", flush=True)
+        sys.exit()
     b, got = f3.backend(1, sheets=4), json.loads(out.read_text()) if out.exists() else {}
     for name in (k["names"].split(",") if "names" in k else d3.HOW):
         got[name] = t3.apart([t3.begin(name, best=True)], b, cells=float(k.get("cells", 12.0)))[0]

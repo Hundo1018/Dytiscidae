@@ -117,6 +117,9 @@ def test_watching_changes_nothing():
     plain = t3.trial([G.make(np.zeros(G.n))], _lib(), CELLS, parts=("air", "water"), beats=o3.no_swim(SHORT))
     a, b = np.array(o3.raw(T[0])), np.array(o3.raw(plain[0]))
     check("the run that was watched gives what the trial gives unwatched", np.abs(a / b - 1).max() < 1e-9, f"{np.abs(a / b - 1).max():.1e}")
+    Tw = _watched()[0][0]
+    check("a part run for less than the beats it takes to say has no word on whether it settled: None, with its beats kept as they were read",
+          all(Tw[p]["stood"]["settled"] is None and Tw[p]["by_beat"] == [] and "told" not in Tw[p] for p in ("air", "held")) and o3.settled(Tw) is None)
     m = plain[0]["made"]
     check("a row says what code wrote it: the commit, whether the tree had changed, and a hash of the sources", len(m["sources"]) == 16 and isinstance(m["changed"], bool) and "commit" in m, str(m))
     r = plain[0]["read"]
@@ -192,6 +195,7 @@ def test_a_way_at_cosine_one_half_to_the_slope_finds_better_designs():
     check("unless it is given a way, a start draws as it did", k.way is None and not any(h.startswith("cma-way") for h, _ in k.ask(8, [k], S.models)))
     k.way = o3.unit(np.ones(k.G.n))
     check("given one, its own draws are guided and the control's are not", {h.rstrip("+") for h, _ in k.ask(8, [k], S.models)} == {"control", "cma-way"})
+    check("a round of two designs a start draws one beside the start itself, and a round of one draws none (it used to end the run)", [[h for h, _ in k.ask(n, [k], S.models)] for n in (1, 0)] == [["control"], []])
     made = v3.Made(S.kinds, 5)
     x = np.random.default_rng(1).normal(size=k.G.n) * 0.3
     g, e = o3.made_slope(made, "hawkmoth", x), 1e-4 * o3.unit(np.random.default_rng(2).normal(size=k.G.n))
@@ -499,15 +503,66 @@ def test_the_places_of_a_round_go_to_the_sources_whose_changes_read_better():
         new = np.array(free, float)
         new.reshape(-1)[0 if way == "more" else 1] += 1.0
         return dict(way=way, sheet=0, share=want, free=new, pick=np.zeros((d3.RU, d3.RV), bool), area=1.0)
-    was = (o3.observe, o3.signs, o3.arms_of, o3.fitted, o3.shown, o3.lay, o3.raw, o3.numbers)
-    o3.observe = lambda D, b, cells, some=(), beats=None, **k: ([reads(d) for d in D], {i: {} for i in some})
+    was = (o3.observed, o3.signs, o3.arms_of, o3.fitted, o3.shown, o3.lay, o3.raw, o3.numbers)
+    calls = []
+
+    def observed(D, b, cells, beats=None):
+        calls.append(len(D))
+        return [reads(d) for d in D], {i: {} for i in range(len(D))}
+    o3.observed = observed
     o3.signs = lambda record, now, D: dict(there=[np.ones((2, 2), bool)], at=[(np.array([0.25, 0.75]),) * 2], told={}, load=[dict(less=np.ones((2, 2)), more=np.ones((2, 2)))])
     o3.arms_of, o3.fitted, o3.shown, o3.lay = (lambda S, sources: [("load", "more"), ("load", "less")]), fitted, (lambda G, x, free, cells: [1.0]), (lambda F, at: np.zeros((d3.RU, d3.RV)))
     o3.raw, o3.numbers = (lambda q: [q]), (lambda r: np.array([0.0, 0.0, 0.0, np.asarray(r, float)[..., 0]]))
     try:
         r = o3.grow(G, np.zeros(2), None, rounds=10, each=3, seed=3, say=False)
+        up = o3.blank(G)
+        up[0, 0, 0] = 1.0                                           # the second of two starts begins a step up its hill
+        alone, n1 = [o3.grow(G, np.zeros(2), None, rounds=4, each=3, seed=5 + i, say=False, free=f) for i, f in enumerate((None, up))], len(calls)
+        both, n2 = o3.grow_many([G, G], [np.zeros(2)] * 2, None, rounds=4, each=3, seed=5, say=False, frees=[None, up]), len(calls) - n1
+        H = N(make=lambda x, free=None: (_ for _ in ()).throw(ValueError("cannot be built")), own=1, name="fails")
+        mixed = o3.grow_many([H, G], [np.zeros(2)] * 2, None, rounds=4, each=3, seed=4, say=False)
+        import time
+        real, slept = observed, []
+
+        def slow(D, b, cells, beats=None):                          # a flow that takes a hundredth of a second a design
+            time.sleep(0.01 * len(D))
+            slept.append(len(D))
+            return real(D, b, cells, beats)
+        o3.observed = slow
+        late = o3.grow_many([G], [np.zeros(2)], None, rounds=4, each=3, seed=5, say=False, until=time.time() + 0.03)[0]
+        o3.observed = observed
+        asked.clear()
+        c = o3.grow(G, np.zeros(2), None, rounds=6, each=4, seed=3, say=False, lots=2)
     finally:
-        o3.observe, o3.signs, o3.arms_of, o3.fitted, o3.shown, o3.lay, o3.raw, o3.numbers = was
+        o3.observed, o3.signs, o3.arms_of, o3.fitted, o3.shown, o3.lay, o3.raw, o3.numbers = was
+    first = lambda p: (p["rounds"][0]["now"], [(m["source"], m["way"], m["numbers"]) for m in p["rounds"][0]["moves"]])
+    check("two starts grown together go through the flow in one batch a round; each is sent its own readings: its first round is what it is alone",
+          n2 == 5 and calls[n1:n1 + n2] == [2] + [8] * 4 and all(first(p) == first(q) for p, q in zip(alone, both)) and first(both[0]) != first(both[1]), f"{n2} batches of {calls[n1:n1 + n2]} designs")
+    check("  and what is learned of the sources is counted for both of them together", both[0]["tally"] == both[1]["tally"] and sum(v[1] for v in both[0]["tally"].values()) == sum(len(q["moves"]) for p in both for q in p["rounds"]), str(both[0]["tally"]))
+    check("one that fails is told and does not take the other with it", "cannot be built" in mixed[0]["failed"] and len(mixed[1]["rounds"]) == 4 and first(mixed[1])[0] == first(alone[0])[0])
+    check("a round is not begun that would not be done in the time given, by what a design took in the batch before: it ends as it stands, having run only itself",
+          slept == [1] and late["rounds"] == [] and late["runs"] == 1 and not late["free"].any(), f"batches of {slept}")
+    cm = [m for q in c["rounds"] for m in q["moves"]]
+    lot, picked = [m for m in cm if m["source"] == o3.LOT], [m for m in cm if m["source"] != o3.LOT]
+    check("with a control, two of a round's four changes are by lot and each stands beside one by a reading: its way, its sheet, begun at its size",
+          len(lot) == len(picked) == 12 and all("beside" in m for m in lot) and all(q["moves"][m["beside"]]["way"] == m["way"] and q["moves"][m["beside"]]["share"] == m["share"] and q["moves"][m["beside"]]["source"] != o3.LOT
+                                                                                 for q in c["rounds"] for m in q["moves"] if m["source"] == o3.LOT), f"{len(lot)} by lot, {len(picked)} by a reading")
+    check("  and the sources have no arm by lot of their own then", c["read"]["lots"] == 2 and not any(k.startswith(o3.LOT) for k in c["tally"] if c["tally"][k][1] > 12))
+    import json
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        row = lambda a, b_, way, still=True: dict(now=[0, 0, 0, 1.0], settled=True, moves=[dict(source="load", way=way, numbers=[0, 0, 0, a], better=a > 1, settled=True), dict(source=o3.LOT, way=way, numbers=[0, 0, 0, b_], better=b_ > 1, beside=0, settled=still)])
+        (Path(d) / "x.json").write_text(json.dumps(dict(name="x", rounds=[row(1.2, 1.1, "more"), row(1.3, 0.9, "more"), row(0.8, 0.9, "more"), row(1.1, 1.1, "more"), row(0.7, 0.9, "less"), dict(none="nothing")] + [row(1.2, 1.0, "more", still=False)] * 6)))
+        P = o3.beside([d])
+    check("what the pairs come to is counted as it is: wins, ties left out, each side's own count, and how likely so many wins are by chance",
+          (P["more"]["wins"], P["more"]["pairs"], P["more"]["ties"]) == (8, 9, 1) and P["more"]["reading"] == [9, 10] and P["more"]["lot"] == [2, 10] and abs(P["more"]["chance"] - 10 / 512) < 1e-9 and (P["less"]["wins"], P["less"]["pairs"]) == (0, 1),
+          f"more: {P['more']['wins']} of {P['more']['pairs']}, chance {P['more']['chance']:.4f}")
+    check("  and apart, the pairs in which the design and both changes were read on beats that stood still; and both ways together",
+          (P["more"]["settled"]["wins"], P["more"]["settled"]["pairs"]) == (2, 3) and (P["less"]["settled"]["wins"], P["less"]["settled"]["pairs"]) == (0, 1) and (P["both"]["wins"], P["both"]["pairs"], P["both"]["settled"]["pairs"]) == (8, 10, 4),
+          f"settled, more: {P['more']['settled']['wins']} of {P['more']['settled']['pairs']}; both ways {P['both']['wins']} of {P['both']['pairs']}")
+    tell = lambda a_, h: dict(air=dict(stood=dict(settled=a_)), held=dict(stood=dict(settled=h)))
+    check("a design's reading has settled only if it has in air and in water; where either cannot be said, neither can that",
+          o3.settled(tell(True, True)) is True and o3.settled(tell(True, False)) is False and o3.settled(tell(True, None)) is None and o3.settled(0.3) is None and o3.settled(dict(air={})) is None)
     f = r["free"].ravel()[:2]
     rows = r["rounds"]
     check("a change of shape is kept where the flow reads it better and only there: the shape goes up its hill and takes nothing that loses",
