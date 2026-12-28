@@ -1057,7 +1057,26 @@ def five(q):
     if q.get("swum"):
         q["faster"], q["veer"] = q["swum"].get("faster"), q["swum"].get("veer")
     q["worth"] = worth(q)
+    q["worth_high"] = high(q)
     return q
+
+
+def high(q):
+    """The worth a trial would have with each settled reading a standard error up where `five` takes it a standard error down: with ``worth``
+    the band its worth lies in by what its own beats scatter (lift, pull and speed; what it was told in flight and in the water has no error
+    to tell and stands as read).  Two designs whose bands overlap are not told apart by their worths (`evolve3.leading`).  None where there is
+    no worth, or a part was not read beat by beat: no band is not a band of nothing."""
+    if q.get("worth") is None:
+        return None
+    up = dict(q)
+    top = lambda t: None if not t or t.get("settled") is not True or t.get("error") is None else t["value"] + t["error"]
+    lift, pull, speed = (top((q.get(part) or {}).get("told")) for part in ("air", "held", "swim"))
+    if lift is None or pull is None or (q.get("speed") is not None and speed is None):
+        return None
+    up["lift_weight"], up["lift_watt"], up["pull_weight"] = lift / q["weight"], lift / max(q["air"]["watt"], 1e-9), pull / q["weight"]
+    if q.get("speed") is not None:
+        up["speed"], up["metre"] = speed, q["swim"]["watt"] / max(speed, 1e-3)
+    return worth(up)
 
 
 def settled(coarse, fine, bar=SETTLED):

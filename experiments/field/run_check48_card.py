@@ -1,6 +1,6 @@
 """The check at 48 cells on a card, in one go and under a cap (PREREG_CHECK48.md, bars K, G1, D, W, S, T).
 
-    python run_check48_card.py OUT G1_REFERENCE_DIR [cap=2600] [price=0.0012] [cells=48] [small=0] [upto=grow]
+    python run_check48_card.py OUT G1_REFERENCE_DIR [cap=2600] [price=0.0012] [cells=48] [small=0] [upto=grow] [each=2] [rounds=1] [shaped=0]
 
   known   the known answers of the solver as it now stands (`known3.py run`, `keep`).  Not passed: nothing more is run (`trial3.ready` refuses).
   g1      the search's own driver, one start at 12 cells, here and on the processor (G1_REFERENCE_DIR, the folder the processor wrote), row by
@@ -17,6 +17,8 @@
 What each stage took goes to OUT/stages.json as it ends, its output to OUT/<stage>.log.  ``cap``: seconds from the start; a stage is not begun
 with less than its least time left, and the last is told what is left.  ``small=1``: the same chain at 12 cells with two starts, for the
 processor (the rehearsal before the paid run).  ``upto=same``: known, g1, deaf and same only (what a change of the kernel has to pass again).
+``upto=search`` with ``each=16 shaped=4``: the same checks and then a round of the search as it is meant to be run, its shape step with it
+(PREREG_ROUND0.md); the search is told the time that is left and begins no round it could not end.
 """
 from __future__ import annotations
 
@@ -43,7 +45,7 @@ def agree(S):
     return bool(most) and all(v[k] <= SAME[k] for v in most.values() for k in SAME), most
 
 
-def main(out, reference, cap=2600.0, price=0.0012, cells=48.0, small=False, upto="grow"):
+def main(out, reference, cap=2600.0, price=0.0012, cells=48.0, small=False, upto="grow", each=2, rounds=1, shaped=0):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     t0, done = time.time(), {}
@@ -95,11 +97,13 @@ def main(out, reference, cap=2600.0, price=0.0012, cells=48.0, small=False, upto
         return 0 if back == 0 and within else 1
     if left() >= LEAST["search"] or small:
         t = time.time()
-        back = run("search", "evolve3.py", "run", out / "search", "rounds=1", f"each={1 if small else 2}", f"cells={cells:g}", "shaped=0", f"price={price}", *((f"names={names}",) if small else ()))
+        back = run("search", "evolve3.py", "run", out / "search", f"rounds={rounds}", f"each={1 if small and each == 2 else each}", f"cells={cells:g}", f"shaped={shaped}", f"price={price}", f"seconds={max(left() - 30.0, 1.0):.0f}", *((f"names={names}",) if small else ()))
         rows = [json.loads(v) for v in (out / "search" / "designs.jsonl").read_text().splitlines() if v] if (out / "search" / "designs.jsonl").exists() else []
         note("search", seconds=round(time.time() - t, 1), returned=back, designs=len(rows), each=round((time.time() - t) / max(len(rows), 1), 2))
     else:
         note("search", skipped=f"{left():.0f} s left, {LEAST['search']:.0f} needed")
+    if upto == "search":
+        return 0
     if left() >= LEAST["grow"] or small:
         t = time.time()
         back = run("grow", "observe3.py", "grow", names, out / "grow", f"cells={cells:g}", f"rounds={1 if small else 3}", f"each={4 if small else 6}", "lots=2", f"seconds={max(left() - 45.0, 1.0):.0f}")
@@ -114,4 +118,4 @@ def main(out, reference, cap=2600.0, price=0.0012, cells=48.0, small=False, upto
 if __name__ == "__main__":
     o, r, *arg = sys.argv[1:]
     k = dict(a.split("=") for a in arg)
-    sys.exit(main(o, r, float(k.get("cap", 2600)), float(k.get("price", 0.0012)), float(k.get("cells", 48)), k.get("small", "0") == "1", k.get("upto", "grow")))
+    sys.exit(main(o, r, float(k.get("cap", 2600)), float(k.get("price", 0.0012)), float(k.get("cells", 48)), k.get("small", "0") == "1", k.get("upto", "grow"), int(k.get("each", 2)), int(k.get("rounds", 1)), int(k.get("shaped", 0))))

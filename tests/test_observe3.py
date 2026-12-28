@@ -503,7 +503,7 @@ def test_the_places_of_a_round_go_to_the_sources_whose_changes_read_better():
         new = np.array(free, float)
         new.reshape(-1)[0 if way == "more" else 1] += 1.0
         return dict(way=way, sheet=0, share=want, free=new, pick=np.zeros((d3.RU, d3.RV), bool), area=1.0)
-    was = (o3.observed, o3.signs, o3.arms_of, o3.fitted, o3.shown, o3.lay, o3.raw, o3.numbers)
+    was = (o3.observed, o3.signs, o3.arms_of, o3.fitted, o3.shown, o3.lay, o3.raw, o3.numbers, o3.gain)
     calls = []
 
     def observed(D, b, cells, beats=None):
@@ -513,6 +513,7 @@ def test_the_places_of_a_round_go_to_the_sources_whose_changes_read_better():
     o3.signs = lambda record, now, D: dict(there=[np.ones((2, 2), bool)], at=[(np.array([0.25, 0.75]),) * 2], told={}, load=[dict(less=np.ones((2, 2)), more=np.ones((2, 2)))])
     o3.arms_of, o3.fitted, o3.shown, o3.lay = (lambda S, sources: [("load", "more"), ("load", "less")]), fitted, (lambda G, x, free, cells: [1.0]), (lambda F, at: np.zeros((d3.RU, d3.RV)))
     o3.raw, o3.numbers = (lambda q: [q]), (lambda r: np.array([0.0, 0.0, 0.0, np.asarray(r, float)[..., 0]]))
+    o3.gain = lambda base, q: dict(gain=float(q - base), error=0.0, dof=None, chance=0.0 if q > base else 1.0)      # (a made-up flow that reads the same every beat: what reads better is sure)
     try:
         r = o3.grow(G, np.zeros(2), None, rounds=10, each=3, seed=3, say=False)
         up = o3.blank(G)
@@ -533,8 +534,13 @@ def test_the_places_of_a_round_go_to_the_sources_whose_changes_read_better():
         o3.observed = observed
         asked.clear()
         c = o3.grow(G, np.zeros(2), None, rounds=6, each=4, seed=3, say=False, lots=2)
+        by = lambda chance: (lambda base, q: None if chance is None else dict(gain=float(q - base), error=1.0, dof=5.0, chance=chance))
+        doubt = {}
+        for name, chance, sure in (("unsure", 0.5, o3.SURE), ("one of three", 0.03, o3.SURE), ("anyway", 0.5, None), ("untold", None, o3.SURE)):
+            o3.gain = by(chance)
+            doubt[name] = o3.grow(G, np.zeros(2), None, rounds=4, each=3, seed=3, say=False, sure=sure)
     finally:
-        o3.observed, o3.signs, o3.arms_of, o3.fitted, o3.shown, o3.lay, o3.raw, o3.numbers = was
+        o3.observed, o3.signs, o3.arms_of, o3.fitted, o3.shown, o3.lay, o3.raw, o3.numbers, o3.gain = was
     first = lambda p: (p["rounds"][0]["now"], [(m["source"], m["way"], m["numbers"]) for m in p["rounds"][0]["moves"]])
     check("two starts grown together go through the flow in one batch a round; each is sent its own readings: its first round is what it is alone",
           n2 == 5 and calls[n1:n1 + n2] == [2] + [8] * 4 and all(first(p) == first(q) for p, q in zip(alone, both)) and first(both[0]) != first(both[1]), f"{n2} batches of {calls[n1:n1 + n2]} designs")
@@ -542,6 +548,13 @@ def test_the_places_of_a_round_go_to_the_sources_whose_changes_read_better():
     check("one that fails is told and does not take the other with it", "cannot be built" in mixed[0]["failed"] and len(mixed[1]["rounds"]) == 4 and first(mixed[1])[0] == first(alone[0])[0])
     check("a round is not begun that would not be done in the time given, by what a design took in the batch before: it ends as it stands, having run only itself",
           slept == [1] and late["rounds"] == [] and late["runs"] == 1 and not late["free"].any(), f"batches of {slept}")
+    took = {k: sum(q.get("took") is not None for q in p["rounds"]) for k, p in doubt.items()}
+    moves = {k: [m for q in p["rounds"] for m in q["moves"]] for k, p in doubt.items()}
+    check("a change that reads better but not by more than its beats scatter is not taken, nor one whose beats cannot tell; with the rule off it is, as before",
+          took["unsure"] == 0 and took["untold"] == 0 and took["anyway"] > 0 and any(m["better"] for m in moves["unsure"]) and all(m["sure"] is False for m in moves["unsure"] + moves["untold"])
+          and all(m["gain"] is None for m in moves["untold"]) and all(m["sure"] is None for m in moves["anyway"]), str(took))
+    check("  and each of a round's three changes is held to a third of the chance: 0.03 is not enough for one of three", took["one of three"] == 0 and len(doubt["one of three"]["rounds"][0]["moves"]) == 3, str(took["one of three"]))
+    check("  what every design's beats were is kept with the round", all("beats" in q and len(q["beats"]) == 1 + len(q["moves"]) for q in c["rounds"] if "moves" in q))
     cm = [m for q in c["rounds"] for m in q["moves"]]
     lot, picked = [m for m in cm if m["source"] == o3.LOT], [m for m in cm if m["source"] != o3.LOT]
     check("with a control, two of a round's four changes are by lot and each stands beside one by a reading: its way, its sheet, begun at its size",
@@ -577,6 +590,35 @@ def test_the_places_of_a_round_go_to_the_sources_whose_changes_read_better():
     check("after a round that kept a change the next asks for half as much again, after one that kept none for half, within what is written",
           all(abs(b_["share"] - np.clip((1.5 if a_["took"] else 0.5) * a_["share"], o3.SHARES[0], o3.SHARES[2])) < 1e-12 for a_, b_ in zip(rows, rows[1:])) and None in took and "load more" in took, str([round(q["share"], 3) for q in rows]))
     check("every run is counted: the first watched one, and each round the design with its changes", r["runs"] == 1 + sum(1 + len(q["moves"]) for q in rows), str(r["runs"]))
+
+
+def test_a_change_is_taken_only_beyond_what_its_beats_scatter():
+    """`observe3.gain` and the rule of `growing` that rests on it: a change against its base by their settled beats."""
+    rng = np.random.default_rng(1)
+
+    def run(lift, pull, scatter=0.02, beats=10, since=2, watt=3.0, settled=True):
+        part = lambda f: dict(by_beat=(f * (1 + scatter * rng.normal(size=beats))).tolist(), watt_by_beat=(watt * (1 + 0.5 * scatter * rng.normal(size=beats))).tolist(), stood=dict(settled=settled, since=since))
+        return dict(weight=0.1, air=part(lift), held=part(pull))
+    base = run(0.10, 0.10)
+    same, more, less = (o3.gain(base, run(0.10 * f, 0.10 * f)) for f in (1.0, 1.15, 0.85))
+    check("a change that lifts and pulls 15 % more where beats scatter 2 % gains, and the chance of that from nothing is small; the same design again does not",
+          more["gain"] > 0.02 and more["chance"] < 1e-4 and same["chance"] > 0.01 and abs(same["gain"]) < 3 * same["error"], f"gain {more['gain']:.3f} +- {more['error']:.3f}, chance {more['chance']:.1e}; the same again {same['gain']:+.4f} +- {same['error']:.4f}, chance {same['chance']:.2f}")
+    check("one that does less has no gain, and its chance says so", less["gain"] < 0 and less["chance"] > 0.99, f"{less['gain']:.3f}, {less['chance']:.3f}")
+    still = lambda f: dict(weight=0.1, **{p: dict(by_beat=[f] * 8, watt_by_beat=[3.0] * 8, stood=dict(settled=True, since=2)) for p in ("air", "held")})
+    flat = o3.gain(still(0.10), still(0.11)), o3.gain(still(0.10), still(0.10))
+    check("beats that do not scatter at all: any gain is sure, none is no gain", flat[0]["chance"] < 1e-12 and flat[0]["error"] < 1e-12 and flat[1]["gain"] == 0.0 and flat[1]["chance"] >= 0.5, f"{flat[0]['chance']:.1e}, {flat[1]['chance']:.2f}")
+    check("a run that had not settled, was not read beat by beat, or has two settled beats tells nothing: None, which is not a zero",
+          o3.gain(base, run(0.12, 0.12, settled=False)) is None and o3.gain(run(0.1, 0.1, settled=None), run(0.12, 0.12)) is None and o3.gain(base, dict(weight=0.1, air=dict(force=[0, 0, 1]), held={})) is None
+          and o3.gain(base, run(0.12, 0.12, beats=4, since=2)) is None and o3.gain(base, 0.7) is None)
+    # the rule, on changes that change nothing: how often a round of six takes one (it took one six times in seven before)
+    took = dict(yes=0, old=0)
+    for _ in range(300):
+        b0, C = run(0.10, 0.10), [run(0.10, 0.10) for _ in range(6)]
+        g = [o3.gain(b0, c) for c in C]
+        took["yes"] += any(w["gain"] > 0 and w["chance"] * 6 < o3.SURE for w in g)
+        took["old"] += any(w["gain"] > 0 for w in g)
+    check("of 300 rounds of six changes that change nothing, the rule takes one in about one of twenty at the most; by reading better alone, most rounds would",
+          took["yes"] <= 30 and took["old"] > 200, f"{took['yes']} and {took['old']} of 300")
 
 
 def main() -> int:

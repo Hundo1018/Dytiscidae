@@ -525,6 +525,11 @@ Each rule below was paid for by a score that rewarded the wrong thing.
     matter (the grid by a millionth: `whole3.same(nudges=...)`, read by
     `whole3.against`) and reads the difference beside that. And a cause is
     written down as a cause only when taking it away took the effect away.
+    The best of several tries is held to the chance over their number: of
+    six changes that change nothing one reads better than the design six
+    rounds in seven, and at noon the shape step took a change in 27 of 30,
+    half of them with gains under 3 % where beats scatter 2 %
+    (`observe3.gain`, `growing(sure=...)`; `RESULT_OBSERVE3.md`).
 
 ## Where things are
 

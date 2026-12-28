@@ -245,3 +245,48 @@ The same run again with the fading (74bffd2; hawkmoth and delfly, 12 cells, 3 ro
 0 of 12 and 0 of 3. In the picture what is added now lies along the rim in bands a marker or two deep, no longer in strips straight out; it is
 still as blocky as the markers of this grid are, and the hawkmoth's band along its leading edge joins the old wing only in places. Two starts, one
 seed, a grid that does not read a change across the rim fairly: a check that the path runs and of what the shapes look like, not a result.
+
+## A change is taken only beyond what its beats scatter (2026-12-28, evening)
+
+**What was wrong.** A round of the shape step put up to six changes to the flow and took the one that read highest if it read higher than the
+design itself (`kept = got[best] > got[0]`). A reading at 48 cells scatters from beat to beat by about 2 % (`RESULT_WHOLE3.md`, last section). If
+six changes change nothing and all seven readings scatter alike, the design itself is the highest of seven one time in seven: a change is taken
+six rounds in seven. At noon 27 of 30 rounds took one (`RESULT_CHECK48.md`, T). The gains of the 27 taken, from the stored rounds: under 1 %
+five, 1 to 3 % eight, 3 to 5 % one, over 5 % thirteen. About half of what was taken was of the size of the reading's own scatter; the gains
+reported for delfly (+1 %), butterfly (+3 %), hawkmoth and dragonfly (+4 %) are not established. The large ones (beetle, flyingfish, alcid,
+manta, jellyfish) are far outside it. The pairs of a reading's place against one by lot are within a round and are not touched by this.
+
+**What exists for it.** Many changes against one control, each compared with it: Dunnett's test (in `scipy.stats`) for equal scatter, or a
+t-test for each with the chance divided by their number (Bonferroni). The runs here do not scatter alike (a clapping start's beats scatter three
+times an alcid's), so each change is held against the base by Welch's t, and the round's changes share the chance. Noisy search has other
+answers (reading everything again, racing, ranking by a lower bound); reading again costs a run each, and a run already has ten beats in it.
+
+**The rule** (`observe3.gain`, `growing(sure=SURE)`). For the base and for each change, every settled beat of the air run gives what lift over
+weight and lift a watt add to the three numbers' product, every settled beat of the held run what pull over weight adds. The gain is the
+difference of the means; its standard error comes from the scatter of the four runs' beats; the chance of so large a gain from nothing is
+Welch's, one-sided. A change may be taken if it reads better as before and that chance times the number of changes in the round is under
+`SURE` = 0.05 (typed: the usual one in twenty). A run that had not settled, or was not read beat by beat, tells nothing and is not taken.
+The beats of every design of a round are now kept with the round (`beats`); at noon they were not, which is why the 27 cannot be judged again
+one by one.
+
+**What the rule does, on made-up beats** (`observe3.py rates`, 2,000 rounds each; a base and six changes, one of which lifts and pulls so much
+more; beats scatter by the quartiles of the 36 stored series; `results/round0/rates.json`):
+
+| beats scatter | nothing | +1 % | +2 % | +3 % | +5 % | +10 % |
+|---|---|---|---|---|---|---|
+| 1.6 % | 3.1 % | 27 % | 86 % | 99.7 % | 100 % | 100 % |
+| 2.1 % | 3.9 % | 17 % | 60 % | 94 % | 100 % | 100 % |
+| 4.1 % | 3.2 % | 6 % | 15 % | 32 % | 82 % | 100 % |
+
+A change that does nothing is taken in 3 to 4 rounds of a hundred, where it was 86. A gain of 3 % is found in 94 of a hundred where beats scatter
+2 %; of 1 % seldom. Small gains are given up: that is the price, and it is the side the user asked to err on.
+
+**In the search.** A trial's five numbers were already read a standard error low (`trial3.five`). Each row now also has the top of its band
+(`worth_high`, `trial3.high`: the same readings a standard error high), and what the search reports as found is the group that the best's own
+scatter does not tell from it (`evolve3.leading`), not its first. Which design stands in a cell is still decided by the worths as read: both
+are lower bounds already, and asking for more would shut out a gain that comes in steps each smaller than the scatter.
+
+**Checks.** `tests/test_observe3.py`: a 15 % gain at 2 % scatter is sure (chance 3e-16) and the same design again is not; of 300 made-up rounds
+of six changes that change nothing the rule takes one in 10, reading better alone in 252; inside `growing` a change that reads better but is not
+sure is not taken, 0.03 is not enough for one of three, and a design whose beats cannot tell is not taken. `tests/test_evolve3.py`: the band and
+the leading group. Five mutations, each run once and caught by the check that names it. Not on a card.

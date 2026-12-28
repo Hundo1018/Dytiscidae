@@ -662,6 +662,27 @@ def test_a_swimmer_that_takes_no_notice_reads_nothing_and_one_that_is_told_does(
           v3.stale(dict(read=now, leave=0.5)) and not v3.stale(dict(read=dict(now, shore=v3.SHORED), leave=0.5)) and not v3.stale(dict(read=now, leave=None)))
 
 
+def test_a_worth_has_a_band_and_the_best_is_a_group():
+    """`trial3.high` and `evolve3.leading`: what a design's beats scatter by goes with its worth, and what is found is who cannot be told from the best."""
+    def trial(lift, error, pull=0.12, speed=0.3):
+        told = lambda v, e: dict(value=v, error=e, settled=True, since=1, beats=10, drift=0.0, why=None)
+        q = dict(weight=0.1, air=dict(fine=True, watt=3.0, force=[0, 0, lift], told=told(lift, error)), held=dict(fine=True, watt=3.0, force=[pull, 0, 0], told=told(pull, 0.01 * pull)),
+                 swim=dict(fine=True, watt=0.05, pace=[speed, 0, 0], told=told(speed, 0.01 * speed)))
+        return t3.five(q)
+    a, b, c = trial(0.110, 0.001), trial(0.108, 0.004), trial(0.090, 0.001)
+    check("the worth is read a standard error low and its band's top a standard error high; a wider scatter is a wider band",
+          a["worth"] < a["worth_high"] and (b["worth_high"] - b["worth"]) > 2 * (a["worth_high"] - a["worth"]) and abs(a["lift_weight"] - 1.09) < 1e-9, f"{a['worth']:.4f} .. {a['worth_high']:.4f}; {b['worth']:.4f} .. {b['worth_high']:.4f}")
+    lead = v3.leading([c, b, a])
+    check("the design whose band reaches the best's worth is in the leading group with it, the best first; one that falls short is not",
+          [i for i, _ in lead] == [2, 1] and b["worth"] < a["worth"] <= b["worth_high"] and c["worth_high"] < a["worth"], str([i for i, _ in lead]))
+    bare = dict(b, worth_high=None)
+    check("a design with no band stands by its worth alone; designs with no worth are not in it; none at all is an empty group",
+          [i for i, _ in v3.leading([c, bare, a])] == [2] and [i for i, _ in v3.leading([dict(worth=None), a])] == [1] and v3.leading([dict(worth=None)]) == [])
+    q = trial(0.110, 0.001)
+    del q["held"]["told"]
+    check("a part that was not read beat by beat gives no band: None", t3.five(q)["worth_high"] is None and t3.high(dict(worth=None)) is None)
+
+
 def main() -> int:
     print("=" * 68)
     print("evolve3: the search in the 3D flow, on made-up landscapes")
