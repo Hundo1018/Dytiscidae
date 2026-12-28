@@ -770,10 +770,10 @@ def candidates(G, x, away, most=3, least=0.03, widest=0.15):
             continue
         h = min(free, key=lambda h: abs((0.3, 0.55, 0.8)[h] - c["at"][0]))
         used.setdefault(i, []).append(h)
-        skin = G.make(x).skins[i]
-        mid = skin.X[:, d3.RV // 2]
+        skin = G.make(x).skins[i].core()                            # (the genome's openings are about the start's own patch)
+        mid = skin.X[:, d3.RV0 // 2]
         span = float(np.linalg.norm(np.diff(mid, axis=0), axis=-1).sum())
-        chord = float(np.interp(c["at"][0], d3.U, np.linalg.norm(skin.X[:, -1] - skin.X[:, 0], axis=-1)))
+        chord = float(np.interp(c["at"][0], d3.U0, np.linalg.norm(skin.X[:, -1] - skin.X[:, 0], axis=-1)))
         r = np.clip([1.5 * c["spread"][0] * span, 1.5 * c["spread"][1] * chord], least, widest)     # the ellipse's half-axes, in wing lengths
         y = np.array(x, float)
         a = G.at[i, "holes"].start + 5 * h
@@ -1029,17 +1029,19 @@ def blank(G):
 def reshape(G, x, free, i, score, way, share, cells, grid, taken=None):
     """The design's own field (`genome3`: ``free``) with sheet ``i`` changed where ``score`` [RU, RV] is highest: ``way`` "less" takes
     material away where there is some, "more" puts some where there is none and material is no further than a marker and a half off
-    (``grid``: the sheet's markers each way, so that what is asked for is no finer than the solver can show).  So much of it that
+    (``grid``: the sheet's markers each way, so that what is asked for is no finer than the solver can show), also past the rim of the start's own patch, as far as
+    the room round it is open (`design3.room`).  So much of it that
     ``share`` of the sheet's material is taken or added; only where the score is above nothing; never at the held end.  ``taken``: places
     another change of the same round already has.  Returns (the field, the places changed [RU, RV], the share that was changed) or None
     where nothing can be done.  The way of BESO (Huang and Xie, Evolutionary Topology Optimization of Continuum Structures, 2010): a number
     for every place, smoothed over a radius, and the places with the most of it switched until so much is changed: here on a sheet's
     distance to its outline, and with what the fluid shows in the number's place."""
-    from scipy.ndimage import binary_dilation, gaussian_filter
-    free = blank(G) if free is None else np.array(free, float)
+    from scipy.ndimage import binary_dilation, gaussian_filter, label
+    free = blank(G) if free is None else np.array(g3.on_grid(free))
     q = G.make(x, free).skins[i]
     phi, on, A = q.inside, q.inside > 0, patch_area(q)
-    wide = (d3.RU / grid[0], d3.RV / grid[1])                       # a marker, in places of the reference grid
+    i1, j0, j1 = q.part()                                           # what of the reference grid the markers stand on
+    wide = (i1 / grid[0], (j1 - j0) / grid[1])                      # a marker, in places of the reference grid
     score = gaussian_filter(np.where(np.isfinite(score), score, 0.0), (0.5 * wide[0], 0.5 * wide[1]), mode="nearest")
     if q.whole:
         score = 0.5 * (score + score[:, ::-1])
@@ -1049,24 +1051,35 @@ def reshape(G, x, free, i, score, way, share, cells, grid, taken=None):
     else:
         near = binary_dilation(on, structure=np.ones((2 * int(np.ceil(1.5 * wide[0])) + 1, 2 * int(np.ceil(1.5 * wide[1])) + 1), bool))
         can = ~on & near & (q.s >= 0)[:, None]
+        can[(q.cap <= 0) & d3.beyond()] = False                   # nor where the room round the start's patch is closed (`design3.room`)
     if taken is not None:
         can &= ~taken
     can &= score > 0
     if not can.any():
         return None
-    order = np.argsort(-np.where(can, score, -np.inf), axis=None)[:int(can.sum())]
-    upto = np.cumsum(A.reshape(-1)[order])
-    k = int(np.searchsorted(upto, share * A[on].sum())) + 1
-    pick = np.zeros(phi.size, bool)
-    pick[order[:k]] = True
-    pick = pick.reshape(phi.shape)
+    while True:
+        order = np.argsort(-np.where(can, score, -np.inf), axis=None)[:int(can.sum())]
+        upto = np.cumsum(A.reshape(-1)[order])
+        k = int(np.searchsorted(upto, share * A[on].sum())) + 1
+        pick = np.zeros(phi.size, bool)
+        pick[order[:k]] = True
+        pick = pick.reshape(phi.shape)
+        if way == "less":
+            break
+        piece, _ = label(on | pick)                                 # what would hang on nothing is no part of a machine (`genome3.trim`): the next best places that do hang on it instead (2026-12-28: the flying fish's tail, added to between its flukes, came out as it was)
+        loose = pick & ~np.isin(piece, np.unique(piece[on]))
+        if not loose.any():
+            break
+        can &= ~loose
+        if not can.any():
+            return None
     if q.whole:
         pick |= pick[:, ::-1]
     # the picked places as a shape of their own: how far every place is from their rim (less than nothing inside), and the sheet's distance to
     # its outline cut by it or joined with it, as the genome's openings are cut (`genome3.Genome._skin`).  A step in that distance would ring in
     # the smooth reading between the grid's places and move the outline elsewhere too (the first try, 2026-12-27: material added, and less shown)
     from scipy.ndimage import distance_transform_edt
-    h = (float(np.linalg.norm(np.diff(q.X, axis=0), axis=-1).mean()), float(np.linalg.norm(np.diff(q.X, axis=1), axis=-1).mean()))
+    h = [float(np.linalg.norm(np.diff(q.X[:i1, j0:j1], axis=a), axis=-1).mean()) for a in (0, 1)]
     rim = np.where(pick, -(distance_transform_edt(pick, sampling=h) - 0.5 * min(h)), distance_transform_edt(~pick, sampling=h) - 0.5 * min(h))
     new = free.copy()
     new[i] = new[i] + (np.minimum(phi, rim) if way == "less" else np.maximum(phi, -rim)) - phi
@@ -1139,7 +1152,7 @@ def grow(G, x0, b, cells=12.0, rounds=4, each=6, seed=0, beats=None, free=None, 
     Returns dict(rounds: what each round read, free: the design's own field as it ended, tally, x, runs)."""
     rng = np.random.default_rng(seed)
     x, tally = np.asarray(x0, float), {} if tally is None else tally
-    free = blank(G) if free is None else np.array(free, float).reshape(blank(G).shape)
+    free = blank(G) if free is None else np.array(g3.on_grid(free))
     sources = tuple(SOURCES + (LOT,) if sources is None else sources)
     lo, share, hi = SHARES
     T, seen = observe([G.make(x, free)], b, cells, some=[0], beats=beats)
@@ -1152,7 +1165,7 @@ def grow(G, x0, b, cells=12.0, rounds=4, each=6, seed=0, beats=None, free=None, 
         K = len(S["there"])
         own = lambda i: [k for k in range(K) if min(k, G.own - 1) == i]
         area0 = shown(G, x, free, cells)
-        C, taken = [], [np.zeros((d3.RU, d3.RV), bool) for _ in range(G.own)]
+        C, taken = [], [np.zeros(blank(G)[0].shape, bool) for _ in range(G.own)]
         for _ in range(each):
             for source, way in thompson(arms_of(S, sources), tally, rng):
                 made = None

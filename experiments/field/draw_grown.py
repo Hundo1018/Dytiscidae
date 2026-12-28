@@ -54,7 +54,12 @@ def draw(out, folders):
         G = g3.Genome(r["name"])
         x = np.asarray(r["x"], float)
         D0, D1 = G.make(x), G.make(x, z["free"])
-        picks = np.unpackbits(z["picks"], axis=1)[:, :d3.RU * d3.RV].reshape(-1, d3.RU, d3.RV).astype(bool) if len(z["picks"]) else np.zeros((0, d3.RU, d3.RV), bool)
+        bits = np.unpackbits(z["picks"], axis=1) if len(z["picks"]) else np.zeros((0, d3.RU * d3.RV), np.uint8)
+        picks = np.zeros((len(bits), d3.RU, d3.RV), bool)
+        if bits.shape[1] < d3.RU * d3.RV:                           # written before 2026-12-28: the start's own patch alone
+            picks[(slice(None), *d3.CORE)] = bits[:, :d3.RU0 * d3.RV0].reshape(-1, d3.RU0, d3.RV0)
+        else:
+            picks[:] = bits[:, :d3.RU * d3.RV].reshape(-1, d3.RU, d3.RV)
         moves = [(m, q["took"] == f"{m['source']} {m['way']}" and i == int(np.argmax([(n["numbers"] or [0, 0, 0, -1])[3] for n in q["moves"]])))
                  for q in r["rounds"] if "moves" in q for i, m in enumerate(q["moves"])]
         shift = 0.0

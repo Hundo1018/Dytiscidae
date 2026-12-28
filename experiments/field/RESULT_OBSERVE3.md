@@ -162,3 +162,66 @@ What this does and does not say:
 5. Only the three held numbers decide; nothing of a machine let go.  Not in the search yet (`evolve3`).
 
 The picture: `python experiments/field/draw_grown.py OUT.png results/grow12/a results/grow12/b`.
+
+## 2026-12-28: room round every start's patch, so that a shape can grow past it
+
+Point 4 of the section above: growth ended at the rim of the start's patch.  What was built (`design3.widen`, `design3.room`, `Skin.part`,
+`genome3.on_grid`, `observe3.reshape`):
+
+- The reference grid goes on past the start's own patch (u, v in 0 .. 1 as before): half its length past the tip, half its width past each long
+  edge, nothing past the root.  It was 81 x 65 places and is 121 x 129, the old ones among them.  Both halves are typed.
+- Closed to growth: what lies past the root, in the body, or nearer to the material of another sheet or of an image than to the sheet's own.
+  Open room, in areas of the start's wing: 1.3 (jellyfish, the dragonfly's hind wing) to 2.1, and 4.7 for the flying fish's tail.
+- The solver is given the start's patch, and of the room only so much as has material in it, with more points and not the same ones further
+  apart, as long as the 255 points a sheet may have allow it.
+- The genome's numbers stay about the start's own patch and end at its rim; only ``free`` reaches past it.
+- A wing that grows past its tip gets as much longer a beat in the solver's steps as it reaches further, so its tip goes no faster through the cells.
+- `reshape` no longer picks places that would hang on nothing (`trim` took them away again unseen).
+
+**The starts are what they were.**  121 designs (the eleven starts at 12, 24 and 48 cells; 88 random rows of numbers, half of them with a random
+old field up to the rim) built by the code of fb11b08 and by this: what the solver gets is the same to the last bit; the weight of 4 differs in
+the last place (3e-16).  The eleven shapes `grow` kept on 2026-12-27 (`results/grow12`), at 12 and 48 cells: the same to the last bit.  In the flow (12 cells, `observe`), before and after, lift over weight, lift a watt, pull over weight:
+
+| start | before and after (the same to the last bit) | s before (processor) | s after (processor) |
+|---|---|---|---|
+| jellyfish | 1.1077 / 0.00092 / 1.8725 | 78 (46) | 67 (44) |
+| alcid | 1.0135 / 0.02326 / 0.9560 | 81 (43) | 60 (42) |
+| hawkmoth | 1.9019 / 0.06743 / 1.8658 | 159 (72) | 88 (69) |
+| dragonfly | 1.7098 / 0.00683 / 1.4278 | 124 (67) | 107 (66) |
+| butterfly | 1.2259 / 0.01903 / 2.3242 | 139 (89) | 131 (87) |
+| delfly | 0.5084 / 0.00139 / 0.3579 | 30 (27) | 40 (27) |
+| bat | 0.7828 / 0.04248 / 2.3360 | 94 (62) | 94 (62) |
+| beetle | 0.9470 / 0.00795 / 0.0485 | 116 (77) | 116 (76) |
+| flyingfish | 1.2202 / 0.02060 / 0.0000 | 65 (43) | 65 (43) |
+| manta | 0.8535 / 0.01015 / 0.9225 | 57 (38) | 55 (38) |
+| rotor | 0.2279 / 0.00230 / 2.5502 | 75 (50) | 76 (49) |
+
+**Why the solver is not given the whole grid.**  At 48 cells that is 25 x 10 points and 2 to 3.4 times the markers, with the points across up to 11.8
+cells apart where 3.8 is the most now (manta).  At 12 cells the hawkmoth start took 87 s of the processor for 69 and read 1.7946 / 0.05157 / 1.6162 for
+1.9019 / 0.06743 / 1.8658: 6, 24 and 13 % off for the same wing.
+
+**Growth past the rim** (`reshape`, 8 changes of 6 %, places chosen by hand and not by a reading; 12 cells; each beside its start in one batch):
+
+| start, where | wing area | of it past the old rim | shown to the fluid | lift/weight, lift a watt, pull/weight | together |
+|---|---|---|---|---|---|
+| hawkmoth, the tip | x 1.59 | 0.29 | x 1.25 | 1.908, 0.0681, 1.864 to 1.704, 0.0275, 2.345 | 0.542 to 0.417 |
+| delfly, the trailing edge | x 1.59 | 0.33 | x 1.85 | 0.508, 0.0014, 0.358 to 1.023, 0.0013, 0.778 | 0.017 to 0.085 |
+| jellyfish, out and to one side | x 1.60 | 0.33 | x 1.64 | 1.155, 0.0010, 1.872 to 3.454, 0.0016, 3.045 | 0.124 to 0.173 |
+
+All three can be built at 12 and at 48 cells.  That it can grow is shown, not that it should.
+
+**At 12 cells a change that crosses the rim is not read fairly.**  The solver takes the sides of what it is given for edges and hides the last 1.3 cells
+before them (`machine3.drawn_in`); on so coarse a grid the start's patch ends within that of its wing.  With one empty row and one empty column
+a side more, and no material added, the starts show the fluid: hawkmoth +13 %, beetle +12 %, rotor +12 %, flyingfish +4 %, dragonfly -14 %, the
+other six 1 % or less.  In the flow the hawkmoth then reads 2.0440 / 0.06774 / 1.9427 (lift +7.5 %), the bat 0.7799 / 0.04134 / 2.3121 (within 2.7 %).
+At 24 and 48 cells the same step shows within 0.7 %.  So changes past the rim are to be judged at 24 cells or more.
+
+**What the main line ran again before taking this in** (2026-12-28; the section above is the report of a subagent):
+
+- What the solver is given, built by fb11b08 and by this, for 7 starts (hawkmoth, alcid, manta, jellyfish, flyingfish, delfly, rotor) x 3 rows of
+  numbers (the start, and two drawn at 0.7 and 1.5 standard deviations) x air and water x 12 and 48 cells: 84 builds, 1,728 arrays, none differs.
+- `tests/test_observe3.py`, `test_evolve3.py`, `test_attitude3.py`, `test_flow3.py`, `test_turn3.py`, the cheap suites and the constants check: green.
+- The nine mutations proposed, each once: caught, eight by the check that names the fault and one (`design3-the-solver-is-given-the-whole-room-round-a-patch`)
+  by a crash in the build.  Two older mutations whose target lines this change had moved were given their new lines and run again: caught.
+- Not run again here: the eleven flow runs of the table (before = after) and the three grown machines.  `grow` with its own readings has not been
+  run with the room open, on any grid; nothing here was on a card.

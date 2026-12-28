@@ -61,7 +61,7 @@ def test_a_lighter_wing_is_a_thinner_one():
     for name in ("alcid", "delfly"):
         G = g3.Genome(name)
         B, m = G.base, G.at["machine"].start
-        over = lambda D: max(float((np.log(D.hard / B.hard) + (q.stiff - q0.stiff) - g3.THIN * (np.log(D.areal / B.areal) + (q.mass - q0.mass) - np.log(np.exp(q.mass).mean() / np.exp(q0.mass).mean()))[..., None]).max()) for q, q0 in zip(D.skins, B.skins))
+        over = lambda D: max(float((np.log(D.hard / B.hard) + (q.stiff - q0.stiff) - g3.THIN * (np.log(D.areal / B.areal) + (q.mass - q0.mass) - np.log(np.exp(q.core().mass).mean() / np.exp(q0.core().mass).mean()))[..., None]).max()) for q, q0 in zip(D.skins, B.skins))
         x = np.zeros(G.n)
         x[m + 3] = -6.0
         D = G.make(x)
@@ -70,7 +70,7 @@ def test_a_lighter_wing_is_a_thinner_one():
         x = np.zeros(G.n)
         x[m + 3], x[m + 2] = 4.0, 2.0
         D = G.make(x)
-        check("  heavier and stiffer by less than the cube is left as asked", max(np.abs(q.stiff - q0.stiff).max() for q, q0 in zip(D.skins, B.skins)) == 0.0 and D.hard > 2 * B.hard)
+        check("  heavier and stiffer by less than the cube is left as asked", max(np.abs(q.core().stiff - q0.core().stiff).max() for q, q0 in zip(D.skins, B.skins)) == 0.0 and max(np.abs(q.stiff - q0.stiff).max() for q, q0 in zip(D.skins, B.skins)) < 1e-12 and D.hard > 2 * B.hard)
         worst = max(over(G.make(0.6 * np.random.default_rng(i).normal(size=G.n))) for i in range(6))
         check("  and of six designs drawn at random none is stiffer anywhere than its mass there allows", worst < 1e-9, f"{worst:.1e}")
 

@@ -369,7 +369,7 @@ def test_a_shape_is_changed_place_by_place_and_only_where_the_solver_sees_it():
     free, pick, part = o3.reshape(G, x, None, 0, np.ones_like(uu), "more", 0.05, CELLS, grid)
     after = G.make(x, free).skins[0].inside > 0
     from scipy.ndimage import binary_dilation
-    near = binary_dilation(on, structure=np.ones((2 * int(np.ceil(1.5 * d3.RU / grid[0])) + 1, 2 * int(np.ceil(1.5 * d3.RV / grid[1])) + 1), bool))
+    near = binary_dilation(on, structure=np.ones((2 * int(np.ceil(1.5 * d3.RU0 / grid[0])) + 1, 2 * int(np.ceil(1.5 * d3.RV0 / grid[1])) + 1), bool))
     check("adding: only where there was none, no further from the material than a marker and a half, and what was there stays", not (pick & on).any() and not (pick & ~near).any() and after[on].all() and after[pick].mean() > 0.98, f"{part:.3f} of the material added")
     check("where the score is nothing or less there is nothing to do", o3.reshape(G, x, None, 0, -np.ones_like(uu), "less", 0.05, CELLS, grid) is None)
     check("a place that another change of the round has is left to it", not (o3.reshape(G, x, None, 0, hill, "less", 0.05, CELLS, grid, taken=hill > 0.5)[1] & (hill > 0.5)).any())
@@ -390,6 +390,79 @@ def test_a_shape_is_changed_place_by_place_and_only_where_the_solver_sees_it():
         check("nor is one that cannot be built", o3.fitted(G, x, None, 0, hill, "less", 0.08, CELLS, grid, None, a0) is None)
     finally:
         o3.shown = was
+
+
+def test_a_sheet_has_room_to_grow_and_a_start_is_what_it_was():
+    out = d3.beyond()
+    far, given, closed, through = [], [], [], []
+    for name in d3.HOW:
+        G = g3.Genome(name)
+        D = G.make(np.zeros(G.n))
+        a = d3.sheets(D, "air", CELLS)
+        for q in D.skins:                                           # whatever lies in the room, so long as no material does
+            for F in (q.X, q.mass, q.stiff):
+                F[out] = np.nan
+        b = d3.sheets(D, "air", CELLS)
+        far.append(max(max(np.abs(s.P - r.P).max(), np.abs(s.mk - r.mk).max(), np.abs(s.X0 - r.X0).max()) for s, r in zip(a, b)))
+        given.append(all(s.n1 == 17 and tuple(s.across) == (0.0, 1.0) for s in a) and D.reach == 1.0)
+        full = G.make(np.zeros(G.n), np.full((G.own, d3.RU, d3.RV), 9.0))                         # material wherever there may be some
+        closed.append(max(int(((q.inside > 0) & out & (q.cap <= 0)).sum()) for q in full.skins))
+        for q in full.skins:
+            on = (q.inside > 0) & out
+            P = q.X[on]
+            if "mirror-y" in D.kind and not q.whole:
+                through.append(float(P[:, 1].min()))
+            through.append(float(((d3.turn_y(P, -D.lean) / np.array(D.body)) ** 2).sum(-1).min()) - 1)
+    check("all eleven starts: the solver is given a start's own patch, and nothing of the room round it", max(far) == 0.0 and all(given), f"off by {max(far)}")
+    check("a field that asks for material everywhere gets none where the room is closed", max(closed) == 0, str(closed))
+    check("so nothing grows through the box's mirror or into the body", min(through) > -1e-9, f"{min(through):.4f}")
+    from scipy.spatial import cKDTree
+    G = g3.Genome("jellyfish")                                      # its two sheets stand side by side at the root
+    was, full = G.make(np.zeros(G.n)).skins, G.make(np.zeros(G.n), np.full((G.own, d3.RU, d3.RV), 9.0)).skins
+    near = lambda q, P: cKDTree(q.X[q.inside > 0]).query(P)[0]
+    P = [q.X[(q.inside > 0) & out] for q in full]
+    nearer = [int((near(was[1 - k], P[k]) < near(was[k], P[k])).sum()) for k in (0, 1)]
+    check("and no sheet grows to where another one's material is nearer than its own", nearer == [0, 0] and min(len(p) for p in P) > 1000, f"{nearer} of {[len(p) for p in P]} places")
+    G = _genome()
+    x = np.zeros(G.n)
+    old = np.full((G.own, d3.RU0, d3.RV0), 0.2)
+    q = G.make(x, old).skins[0]
+    check("a field written before there was room, with material up to the patch's rim, still ends there", (q.inside[d3.CORE] > 0)[10:].all() and not (q.inside[out] > 0).any())
+    check("and is the same field laid on the whole grid", np.array_equal(q.inside, G.make(x, g3.on_grid(old)).skins[0].inside))
+
+
+def test_material_grows_past_the_rim_of_a_starts_patch():
+    G = _genome()
+    x, out = np.zeros(G.n), d3.beyond()
+    uu, vv = np.meshgrid(d3.U, d3.V, indexing="ij")
+    A = o3.patch_area(G.make(x).skins[0])
+    was, free, grid = d3.sheets(G.make(x), "air", 48.0)[0], None, (32, 6)
+    for _ in range(4):
+        free, pick, _ = o3.reshape(G, x, free, 0, np.exp(-((uu - 1.0) / 0.5) ** 2 - ((vv - 0.5) / 0.35) ** 2), "more", 0.08, CELLS, grid)
+    D = G.make(x, free)
+    q = D.skins[0]
+    on = q.inside > 0
+    share = float(A[on & out].sum() / A[on].sum())
+    now = d3.sheets(D, "air", 48.0)[0]
+    past = now.mk.reshape(len(now.at[0]), -1)[now.at[0] > 1.0].sum() / now.mk.sum()
+    check("the wing grows past its start's tip, by far more than the patch had to spare", share > 0.08 and q.s[on.any(1)].max() > 1.1, f"{share:.2f} of it lies past the rim, out to {q.s[on.any(1)].max():.2f}")
+    check("the solver builds it, on the rehearsal's grid and on the search's, and shows the fluid what grew", d3.buildable([D], CELLS) == [""] and d3.buildable([D], 48.0) == [""] and past > 0.05, f"{past:.2f} of what is shown is past the rim")
+    middle = lambda sh: np.array([[np.interp(0.5, np.linspace(*sh.across, sh.n2), row[:, c]) for c in range(3)] for row in sh.X0])
+    off = float(np.abs(middle(now)[:17] - middle(was)).max())
+    check("with more points, not with the same ones further apart: along the span the start's stand where they stood", now.n1 > 17 and off < 0.5, f"{now.n1} for {was.n1}, the first 17 off by {off:.2f} cells of 48 a wing length")
+    slow = d3.period(D, "air", 48.0) / d3.period(G.make(x), "air", 48.0)
+    check("its longer reach is given a longer beat, so its tip goes no faster through the solver's cells; in seconds the beat is the same", D.reach > 1.1 and abs(slow / D.reach - 1) < 0.01 and d3.rate(D, "air") == d3.rate(G.make(x), "air"), f"reach {D.reach:.3f}, beat x {slow:.3f}")
+    # the tail of the flying fish: the best places lie between its flukes, where a piece would hang on nothing
+    F = g3.Genome("flyingfish")
+    y = np.zeros(F.n)
+    q0 = F.make(y).skins[1]
+    free, pick, _ = o3.reshape(F, y, None, 1, np.exp(-((uu - 1.0) / 0.4) ** 2 - ((vv - 0.5) / 0.6) ** 2), "more", 0.12, CELLS, grid)
+    q1 = F.make(y, free).skins[1]
+    check("what is added hangs on what is there: none of it is trimmed away again", ((q1.inside > 0) & pick).sum() > 0.95 * pick.sum() and (q1.inside > 0).sum() > (q0.inside > 0).sum(), f"{((q1.inside > 0) & pick).sum()} of {pick.sum()} places")
+    # a wing with a rod along its leading edge: what grows ahead of the rod is film
+    q = d3.start("delfly").skins[0]
+    rod, film = np.exp(q.mass[40, d3.SIDEWAYS]), np.exp(np.median(q.mass[40][q.inside[40] > 0]))
+    check("what grows ahead of a rod is as light as the rest of the wing, not more rod", rod > 5 * film and np.exp(q.mass[40, 0]) < 1.1 * film, f"rod {rod:.1f}, film {film:.1f}, a half wing ahead {np.exp(q.mass[40, 0]):.1f}")
 
 
 def test_the_places_of_a_round_go_to_the_sources_whose_changes_read_better():

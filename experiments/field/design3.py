@@ -4,8 +4,9 @@
     python experiments/field/design3.py keep            # the same, and write the stiffness and the muscles to starts3d_fit.json
 
 `Design` holds one machine: for each sheet a rest shape, an outline (where there is material and where there is none), a mass and
-three bending stiffnesses, all as fields over the sheet's own coordinates u (root to tip) and v (leading to trailing edge), 0 .. 1,
-on a reference grid that knows nothing of the solver's; and for air and water a set of muscle strengths and a beat.  `start(name)`
+three bending stiffnesses, all as fields over the sheet's own coordinates u (root to tip) and v (leading to trailing edge),
+on a reference grid that knows nothing of the solver's: 0 .. 1 is the start's own patch, a little larger than its wing, and round it
+lies room for the sheet to grow into (`widen`), which the solver is given only so far as there is material in it (`Skin.part`); and for air and water a set of muscle strengths and a beat.  `start(name)`
 makes one from the measured shapes of `starts3d.py`; `build` samples it for a given resolution.  Lengths are in wing lengths R.
 
 The frame of a design is turned about its cross axis so that the first sheet lies level at rest: every wing then beats along z,
@@ -28,8 +29,15 @@ SIZE = 0.08                                                         # metres: th
 RHO, NU = dict(air=1.2, water=1000.0), dict(air=1.5e-5, water=1.0e-6)
 SPEED = dict(air=5.3, water=0.84)                                   # m/s: mean speed of the wing tip, 19 and 3 beats a second at a stroke of 100 degrees
 AREAL = 0.075                                                       # kg/m2 of wing, mean: a hawkmoth's 0.046 brought to this size
-RU, RV = 81, 65                                                     # the reference grid
-U, V = np.linspace(0, 1, RU), np.linspace(0, 1, RV)
+RU0, RV0 = 81, 65                                                   # the reference grid over the start's own patch.  Typed (as RU, RV were before there was room round it)
+U0, V0 = np.linspace(0, 1, RU0), np.linspace(0, 1, RV0)
+TIPWARD, SIDEWAYS = 40, 32                                          # places of the reference grid beyond that patch, past its tip and past each of its two long edges: half its length, half its width.  Typed.  The solver has 256 points a sheet (`machine3.SN`), 17 along a start's patch and 7 to 15 across: half as long again and twice as wide is about what they can carry before they stand twice as far apart.  Room without material costs the solver nothing (`Skin.part`)
+RU, RV = RU0 + TIPWARD, RV0 + 2 * SIDEWAYS                          # the whole reference grid
+U, V = np.r_[U0, 1 + np.arange(1, TIPWARD + 1) / (RU0 - 1)], np.r_[-np.arange(SIDEWAYS, 0, -1) / (RV0 - 1), V0, 1 + np.arange(1, SIDEWAYS + 1) / (RV0 - 1)]
+CORE = (slice(0, RU0), slice(SIDEWAYS, SIDEWAYS + RV0))             # of the whole grid, the start's own patch.  Typed: it follows from the four numbers above
+RIM = 4                                                             # places of the reference grid that the solver's part of a sheet reaches past the last material in the room: about the 5 % that a start's own patch is wider than its wing.  Typed
+BACK = 8                                                            # places over which the way a sheet goes on past its tip is read: a tenth of its patch.  Typed
+FADE = 0.05                                                         # wing lengths past the patch's rim over which mass and stiffness go from the rim's to what is usual there.  Typed: about as wide as the rods and frames that the starts carry along their edges (`starts3d.film`, `thinning`), so that what grows past an edge is wing and not more and more rod
 MEDIA = ("air", "water")
 BUMPS = 3                                                           # where along the span muscles sit: at the root, in the middle, further out
 
@@ -52,6 +60,13 @@ HOW = dict(
     manta=dict(kind="mirror-y", frame=0, hold=0.17, ratio=3, power=1, strokes=_same(dict(flap=66, feather=30, along=(0.35, 0.35, 0.30)))),
     rotor=dict(kind="half-turn", frame=20, turn=1.10, ratio=8, power=1, strokes=_same(dict(flap=70, feather=40))),
 )
+
+
+def beyond():
+    """[RU, RV]: which places of the reference grid lie in the room round the start's own patch."""
+    out = np.ones((RU, RV), bool)
+    out[CORE] = False
+    return out
 
 
 def bump(s):
@@ -82,17 +97,97 @@ class Skin:
     def __init__(self, X, inside, mass, stiff, s, whole=False, hold=0.0, flat=None):
         self.X, self.inside, self.mass, self.stiff, self.s, self.whole, self.hold, self.flat = X, inside, mass, stiff, s, whole, hold, flat
         self.axis = 0.25                                            # part of the chord at the root about which it leads
+        self.cap = None                                             # [RU, RV], how far every place is inside what is open to growth (`room`), less than nothing where it is closed; None: not asked yet
 
-    @staticmethod
-    def _at(F, u, v):
-        from scipy.interpolate import RectBivariateSpline
-        return RectBivariateSpline(U, V, F, kx=3, ky=3)(u, v)
+    def core(self):
+        """The sheet on the start's own patch alone, [RU0, RV0]."""
+        q = copy.copy(self)
+        for what in ("X", "inside", "mass", "stiff", "flat"):
+            F = getattr(self, what)
+            setattr(q, what, None if F is None else F[CORE].copy())
+        q.s, q.cap = self.s[:RU0].copy(), None
+        return q
+
+    def part(self):
+        """(i1, j0, j1): the places [:i1, j0:j1] of the reference grid that the solver is given: the start's own patch, and of the room round it so
+        much as has material, with `RIM` places to spare (past the tip in whole sixteenths of the patch, a row of the solver's points each)."""
+        out = (self.inside > 0) & beyond()
+        i1, j0, j1 = RU0, SIDEWAYS, SIDEWAYS + RV0
+        if out.any():
+            i, j = np.nonzero(out)
+            if i.max() >= RU0:
+                row = (RU0 - 1) // 16
+                i1 = min(RU, RU0 + row * int(np.ceil((i.max() + RIM - (RU0 - 1)) / row)))
+            j0, j1 = max(0, min(j0, int(j.min()) - RIM)), min(RV, max(j1, int(j.max()) + RIM + 1))
+        return i1, j0, j1
 
     def sample(self, u, v, what):
-        F = getattr(self, what)
-        if F.ndim == 2:
-            return self._at(F, u, v)
-        return np.stack([self._at(F[..., k], u, v) for k in range(F.shape[-1])], -1)
+        """A field at the places u x v, smooth between the reference grid's: read off the part the solver is given (and what of the room u and v
+        reach into beside it), so that a sheet that has not grown is read off its own patch alone, whatever lies round it."""
+        from scipy.interpolate import RectBivariateSpline
+        i1, j0, j1 = self.part()
+        i1 = max(i1, min(RU, int(np.ceil(np.max(u, initial=0.0) * (RU0 - 1) - 1e-6)) + 1))
+        j0, j1 = min(j0, max(0, SIDEWAYS + int(np.floor(np.min(v, initial=1.0) * (RV0 - 1) + 1e-6)))), max(j1, min(RV, SIDEWAYS + int(np.ceil(np.max(v, initial=0.0) * (RV0 - 1) - 1e-6)) + 1))
+        F = getattr(self, what)[:i1, j0:j1]
+        at = lambda A: RectBivariateSpline(U[:i1], V[j0:j1], A, kx=3, ky=3)(u, v)
+        return at(F) if F.ndim == 2 else np.stack([at(F[..., k]) for k in range(F.shape[-1])], -1)
+
+
+def widen(q):
+    """A sheet given on the start's own patch, with room round it: past its two long edges each of its rows goes on straight, past its tip the
+    sheet goes on the way its last tenth went, as wide as it ends; nothing past the root.  There is no material in the room: ``inside``
+    falls there with the way from the patch's rim (also where the material was cut off by the rim: it stays so).  What will grow there has,
+    `FADE` past the rim, the mass and the stiffness that are usual in that row of the sheet (past the tip: in its outer part)."""
+    w = copy.copy(q)
+    j, k = np.arange(1, TIPWARD + 1), np.arange(1, SIDEWAYS + 1)
+
+    def on(F):
+        A = np.concatenate([F[:, :1] + k[::-1, None] * (F[:, :1] - F[:, 1:2]), F, F[:, -1:] + k[:, None] * (F[:, -1:] - F[:, -2:-1])], 1)
+        return np.concatenate([A, A[-1:] + j[:, None, None] * ((F[-1] - F[-1 - BACK]).mean(0) / BACK)])
+    pad = lambda F: np.pad(F, ((0, TIPWARD), (SIDEWAYS, SIDEWAYS)) + ((0, 0),) * (F.ndim - 2), mode="edge")
+    w.X, w.flat, w.s, w.cap = on(q.X), None if q.flat is None else on(q.flat), np.r_[q.s, q.s[-1] + j * (q.s[-1] - q.s[-1 - BACK]) / BACK], None
+    side = np.linalg.norm(w.X[:RU0] - pad(q.X)[:RU0], axis=-1)
+    d = np.hypot(np.pad(side, ((0, TIPWARD), (0, 0)), mode="edge"), np.r_[np.zeros(RU0), j * np.linalg.norm((q.X[-1] - q.X[-1 - BACK]).mean(0)) / BACK][:, None])
+    w.inside = -np.abs(pad(q.inside)) - d
+    w.inside[CORE] = q.inside
+    there = q.inside > 0
+    rows = np.flatnonzero(there.any(1))
+    near = lambda i: rows[np.abs(rows - i).argmin()] if len(rows) else i
+
+    def fade(F):
+        F3 = F.reshape(RU0, RV0, -1)
+        usual = np.array([np.median(F3[i][there[i]] if there[i].any() else F3[i], axis=0) for i in map(near, range(RU0))])
+        usual = np.concatenate([usual, np.repeat(np.median(usual[int(0.75 * RU0):int(0.95 * RU0)], axis=0)[None], TIPWARD, 0)])[:, None]
+        G = usual + (pad(F3) - usual) * np.exp(-d / FADE)[..., None]
+        G[CORE] = F3
+        return G.reshape((RU, RV) + F.shape[2:])
+    w.mass, w.stiff = fade(q.mass), fade(q.stiff)
+    return w
+
+
+def room(D):
+    """For each sheet of a design [RU, RV]: how far every place of the room round its patch is inside what is open to growth, in wing lengths; less
+    than nothing where it is closed.  Closed is what lies past the root, in the body, or nearer to the material of another sheet, or of an image
+    of the machine's in its box, than to the sheet's own: there the two would grow into each other (so no sheet grows through a mirror).  The
+    start's own patch is open as it was."""
+    from scipy.ndimage import distance_transform_edt
+    from scipy.spatial import cKDTree
+    M, out = _images(D.kind.split("+")), []
+    stuff = [q.X[q.inside > 0] for q in D.skins]
+    for k, q in enumerate(D.skins):
+        others = [stuff[i] @ S for i, p in enumerate(D.skins) for n, S in enumerate(M[:1] if p.whole else M) if (i, n) != (k, 0)]
+        P = q.X.reshape(-1, 3)
+        shut = ((turn_y(P, -D.lean) / np.array(D.body)) ** 2).sum(-1) < 1
+        if others:
+            shut |= cKDTree(np.concatenate(others)).query(P)[0] < cKDTree(stuff[k]).query(P)[0]
+        ok = ~shut.reshape(RU, RV) & (q.s >= 0)[:, None]
+        ok[CORE] = True
+        X = q.X[CORE]
+        h = [float(np.linalg.norm(np.diff(X, axis=a), axis=-1).mean()) for a in (0, 1)]
+        cap = distance_transform_edt(ok, sampling=h) if not ok.all() else np.full(ok.shape, np.inf)
+        cap = np.where(ok, cap - 0.5 * min(h), 0.5 * min(h) - distance_transform_edt(~ok, sampling=h))
+        out.append(np.minimum(cap, cap[:, ::-1]) if q.whole else cap)
+    return out
 
 
 def _edges(sh, root):
@@ -121,7 +216,7 @@ def _skin(sh, how, margin=0.05):
     root = min(0.14, 0.45 * S.mean_chord(sh))                       # no narrower where it leaves the body
     span = 1.03
     first = 0.8 * span / 16
-    s = -first / 2 + (span + first / 2) * (0.8 * U + 0.2 * U ** 2)
+    s = -first / 2 + (span + first / 2) * (0.8 * U0 + 0.2 * U0 ** 2)
     e = _edges(sh, root)
     a, b = e(s)
     big = float((b - a).max())
@@ -129,7 +224,7 @@ def _skin(sh, how, margin=0.05):
     mid = (a + b) / 2
     k = np.hanning(19)
     smooth = lambda q: np.convolve(np.pad(q, 9, mode="reflect", reflect_type="odd"), k / k.sum(), "valid")
-    x = smooth(mid)[:, None] + (V[None] - 0.5) * smooth(wide)[:, None]
+    x = smooth(mid)[:, None] + (V0[None] - 0.5) * smooth(wide)[:, None]
     ss = np.broadcast_to(s[:, None], x.shape)
     q = np.clip(ss, 0, 1)
     le, te = sh["le"](q), sh["te"](q)
@@ -152,16 +247,16 @@ def _tail(sh, how, margin=0.05):
     far = float(sh["te"](q).max())
     length = far * k + 0.12                                         # from the body's end to the furthest aft
     half = 1.06 * k
-    s = np.linspace(-0.5 / 16, 1.0, RU)                             # a unit is ``length``
-    x = np.broadcast_to((s * length - 0.12)[:, None], (RU, RV)) / k  # in the shell's own chord direction, from its root's leading edge line
-    y = np.broadcast_to((2 * V - 1)[None] * half, (RU, RV)) / k
+    s = np.linspace(-0.5 / 16, 1.0, RU0)                             # a unit is ``length``
+    x = np.broadcast_to((s * length - 0.12)[:, None], (RU0, RV0)) / k  # in the shell's own chord direction, from its root's leading edge line
+    y = np.broadcast_to((2 * V0 - 1)[None] * half, (RU0, RV0)) / k
     p = np.clip(np.abs(y), 0, 1)
     le, te = sh["le"](p), sh["te"](p)
     fin = np.minimum(np.minimum(x - le, te - x), 1.0 - np.abs(y))
     stalk = np.minimum(0.17 - np.abs(y), 0.35 - x)
-    m = np.ones((RU, RV))
+    m = np.ones((RU0, RV0))
     d = np.exp(-1.2 * np.clip(s, 0, 1))[:, None] * m
-    X = np.stack([x * k + sh["mount"]["x"], y * k, np.full((RU, RV), sh["mount"]["z"])], -1)
+    X = np.stack([x * k + sh["mount"]["x"], y * k, np.full((RU0, RV0), sh["mount"]["z"])], -1)
     return Skin(X, np.maximum(fin, stalk) * k, np.log(m), np.log(np.stack([d, d / how["ratio"], 0.4 * d / np.sqrt(how["ratio"])], -1)), s, whole=True, flat=np.stack([np.abs(y), x], -1))
 
 
@@ -177,6 +272,7 @@ class Design:
         self.act = {k: np.zeros((len(skins), 3, BUMPS, 5)) for k in MEDIA}
         self.root = {k: np.zeros((len(skins), 2, 5)) for k in MEDIA}
         self.beat = dict(air=100.0, water=100.0)
+        self.reach = 1.0                                            # how far its furthest material stands from the root, in wing lengths, where it has grown past its start's patch (`genome3.Genome.make`)
         self.hard = None                                            # bending stiffness of a unit field, N m: set by `tune`
 
     def copy(self):
@@ -188,15 +284,22 @@ def half(D, q):
     return 0.5 if q.whole and "mirror-y" in D.kind else 1.0
 
 
+def _images(words):
+    """The turns and mirrors [3, 3] that make a machine's images from what stands in its box, the first of them none."""
+    M = [np.eye(3)]
+    for w in words:
+        if w != "open":
+            S = np.diag({"mirror-x": (-1.0, 1, 1), "mirror-y": (1, -1.0, 1), "mirror-z": (1, 1, -1.0), "half-turn": (-1.0, -1.0, 1)}[w])
+            M = M + [m @ S for m in M]
+    return M
+
+
 def unfold(D, keep=()):
     """The same machine with the sheets that stood for their images each its own, but for the images in ``keep``: with none kept, nothing makes its
     left side do what its right side does.  A sheet's image in a mirror has its normal the other way round, so what turns it towards its
     normal changes sign."""
-    E, words, M = D.copy(), [w for w in D.kind.split("+") if w != "open"], [np.eye(3)]
-    for w in words:
-        if w not in keep:
-            S = np.diag({"mirror-x": (-1.0, 1, 1), "mirror-y": (1, -1.0, 1), "mirror-z": (1, 1, -1.0), "half-turn": (-1.0, -1.0, 1)}[w])
-            M = M + [m @ S for m in M]
+    E, words = D.copy(), [w for w in D.kind.split("+") if w != "open"]
+    M = _images([w for w in words if w not in keep])
     E.skins, act, root = [], {m: [] for m in MEDIA}, {m: [] for m in MEDIA}
     for k, q in enumerate(D.skins):
         for S in M[:1] if q.whole else M:                           # (one that stands across the mirror is whole already)
@@ -217,7 +320,7 @@ def start(name):
         q = _tail(sh, how) if how.get("tail") == k else _skin(sh, how)
         q.X = turn_z(turn_y(q.X, how["frame"]), how["yaw"][k] if "yaw" in how else 0.0)
         q.axis = 0.5 if q.whole else sh["axis"]
-        skins.append(q)
+        skins.append(widen(q))
     D = Design(name, skins, how.get("body", d["body"]), how["kind"], lean=how["frame"], turn=how.get("turn", 0.0))
     for medium in MEDIA:
         D.beat[medium] = float(max(q["flap"] for q in how["strokes"][medium]))
@@ -236,8 +339,10 @@ def start(name):
 # ---------------------------------------------------------------- to the solver
 def period(D, medium, cells, tip=0.1):
     """Steps of the finest level a beat, for a mean speed ``tip`` of the wing tip; whole and even.  A small stroke goes slower than that:
-    a beat shorter than that of 70 degrees would need a wing stiffer than the solver tells from a rigid one."""
-    return 2 * int(round(np.radians(max(D.beat[medium], 70.0)) * cells / tip))
+    a beat shorter than that of 70 degrees would need a wing stiffer than the solver tells from a rigid one.  A wing that has grown past its
+    start's tip is given as much longer a beat as it reaches further (``reach``), so that its tip goes no faster through the solver's
+    cells than a start's does (the solver's error goes with the square of that speed); in seconds its beat is what it was."""
+    return 2 * int(round(np.radians(max(D.beat[medium], 70.0)) * cells / tip * getattr(D, "reach", 1.0)))
 
 
 def rate(D, medium):
@@ -251,9 +356,21 @@ def units(D, medium, cells, T):
 
 
 def _axis(q, v, there):
-    """Where on the patch's chord a sheet's own axis comes to lie at the root: between the edges of what is there."""
-    on = v[there[2]] if there[2].any() else v
+    """Where on the solver's part of the patch a sheet's own axis comes to lie at the root, 0 .. 1 of its chord: between the edges of what is
+    there on the start's own patch (what has grown past that does not move the hinge)."""
+    own = (v > -1e-9) & (v < 1 + 1e-9)
+    on = np.linspace(0, 1, len(v))[there[2] & own if (there[2] & own).any() else own]
     return float(on.min() + q.axis * (on.max() - on.min()))
+
+
+def _places(lo, hi, n, room, most):
+    """The solver's points along one way of a sheet, lo .. hi (0 .. 1: the start's own patch, which has ``n``): the points the start has and as
+    many more, as far apart, as it takes to reach lo and hi; or, where that is more than ``most`` or goes past the ``room`` (lowest, highest),
+    as many as may be, evenly from lo to hi."""
+    a, b = (max(0, int(np.ceil(x * (n - 1) - 1e-9))) for x in (-lo, hi - 1))
+    if n + a + b <= most and -a / (n - 1) >= room[0] - 1e-9 and 1 + b / (n - 1) <= room[1] + 1e-9:
+        return np.linspace(-a / (n - 1), 1 + b / (n - 1), n + a + b)
+    return np.linspace(lo, hi, min(most, n + a + b))
 
 
 CAPPED = 48.0                                                       # cells a wing length at which a point's stiffness cap is the number given
@@ -273,11 +390,13 @@ def as_capped(sheet, capped, free):
         left = np.where(free.P[key] > 0, capped.P[key] / np.maximum(free.P[key], 1e-30), 1.0)
         # each point takes the share of the point at `CAPPED` whose strip of the sheet it lies in (not a mean of two: a stiff rib that is one
         # point wide there is to be as stiff here, whichever points carry it)
+        (a, b), (c, d) = sheet.across, capped.across                # from where to where on the patch the points of each stand: the same, but for a sheet that has grown sideways
+        to = lambda x: (a + x * (b - a) - c) / (d - c) * (m2 - 1)
         if between:                                                 # the twist stands between the points
-            at = np.clip(((np.arange(n2 - 1) + 0.5) / (n2 - 1) * (m2 - 1)).astype(int), 0, m2 - 2)
+            at = np.clip(to((np.arange(n2 - 1) + 0.5) / (n2 - 1)).astype(int), 0, m2 - 2)
             sheet.P[key][:, :-1] *= left[:, at]
         else:
-            sheet.P[key] *= left[:, np.clip(np.rint(np.linspace(0, 1, n2) * (m2 - 1)).astype(int), 0, m2 - 1)]
+            sheet.P[key] *= left[:, np.clip(np.rint(to(np.linspace(0, 1, n2))).astype(int), 0, m2 - 1)]
 
 
 def sheets(D, medium, cells, T=None, tip=0.1, n1=17, gap=2.5, push=0.15, coarse=3.1, hard=None, damp=0.0, cap=(500.0, 800.0), thick=None, **solve):
@@ -285,7 +404,9 @@ def sheets(D, medium, cells, T=None, tip=0.1, n1=17, gap=2.5, push=0.15, coarse=
     bending and in-plane stiffness at `CAPPED` cells; on another grid the bending is cut by the share it is cut there (`as_capped`), so that the
     sheet is the same wing on every grid; all four numbers as `machine3.Sheet` takes them are used as they are.  ``thick``: cells; the sheet is
     as stiff along itself as a solid so thick with its bending stiffness would be: unless given, a sixteenth of the wing's length on every grid
-    (3 cells at `CAPPED`), so that a finer grid does not make the same sheet harder to stretch."""
+    (3 cells at `CAPPED`), so that a finer grid does not make the same sheet harder to stretch.  ``n1``: points along the start's own patch; a
+    sheet that has grown past it (`Skin.part`) has more of them, both ways (`_places`)."""
+    along = n1
     T = T or period(D, medium, cells, tip)
     same = len(cap) == 4 or abs(cells - CAPPED) < 1e-9
     dx, dt, rho = units(D, medium, cells, T)
@@ -293,15 +414,19 @@ def sheets(D, medium, cells, T=None, tip=0.1, n1=17, gap=2.5, push=0.15, coarse=
     out = []
     body = np.array(D.body) * cells
     for k, q in enumerate(D.skins):
-        across = np.linalg.norm(np.diff(q.X, axis=1), axis=-1).sum(1).max() * cells
-        n2 = int(np.clip(np.ceil(across / coarse) + 1, 7, 255 // n1))
-        u, v = np.linspace(0, 1, n1), np.linspace(0, 1, n2)
+        across = np.linalg.norm(np.diff(q.X[CORE], axis=1), axis=-1).sum(1).max() * cells
+        i1, j0, j1 = q.part()
+        u = _places(0.0, U[i1 - 1], along, (0.0, U[-1]), 255 // 7)
+        n1 = len(u)
+        own = int(np.clip(np.ceil(across / coarse) + 1, 7, 255 // along))                         # across the start's own patch
+        v = _places(V[j0], V[j1 - 1], own, (V[0], V[-1]), 255 // n1)
+        n2 = len(v)
         X0 = q.sample(u, v, "X") * cells
         there = q.sample(u, v, "inside") > -0.02                    # markers no more than a cell apart where there is material
         q1 = int(np.ceil((np.linalg.norm(np.diff(X0, axis=0), axis=-1) * (there[1:] & there[:-1])).max() / 1.05))
         q2 = int(np.ceil((np.linalg.norm(np.diff(X0, axis=1), axis=-1) * (there[:, 1:] & there[:, :-1])).max() / 1.05))
         m1, m2 = (n1 - 1) * q1, (n2 - 1) * q2
-        um, vm = (np.arange(m1) + 0.5) / m1, (np.arange(m2) + 0.5) / m2
+        um, vm = (np.arange(m1) + 0.5) / m1 * u[-1], v[0] + (np.arange(m2) + 0.5) / m2 * (v[-1] - v[0])
         cover = np.clip(0.5 + q.sample(um, vm, "inside") * cells, 0, 1)
         if not (cover > 0.5).any():                                  # (2026-12-27: a cut that left nothing of a sheet ended a paid search in its eighth round, deep inside a percentile)
             raise ValueError(f"sheet {k} of {D.name} has no material left at {cells:g} cells a wing length")
@@ -325,17 +450,17 @@ def sheets(D, medium, cells, T=None, tip=0.1, n1=17, gap=2.5, push=0.15, coarse=
         bend = np.einsum("bh,bi->hi", A[0], w)[:, :, None] * np.ones((1, 1, n2))
         twist = np.einsum("bh,bi->hi", A[1], wt)[:, :, None] * np.ones((1, 1, n2 - 1))
         near = np.stack([np.clip(1 - s / 0.6, 0, 1), np.clip(1 - np.abs(s - 0.6) / 0.4, 0, 1), np.clip((s - 0.6) / 0.4, 0, 1)])
-        camber = np.einsum("bh,bi->hi", A[2], near)[:, :, None] * (np.ones(n2) / (n2 - 2))
+        camber = np.einsum("bh,bi->hi", A[2], near)[:, :, None] * (np.where((v > -1e-9) & (v < 1 + 1e-9), 1.0, 0.0) / (own - 2) * ((v[1] - v[0]) * (own - 1) if n2 != own else 1.0))      # (on the start's own patch, as much to a length as there: what has grown past it has no muscle of its own along the chord)
         fixed = np.zeros((n1, n2), bool)
         fixed[:held] = True
         scale = (hard if hard is not None else 1.0) * dt ** 2 / (rho * dx ** 5)
         sheet = m3.Sheet(X0, (q1, q2), cover, mass, np.moveaxis(stiff, -1, 0) * scale, fixed=fixed, bend=bend, twist=twist, camber=camber, period=T, ramp=T, damp=damp * 2 * np.pi / T, gap=gap, push=push, cap=cap if same else (1e30, 1e30, 1e30, cap[1]), thick=3.0 * cells / CAPPED if thick is None else thick, share=half(D, q), **solve, inside=inside, closed=(not q.whole, False, False, False),
                          flap=D.root[medium][k, 0], lead=D.root[medium][k, 1], axis=_axis(q, v, there),
                          wall=(0, 0, 0) if q.whole else (0, "mirror-y" in D.kind, "mirror-z" in D.kind))
-        sheet.whole, sheet.drawn, sheet.at = q.whole, whole, (um, vm)
+        sheet.whole, sheet.drawn, sheet.at, sheet.across = q.whole, whole, (um, vm), (v[0], v[-1])
         out.append(sheet)
     if not same:
-        k = dict(T=max(2, int(round(T * CAPPED / cells))), tip=tip, n1=n1, gap=gap, push=push, coarse=coarse, hard=hard, damp=damp, **solve)
+        k = dict(T=max(2, int(round(T * CAPPED / cells))), tip=tip, n1=along, gap=gap, push=push, coarse=coarse, hard=hard, damp=damp, **solve)
         for sheet, capped, free in zip(out, sheets(D, medium, CAPPED, cap=cap, **k), sheets(D, medium, CAPPED, cap=(1e30, 1e30, 1e30, cap[1]), **k)):
             as_capped(sheet, capped, free)
     return out
