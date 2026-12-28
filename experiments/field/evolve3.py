@@ -821,7 +821,7 @@ def halved(S):
     """What the designs that were tried once more with half the step say (`AGAIN`): for each of the five numbers and the worth the ratio of
     the second reading to the first over all of them (n, median, lowest, highest), the rank correlation of the two worths, and how many had
     a worth the first time and none the second.  {} where none were."""
-    P = [(q, q["again"]) for k in S.kinds.values() for q in k.Q if q.get("again")]
+    P = [(q, q["again"]) for k in S.kinds.values() for q in k.Q if isinstance(q.get("again"), dict)]      # (True there is the trial's own mark of a swim made once more with shorter steps, which is no second reading: it ended the report of the 48-cell check, 2026-12-28)
     if not P:
         return {}
     out = {}

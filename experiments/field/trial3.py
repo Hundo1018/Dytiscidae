@@ -62,6 +62,8 @@ HALF["steer"], STEEP["steer"] = 0.5 * float(np.tan(0.2)), 1.0
 # they stand, at 12 cells with the search's own beats, 2026-12-28 (results/swum12/starts.json, and manta_flexed.json for the two starts
 # that swim by their muscles, read again once what a machine is told reached those: along, 9 of 11 starts, 0.0002 to 0.0121;
 # across, 8 starts, 0.0002 to 0.0029); to be set again from the first round at 48 cells.  How steeply: 1, as for the steering in air.  Typed
+# (The eleven starts at 48 cells, 2026-12-28, results/check48/card/search: along 0.00006 to 0.0200, median 0.0026, or 0.0035 without the rotor, whose swim had not
+# settled; across, 8 starts, 0.0002 to 0.0054, median 0.0014.  Near what stands here; eleven designs are too few to set it by, so it stands until a round of a search.)
 HALF["faster"], STEEP["faster"] = 0.0023, 1.0
 HALF["veer"], STEEP["veer"] = 0.0011, 1.0
 FLOWN = dict(shift=0.1, more=0.1,                                    # radians the flaps' middle is shifted by and the share they are widened by, held, to see which way and how hard each turns and lifts this machine (as `attitude3.SHIFT`, `MORE`: typed)

@@ -412,6 +412,10 @@ def test_designs_that_have_been_to_the_waters_surface_are_ranked_with_the_sixth_
     r = v3.fair(N(kinds=dict(a=N(Q=[dict(worth=0.3)], how=["control"]))))
     check("a start that has only its control yet has no median for the search, which is None; the table is made all the same (a round of two designs a start ended the run's report)",
           r["a"]["search"] is None and r["a"]["control"] == (0.3, 0.3) and r["all"]["search"] is None and r["all"]["n"] == 1)
+    five = {k: 1.0 for k in t3.FIVE}
+    h = v3.halved(N(kinds=dict(a=N(Q=[dict(five, worth=0.4, again=True), dict(five, worth=0.5, again=dict(five, worth=0.25)), dict(five, worth=0.3)]))))
+    check("of the designs tried once more with half the step only those with a second reading are counted: a swim made once more with shorter steps is marked True and is none",
+          h["designs"] == 1 and h["worth"]["median"] == 0.5 and h["lost"] == 0)
 
 
 def test_the_search_learns_the_numbers_of_the_surface():

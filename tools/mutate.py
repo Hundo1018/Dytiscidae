@@ -1289,6 +1289,13 @@ MUTATIONS: tuple = (
         defect='the report at the end of a run takes the best of no designs and ends in an error after the round was paid for: the rows are written, the summary is not',
         suites=('test_evolve3::test_designs_that_have_been_to_the_waters_surface_are_ranked_with_the_sixth_number',), item="3D search"),
     Mutation(
+        id='evolve3-a-swim-made-once-more-is-taken-for-a-second-reading',
+        path='experiments/field/evolve3.py',
+        find='for q in k.Q if isinstance(q.get("again"), dict)]',
+        replace='for q in k.Q if q.get("again")]',
+        defect='a design whose swim was made once more with shorter steps (marked True by the trial) is read as one tried once more with half the step: the report at the end of a paid round ended in an error',
+        suites=('test_evolve3::test_designs_that_have_been_to_the_waters_surface_are_ranked_with_the_sixth_number',), item="3D search"),
+    Mutation(
         id='genome3-what-grows-in-the-room-is-stiffer-than-its-mass-allows',
         path='experiments/field/genome3.py',
         find='q.stiff[d3.beyond()] -= over(q, self.base.skins[k])[d3.beyond()]',
