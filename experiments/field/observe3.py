@@ -383,7 +383,7 @@ def observe(designs, b, cells=12.0, some=(), beats=None, tip=t3.TIP, room=0.08, 
             T[d][part] = t3.read(R, d, last, total)
             each = [R.reading(d, 1.0, k + 1.0) for k in range(int(total))]
             by = [float(np.linalg.norm(q["force"])) for q in each]  # the force of every beat, and whether it had come to stand still (`trial3.told`): what is read over the last beats counts only if it had
-            T[d][part].update(by_beat=by, watt_by_beat=[float(q["muscle"]) for q in each], stood=t3.told(by))       # (not under ``told``: with that a part is read as the trial reads one it ran beat by beat, `trial3.five`)
+            T[d][part].update(by_beat=by, watt_by_beat=[float(q["muscle"]) for q in each], stood=t3.told(by, scale=T[d]["weight"]))       # (not under ``told``: with that a part is read as the trial reads one it ran beat by beat, `trial3.five`)
         for d in seen:
             D = designs[d]
             J, Wf, _, _ = R.mean(d, last, total)
