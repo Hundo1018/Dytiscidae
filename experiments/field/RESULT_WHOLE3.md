@@ -223,3 +223,53 @@ and whole against half has to be read at 48 cells under the new rule: `PREREG_CO
 approved). What the starts read at 48 cells under the new rule is not known; the butterfly's worth there (0.028 at noon) was read with drives
 that spent twice what the whole machine's did.
 
+## On a card at 48 cells under the one contact (2026-12-28, evening)
+
+Approved by the user at 17:00, cap 0.6 dollars; bars in `PREREG_CONTACT48.md`, written before. One sandbox (sb-Rwnty5hQFnELQihcO7fNV3, commit df45e19,
+`run_check48_card.py … cap=500 upto=same`), started 17:02:19 and over before 17:06:22: at most 243 s, at most 0.29 dollars (the chain itself counted
+150 s). Output: `results/contact48/card`.
+
+| | bar | read | |
+|---|---|---|---|
+| K | the known answers pass as the solver now stands | plates 0.947, 0.951; half sphere 1.45, 3.53; camber 0.345, 0.335; hawkmoth 14.3 mN; 19.7 G/s | passed |
+| G1 | card and processor run one search, rows within 1 % | four rows, greatest difference 0.01 % (worth), against `results/contact12/g1_cpu` | passed |
+| D | machines flown and swum deaf read 0.0 | hawkmoth, bat, manta: `steer`, `faster`, `veer` 0.0 | passed |
+| W2 | whole against half, every beat: force within 0.5 % of the lift, drives and fluid within 0.1 % | below | **not passed** |
+
+(The processor's side of G1 was run again with this code before the card was asked for: alcid, 12 cells, four designs, each row stamped
+`read.contact`. Against the folder read under the old rule: the same four designs, lift/weight within 0.11 %, lift a watt 0.29 %, worth 0.03 %.)
+
+**W2, whole against half, 48 cells, air, told nothing, beats 1 to 4** (`same.json`; its `raw` has every force vector):
+
+| start | force off, of the lift | drives' power | power to the fluid | side force of the whole, of the lift |
+|---|---|---|---|---|
+| alcid | 2e-6, 9e-6, 2e-5, 1.3e-4 | -1e-6, 4e-8, -9e-7, 1.4e-5 | -2e-6, 8e-8, -5e-6, 2.1e-5 | up to 1e-4 |
+| dragonfly | 3e-6, 5e-6, 6e-5, 1.8e-4 | -3e-6, -1e-5, 4e-5, -8e-5 | 3e-7, -5e-6, 3e-5, -1.3e-4 | up to 8e-5 |
+| hawkmoth | 3e-7, 2e-5, 1e-5, 3.3e-3 | 3e-7, -3e-6, 4e-5, -9.4e-4 | -3e-7, 7e-6, 3e-5, -8.7e-4 | 1.4e-4 in beat 4 |
+| delfly | 1e-5, 2e-5, 7.4e-3, **2.5e-2** | 2e-5, 2e-5, -4e-6, **2.4e-3** | -1e-6, 4e-6, 9e-5, **1.3e-3** | 2e-4 in beat 3, 1.1e-2 in beat 4 |
+| butterfly | 6e-7, **3.5e-2, 1.0e-1, 3.4e-2** | -5e-7, **4.5e-3, -1.5e-2, 4.9e-3** | -1e-6, **3.3e-2, 2.3e-2, 4.0e-2** | 1.0e-2, 3.4e-2, 2.5e-2 in beats 2 to 4 |
+
+What it shows, and what it does not:
+
+- The change of the contact did what it was made for. Under the old rule (noon) the butterfly's whole machine spent 55 to 57 % less at its drives than
+  its half from the second beat on; now the two are within 1.5 %.
+- The two builds still part, beat by beat. Every start agrees in the first beat to 2e-5 or better and is further apart by the fourth: alcid and
+  dragonfly by about a hundred times, the hawkmoth by ten thousand, the butterfly at once in its second beat.
+- With it the whole machine gets a force to one side, which a half against a mirror cannot have: up to 3.4 % of the butterfly's lift and 1.1 % of the
+  delfly's. The whole machine does not stay its own mirror image.
+- The hawkmoth's and the delfly's numbers are those of noon to three digits (0.33 %; 0.74 and 2.55 %). At 48 cells neither comes within reach of the
+  mirror, so the contact's change did nothing to them, and what parts them was never the contact. `RESULT_CHECK48.md` put the delfly's gap down to
+  it; that was a guess, and wrong.
+- Not known: whether a build parts from itself as far when the grid is changed by one part in a million. If it does, the flow at 48 cells takes
+  any nudge and no two runs agree beat by beat; if it does not, the builds differ in something else, or the half's mirror holds a symmetry that the
+  flow would lose. The bar had no such control. It was set from 12 cells, where the flow takes no nudge (the last section's table), and the
+  pre-registration said so ("from one grid"); a bar on two runs has to stand beside what one run does against itself (`CLAUDE.md`, rule 13).
+
+By what was written before the run, the full search does not start on this.
+
+**The control, rehearsed and not yet run on a card** (`whole3.py same … nudges=1e-6,-1e-6,2e-6,-2e-6`, read by `whole3.against`; bars N1 to N3
+in `PREREG_CONTACT48.md`, written before any result of it). On the processor at 12 cells (`results/contact48/null12`) butterfly and delfly both read
+"a nudge": in the fourth beat the butterfly's whole stands 4.1e-5 of the lift from its half and its nudged wholes up to 4.5e-5 from the whole; the
+delfly's 3.2e-4 and 4.3e-4. So at 12 cells the two builds are as near each other as a build is to itself. The same control gives what the search
+needs anyway at 48 cells: by how much a half machine's reading moves when nothing but a millionth of the grid is changed, which every difference
+between two designs read there has to be held against.

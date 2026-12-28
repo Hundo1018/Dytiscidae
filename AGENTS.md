@@ -50,7 +50,7 @@ is set here.
   does the result turn on it at all? Ask for money when none of these does.
 - When something has gone wrong: say why, then look through the whole of the
   research for the same kind of fault and mend all of it at once, not the one
-  place it showed (the user, 2026-12-26; `CLAUDE.md`, rules 10 to 12).
+  place it showed (the user, 2026-12-26; `CLAUDE.md`, rules 10 to 13).
 
 ## Saying where things stand
 

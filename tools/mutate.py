@@ -1086,6 +1086,20 @@ MUTATIONS: tuple = (
         defect="a whole machine whose drives spend half of what its half's do passes the card's check: only a difference upward is held against the bar",
         suites=('test_turn3::test_the_card_drivers_bar_for_a_whole_machine_against_its_half',), item="3D search"),
     Mutation(
+        id='whole3-two-builds-held-against-a-nudge-by-sign',
+        path='experiments/field/whole3.py',
+        find='    size = lambda v: [abs(float(x)) for x in v]',
+        replace='    size = lambda v: [float(x) for x in v]',
+        defect="a whole machine whose drives spend less than its half's is never further from it than a nudge: the difference is read with its sign",
+        suites=('test_turn3::test_two_builds_are_held_against_a_build_nudged',), item="3D search"),
+    Mutation(
+        id='whole3-apart-needs-all-three',
+        path='experiments/field/whole3.py',
+        find='"apart" if any(a > TENFOLD * n for a, n in last)',
+        replace='"apart" if all(a > TENFOLD * n for a, n in last)',
+        defect='two builds whose fluid power differs by ten nudges are not called apart unless force and drives differ so too',
+        suites=('test_turn3::test_two_builds_are_held_against_a_build_nudged',), item="3D search"),
+    Mutation(
         id='whole3-the-image-twists-the-way-its-original-does',
         path='experiments/field/whole3.py',
         find='    q.P[m3.ACT + 10:m3.ACT + 15] *= -1.0\n',

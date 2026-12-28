@@ -311,6 +311,24 @@ def test_the_card_drivers_bar_for_a_whole_machine_against_its_half():
     check("and with no start read there is nothing that passed", not rc.agree(dict(rotor=dict(why="half-turn: no sides"), made={}))[0] and not rc.agree({})[0] and not rc.agree(dict(hawkmoth=dict(force=[], drives=[], fluid=[])))[0])
 
 
+def test_two_builds_are_held_against_a_build_nudged():
+    """`whole3.against`: the whole against the half, read beside what a nudge of the grid does to each build."""
+    def wrote(apart, whole, half=(1e-6, 2e-6)):
+        beat = lambda v: [[-1e-7, 1e-7], list(v)]                    # (two beats, two nudges; the last beat is the one read)
+        return dict(force=[1e-7, apart], drives=[1e-7, -apart], fluid=[1e-7, apart], nudges=[1e-6, -1e-6],
+                    null=dict(whole={k: beat(whole) for k in ("force", "drives", "fluid")}, half={k: beat(half) for k in ("force", "drives", "fluid")}))
+    near, far, mid = (w3.against(wrote(a, n)) for a, n in ((2e-3, (-3e-3, 1e-3)), (5e-2, (-3e-3, 1e-3)), (2e-2, (-3e-3, 1e-3))))
+    check("no further apart than the whole is from itself nudged, by size and in all three: a nudge; and what the chance of that was is said",
+          near["word"] == "a nudge" and near["force"]["whole"][-1] == 3e-3 and near["drives"]["apart"][-1] == 2e-3 and abs(near["chance"] - 1 / 3) < 1e-12, str(near["word"]))
+    check("more than ten times the greatest nudge in one of the three: apart; between the two nothing is claimed", far["word"] == "apart" and mid["word"] == "between", f"{far['word']}, {mid['word']}")
+    one = wrote(2e-3, (-3e-3, 1e-3))
+    one["fluid"][-1] = 4e-2
+    check("one of the three past ten nudges is enough to be apart, and one past a single nudge is enough not to be a nudge", w3.against(one)["word"] == "apart" and w3.against(dict(one, fluid=[1e-7, 4e-3]))["word"] == "between")
+    check("with no whole machine, no nudge, or nothing read, nothing is said: None",
+          w3.against(dict(why="half-turn")) is None and w3.against(dict(force=[1e-3], drives=[1e-3], fluid=[1e-3])) is None and w3.against(dict(wrote(1e-3, ()), nudges=[])) is None
+          and w3.against(dict(force=[1e-7, 1e-3], drives=[1e-7, 1e-3], fluid=[1e-7, 1e-3], nudges=[1e-6], null=dict(whole={k: [[1e-7], []] for k in ("force", "drives", "fluid")}, half={k: [[1e-7], []] for k in ("force", "drives", "fluid")}))) is None)
+
+
 def main() -> int:
     print("=" * 68)
     print("turn3: a body that is free to turn")
