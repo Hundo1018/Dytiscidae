@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import math
 import multiprocessing as mp
+import os
 import sys
 import time
 from pathlib import Path
@@ -93,12 +94,21 @@ def mission4(job) -> dict:
     dt = job.get("dt", 1e-4)
     still = bool(job.get("still"))
     start = job.get("start", "float")
-    cfg = job.get("law") or law_cfg_e(gains=job.get("law_gains"))
+    cfg = job.get("law") or law_cfg_e(gains=job.get("law_gains"), P=job.get("law_P"))     # law_P: stroke parameters over the base (PC)
     Pl = dict(LW.LEVEL, **cfg.get("P", {}))
-    mc = _make("water", 0.0 if start == "float" else T5.F_NEUTRAL, job.get("motor", "x4"), dt,
-               z=job.get("z_float", Z_FLOAT) if start == "float" else -job.get("depth", 3.0), g=job.get("geom"),
-               mod=job.get("mod", "s0b_t5e_machine"))
+    if start == "ground":                                  # on the beach at ``x0`` (PREREG_P2_land.md): built over it, then
+        mc = _make("land", 0.0, job.get("motor", "x4"), dt, z=5.0, x=job.get("x0", 20.0), g=job.get("geom"),   # lowered onto it below
+                   mod=job.get("mod", "s0b_t5e_machine"))
+    else:
+        mc = _make("water", 0.0 if start == "float" else T5.F_NEUTRAL, job.get("motor", "x4"), dt,
+                   z=job.get("z_float", Z_FLOAT) if start == "float" else -job.get("depth", 3.0), g=job.get("geom"),
+                   mod=job.get("mod", "s0b_t5e_machine"))
     d, s, m = mc.d, mc.env.solver, mc.m
+    flow_resets = []
+    if job.get("contact_tc"):                              # PC: every geom's contact time constant times this
+        m.geom_solref[:, 0] *= job["contact_tc"]
+    if job.get("friction") is not None:                    # P2c: a sensitivity row on the placeholder friction (every geom)
+        m.geom_friction[:, 0] = job["friction"]
     s.entrainment = job.get("entrainment", True)
     n = len(mc.aid)
     w_h = 2 * math.pi * cfg["f"]
@@ -120,7 +130,14 @@ def mission4(job) -> dict:
     for tag in ("FR", "HR"):
         q_flipR[mc.ix[(tag, "feather")]] = -math.pi
     POSE = dict(raised=q_raised, flat=q_flat, sink=q_sink, swim=q_swim, flipped=q_flip, flipL=q_flipL, flipR=q_flipR)
-    q_now = POSE[job.get("pose0", "raised" if start == "float" else "sink")].copy()
+    p0_ = job.get("pose0", "raised" if start in ("float", "ground") else "sink")
+    if isinstance(p0_, dict):                              # PC: a start pose in degrees, dict(fore=(sweep, stroke, feather), hind=...)
+        q_now = np.zeros(n)
+        for tag in ("FL", "FR", "HL", "HR"):
+            for r_, a_ in zip(("sweep", "stroke", "feather"), p0_["fore" if tag[0] == "F" else "hind"]):
+                q_now[mc.ix[(tag, r_)]] = math.radians(a_) * (-1.0 if (r_ == "sweep" and tag[1] == "R") else 1.0)
+    else:
+        q_now = POSE[p0_].copy()
     d.qpos[mc.qad] = q_now
     d.qpos[3:7] = (math.cos(math.radians(job.get("yaw0_deg", 0.0)) / 2), 0.0, 0.0, math.sin(math.radians(job.get("yaw0_deg", 0.0)) / 2))
     if job.get("roll0_deg") or job.get("pitch0_deg"):            # an initial attitude (B25's starts): yaw, then pitch, then roll
@@ -135,7 +152,20 @@ def mission4(job) -> dict:
     if start == "deep":
         d.qpos[2] += -job.get("depth", 3.0) - float(mc.com()[2])
         mc.mj.mj_forward(m, d)
+    if start == "ground":
+        mc.drop_to_ground()
+    if job.get("drop"):                                    # PC: released ``dz`` over where it was placed, at vertical speed ``vz``
+        d.qpos[2] += job["drop"].get("dz", 0.0)
+        d.qvel[2] = job["drop"].get("vz", 0.0)
+        mc.mj.mj_forward(m, d)
     T.regain(mc)
+    for r_, k_ in (job.get("kp_scale") or {}).items():     # PC: a softer (or stiffer) hinge by role: stiffness times k, damping
+        for n_ in np.where(mc.role == r_)[0]:              # ratio times ``kv_zeta`` (the hinge as a spring and damper)
+            mc.kp[n_] *= k_
+            mc.kv[n_] *= math.sqrt(k_) * job.get("kv_zeta", 1.0)
+            a_ = mc.aid[n_]
+            m.actuator_gainprm[a_, 0] = mc.kp[n_]
+            m.actuator_biasprm[a_, 1], m.actuator_biasprm[a_, 2] = -mc.kp[n_], -mc.kv[n_]
     s.reset()
     fill_rate = job.get("fill_rate", 0.1)
     tank_eps = job.get("tank_eps", 0.0)
@@ -155,7 +185,7 @@ def mission4(job) -> dict:
     tr, phases_out, ev = [], [], {}
     clamped_total = 0
     t_end = job.get("T", 200.0)
-    spike_thr, spikes, at_prev = job.get("spike_thr", 40.0), [], np.zeros(len(mc.aid))
+    spike_thr, spikes = job.get("spike_thr", 40.0), []
     abort = None
     q_prev = q_now.copy()
     _ft = np.zeros(6)
@@ -163,10 +193,32 @@ def mission4(job) -> dict:
     def att():
         return P2._att(d.xmat[mc.hull].reshape(3, 3))
 
+    film = job.get("film")                                 # a film of this very run (needs MUJOCO_GL=osmesa): frames every 0.04 s of
+    if film:                                               # film time, the simulation running at ``speed`` x by phase; reads only
+        import imageio
+        from PIL import Image, ImageDraw
+        Wf_, Hf_ = film.get("size", (960, 540))
+        m.vis.global_.offwidth, m.vis.global_.offheight = max(Wf_, m.vis.global_.offwidth), max(Hf_, m.vis.global_.offheight)
+        m.vis.map.znear = min(m.vis.map.znear, 0.2 / max(float(m.stat.extent), 1e-6))     # a close camera (rendering only)
+        f_r = mc.mj.Renderer(m, Hf_, Wf_)
+        f_cam, f_opt = mc.mj.MjvCamera(), mc.mj.MjvOption()
+        f_opt.geomgroup[:] = 1
+        f_cam.distance, f_cam.azimuth, f_cam.elevation = film.get("distance", 4.2), film.get("azimuth", 110.0), film.get("elevation", -14.0)
+        f_cam.lookat[:] = mc.com()
+        f_w = imageio.get_writer(film["path"], fps=25, macro_block_size=None, quality=6)
+        f_next, f_n = 0.0, 0
+        f_wake = None
+        if film.get("forces"):                             # the solver's own per-strip forces as arrows, and the vortex particles
+            from dytiscidae.physics.wake import VortexWake      # its bound circulation sheds (physics/wake.py: a picture derived from the
+            from dytiscidae.viz.showcase import _add_wake_geoms  # forces in use, never fed back).  Recording them takes the solver off
+            s.record_state = True                               # its compiled path, so such a run is a film, not a reported row
+            f_wake = VortexWake(max_particles=film.get("particles", 600), decay_time=film.get("decay", 1.2), shed_interval=film.get("shed", 0.01))
+        f_speed = dict(dict(settle=2.0, pose=2.0, crawl=2.0, up=1.0, hold=2.0, go=6.0, down=2.0, out=0.5, catch=0.25, ballast=8.0, swim=2.0, surface=8.0),
+                       **film.get("speed", {}))
     for pi, ph in enumerate(job["phases"]):
         kind = ph["kind"]
         t0 = mc.t
-        st = dict(i=pi, kind=kind, t0=t0, clamped=0, tq={r: 0.0 for r in roles}, contact=0.0, contact_wing=0.0,
+        st = dict(i=pi, kind=kind, t0=t0, clamped=0, E_net=0.0, E_draw=0.0, E_copper=0.0, tq={r: 0.0 for r in roles}, contact=0.0, contact_wing=0.0,
                   contact_float=0.0, contact_other=0.0, wet_main_max=0, com0=mc.com().tolist(), att0=list(att()),
                   fill0=mc.fill)
         q_from = q_prev.copy()
@@ -180,6 +232,7 @@ def mission4(job) -> dict:
             elif part == "unsteady":
                 s._unsteady.reset()
             elif part == "inflow":
+                flow_resets.append(dict(phase=pi, kind=kind, t=mc.t, w=s._inflow.w.tolist(), tick=s._inflow._count))
                 s._inflow.reset()
             elif part == "prev":
                 s._prev_mbody, s._prev_rho, s._prev_t, s._primed = None, None, None, False
@@ -199,10 +252,86 @@ def mission4(job) -> dict:
             z_start = float(mc.com()[2])
             law = HoverE(mc, cfg["f"], cfg["mix"], cfg["chan"], I, cfg["a0"], P=Pl, H_t=z_start, **cfg.get("gains", {}))
             sub, t_hold, t_dn, t_out, H_dn = "up", None, None, None, None
+            if ph.get("amp0") is not None:                     # PC: the take-off starts at this amplitude (the height loop's integral
+                law.out["amp"] = ph["amp0"]                    # set to match), not at the hover's
+                law.integ = (ph["amp0"] - cfg["a0"]) / max(law.ki_vz, 1e-9)
             hold = dict(z=[], xy=[], up=[])
             H, hold_s = ph.get("H", 2.0), ph.get("hold_s", 10.0)
             v_up, v_dn = ph.get("v_up", 0.8), ph.get("v_dn", 0.25)
             ramp_beats, out_s, after = ph.get("ramp_beats", 3.0), ph.get("out_s", 0.4), ph.get("after", 3.0)
+            go = ph.get("go")                                  # PA: the hold point moved (dx, dy) at v, then held stay_s
+            t_go = t_ref = None
+            pint = ph.get("p_int")                             # PA tuning: a slow integral of the position error, added to the hold point
+            p_ref, p_I = law.p0.copy(), np.zeros(2)
+            touch_on, out_law = ph.get("touch_on"), ph.get("out_law", "fly")   # PL: "first" = the stroke goes out at the first contact
+            gate = (go or {}).get("gate")                      # or first immersion of the descent; the descent waits on the position error
+            fc_t = fw_t = t_ok = None
+            W_now = mc.mass * G
+            off0 = z_start - float(mc.env.ground_height(float(mc.com()[0])))   # the CoM's resting height over what it stands on
+            lz_T, lz_blend, lz_from, lz = 0.0, 0.3, q_from, ph.get("launch")
+            if lz:                                             # PC: off the ground on the wings before the stroke starts: tips down
+                def _wp(sw_, st_, fe_):                        # (reach), to the ground (touch), a push, and the law takes over
+                    q__ = q_from.copy()
+                    for tag_ in ("FL", "FR", "HL", "HR"):
+                        q__[mc.ix[(tag_, "sweep")]] = math.radians(sw_) * (-1.0 if tag_[1] == "R" else 1.0)
+                        q__[mc.ix[(tag_, "stroke")]] = math.radians(st_)
+                        q__[mc.ix[(tag_, "feather")]] = math.radians(fe_)
+                    return q__
+                sw_, fe_ = lz["pose"][0], lz["pose"][2]
+                lz = dict(lz, keys=[q_from.copy(), _wp(sw_, lz.get("st_up", -8.0), fe_), _wp(sw_, lz.get("st_touch", -20.0), fe_),
+                                    _wp(sw_, lz.get("st_touch", -20.0), fe_), _wp(sw_, lz["pose"][1], fe_)],
+                          edges=np.cumsum(lz["T"]).tolist())       # T: reach, to the touch stroke, a pause, the push
+                lz_T, lz_blend, lz_from = lz["edges"][-1], lz.get("blend", 0.12), lz["keys"][-1]
+            catch = ph.get("catch")                            # PC: over ground, the wings stop at mid-sweep at a stroke reversal, swing
+            ct = None                                          # down into the crawl's stance pose and take the ground first; then set down
+
+            def _gain(role_, k_, zeta_=1.0):                   # a hinge role's stiffness times k (the built gains are kept in ct)
+                for n_ in np.where(mc.role == role_)[0]:
+                    kp_, kv_ = ct["kp0"][n_] * k_, ct["kv0"][n_] * math.sqrt(k_) * zeta_
+                    mc.kp[n_], mc.kv[n_] = kp_, kv_
+                    m.actuator_gainprm[mc.aid[n_], 0] = kp_
+                    m.actuator_biasprm[mc.aid[n_], 1], m.actuator_biasprm[mc.aid[n_], 2] = -kp_, -kv_
+        if kind == "crawl" and not still:                  # PC: the P2c gait as one phase, the inner side's stride shortened by the
+            cw = dict(ph)                                  # heading error read at the start of each cycle (a heading, or a point)
+            cw_T = cw["T"]
+            cw_Tc = float(sum(cw_T))
+            cw_c0 = math.cos(math.radians(cw["st"])) * math.cos(math.radians(max(abs(cw["s0"]), abs(cw["s1"]))))
+            cw_sts = lambda s_: -math.degrees(math.acos(min(1.0, cw_c0 / math.cos(math.radians(s_)))))
+            cw_s = dict(c=-1, u=0.0, end=dict(L=cw["s0"], R=cw["s0"]), prev=None, log=[], stop=None, n_done=0)
+
+            def cw_yaw():
+                R_ = d.xmat[mc.hull].reshape(3, 3)
+                return math.atan2(R_[1, 0], R_[0, 0])
+
+            def cw_side(side, tau, first):
+                """(sweep, stroke) in degrees for one side at time tau of the cycle."""
+                s0_, s1_ = cw["s0"], cw_s["end"][side]
+                up_, tch_ = cw.get("st_up", -8.0), cw.get("st_touch", -20.0)
+                a_ = tau
+                if a_ < cw_T[0]:
+                    r_ = P2._smooth(a_ / cw_T[0])
+                    sp_ = cw_s["prev"][side] if cw_s["prev"] else s0_
+                    return sp_ + (s0_ - sp_) * r_, up_
+                a_ -= cw_T[0]
+                if a_ < cw_T[1]:
+                    return s0_, up_ + (cw_sts(s0_) - up_) * P2._smooth(a_ / cw_T[1])
+                a_ -= cw_T[1]
+                if a_ < cw_T[2]:
+                    sw_ = s0_ + (s1_ - s0_) * P2._smooth(a_ / cw_T[2])
+                    return sw_, cw_sts(sw_)
+                a_ -= cw_T[2]
+                if a_ < cw_T[3]:
+                    return s1_, cw_sts(s1_) + (tch_ - cw_sts(s1_)) * P2._smooth(a_ / cw_T[3])
+                a_ -= cw_T[3]
+                return s1_, tch_ + (up_ - tch_) * P2._smooth(a_ / cw_T[4])
+        if kind == "taxi" and not still:                   # P2b: on the ground, the stroke at a commanded amplitude (no height
+            I = np.array(T.report(mc)["inertia_hull_diag"])    # loop), thrust by the feather offset psi0, the resting attitude held
+            law = HoverE(mc, cfg["f"], cfg["mix"], cfg["chan"], I, cfg["a0"], P=Pl, H_t=float(mc.com()[2]), **cfg.get("gains", {}))
+            law.R_ref = d.xmat[mc.hull].reshape(3, 3).copy()
+            law.amp_fix = 0.2
+            tx = dict(n=0, ncon=0, load=0.0, air=0, air_max=0, z_max=-9.0, com_a=None, com_b=None,
+                      off=float(mc.com()[2]) - float(mc.env.ground_height(float(mc.com()[0]))))
+            tx_T, tx_ramp, tx_out, tx_after = ph["T"], ph.get("ramp_s", 2.0), ph.get("out_s", 0.4), ph.get("after", 3.0)
         if kind == "swim" and not still:
             R0 = d.xmat[mc.hull].reshape(3, 3).copy()
             yaw0 = math.atan2(R0[1, 0], R0[0, 0])
@@ -237,9 +366,27 @@ def mission4(job) -> dict:
             q_sw0 = q_prev.copy()
             t_dw = None
             ev["surface_start"] = dict(t=mc.t, com=mc.com().tolist(), att=list(att()), fill=mc.fill)
-        pose_to = POSE[ph["to"]] if kind == "pose" else None
+        pose_to = pose_path = None
+        if kind == "pose":                                 # P2c: ``to`` may also be a pose in degrees, dict(fore=(sweep, stroke,
+            def _pose(spec):                               # feather), hind=(...)) or per wing tag (sweep + is back on both sides, stroke
+                if isinstance(spec, str):                  # + is up), or a list of them: a path
+                    return POSE[spec]                      # run through at a uniform rate between its smooth ends
+                q_ = q_from.copy()
+                for tag in ("FL", "FR", "HL", "HR"):
+                    v_ = spec.get(tag, spec.get("fore" if tag[0] == "F" else "hind"))
+                    if v_ is not None:
+                        for r_, a_ in zip(("sweep", "stroke", "feather"), v_):
+                            q_[mc.ix[(tag, r_)]] = math.radians(a_) * (-1.0 if (r_ == "sweep" and tag[1] == "R") else 1.0)
+                return q_
+            if isinstance(ph["to"], list):
+                pose_path = np.array([q_from] + [_pose(sp_) for sp_ in ph["to"]])
+                pose_to = pose_path[-1]
+            else:
+                pose_to = _pose(ph["to"])
+        gr = dict(n=0, ncon=0, wing=0.0, skid=0.0, air=0, air_max=0, peak=0.0, ww_min=9.0, pk_wing=0.0, pk_skid=0.0, touches=[]) if job.get("ground_read") else None
         done = False
         k = 0
+        aN, aC, aD, aT = np.zeros(n), np.zeros(n), np.zeros(n), np.zeros(n)      # by hinge: net, copper, drawn, peak torque
         while not done:
             t = mc.t
             tp = t - t0
@@ -255,7 +402,11 @@ def mission4(job) -> dict:
                 done = tp >= ph["T"]
             elif kind == "pose":
                 r = P2._smooth(tp / ph["T"])
-                q = q_from + (pose_to - q_from) * r
+                if pose_path is not None:
+                    u_ = min(r * (len(pose_path) - 1), len(pose_path) - 1 - 1e-9)
+                    q = pose_path[int(u_)] + (pose_path[int(u_) + 1] - pose_path[int(u_)]) * (u_ - int(u_))
+                else:
+                    q = q_from + (pose_to - q_from) * r
                 done = tp >= ph["T"] + ph.get("wait", 0.0)
             elif kind == "surface":
                 th_up_ = math.radians(att()[1])
@@ -279,6 +430,7 @@ def mission4(job) -> dict:
                 if com[2] > ph.get("afloat_z", -0.15) and abs(d.qvel[2]) < 0.05 and tp > 2.0 and mc.fill <= 1e-6:
                     done = True
                     st["afloat_att"] = list(att())
+                    flow_resets.append(dict(phase=pi, kind=kind, t=mc.t, w=s._inflow.w.tolist(), tick=s._inflow._count))
                     s._inflow.reset()
                 if tp >= ph.get("T", 200.0):
                     done = True
@@ -302,12 +454,22 @@ def mission4(job) -> dict:
                 else:
                     done = tp >= ph.get("T", 10.0)
             elif kind == "fly":
-                osc = P2._smooth(tp * cfg["f"] / ramp_beats)
-                if sub == "up":
-                    Ht = min(H, v_up * tp)
+                tpl = tp - lz_T                                # PC: time since the stroke began (after the launch, if any)
+                in_launch = tpl < 0.0
+                osc = 0.0 if in_launch else P2._smooth(tpl * cfg["f"] / ramp_beats)
+                if in_launch:
+                    i_l = min(int(np.searchsorted(lz["edges"], tp, side="right")), len(lz["edges"]) - 1)
+                    e0_ = lz["edges"][i_l - 1] if i_l else 0.0
+                    q_lz = lz["keys"][i_l] + (lz["keys"][i_l + 1] - lz["keys"][i_l]) * P2._smooth((tp - e0_) / (lz["edges"][i_l] - e0_))
+                if in_launch:
+                    Ht = 0.0
+                elif sub == "up":
+                    Ht = min(H, v_up * tpl)
                     if com[2] >= z_start + H - 0.2:
                         sub, t_hold = "hold", t
-                        st["at_height_s"] = tp
+                        st["at_height_s"] = tpl
+                        if gr is not None:                         # what the ground took before the machine was up
+                            st["takeoff"] = dict(peak_wing_W=gr["pk_wing"] / W_now, peak_skid_W=gr["pk_skid"] / W_now, touches=list(gr["touches"]))
                         if ph.get("kick"):                         # a test disturbance (tuning rows only): a step
                             d.qvel[3] += ph["kick"].get("roll_rate", 0.0)       # in roll rate (rad/s) and in
                             d.qvel[1] += ph["kick"].get("vy", 0.0)              # lateral velocity (m/s)
@@ -318,33 +480,208 @@ def mission4(job) -> dict:
                         hold["xy"].append(com[:2].tolist())
                         hold["up"].append(float(d.xmat[mc.hull].reshape(3, 3)[2, 2]))
                     if t - t_hold >= hold_s:
+                        if go:
+                            sub, t_go = "go", t
+                            p_a = p_ref.copy()
+                            p_b = np.array(go["to"], float) if "to" in go else p_a + np.array([go.get("dx", 0.0), go.get("dy", 0.0)])
+                            D_go = float(np.linalg.norm(p_b - p_a))
+                            st["go"] = dict(t_go=t, p_a=p_a.tolist(), p_b=p_b.tolist(), v=go["v"])
+                        else:
+                            if not ph.get("land", True):
+                                done = True
+                            sub, t_dn, H_dn = "down", t, float(com[2]) - z_start
+                elif sub == "go":
+                    Ht = H
+                    s_ref = min(D_go, go["v"] * (t - t_go))
+                    p_ref = p_a + (p_b - p_a) * (s_ref / D_go if D_go > 0 else 0.0)
+                    law.p0 = p_ref + p_I
+                    if go.get("yaw") is not None:                  # PC: a commanded heading (deg, world), slewed at yaw_rate deg/s
+                        e_y = (math.radians(go["yaw"]) - law.yaw0 + math.pi) % (2 * math.pi) - math.pi
+                        r_y = math.radians(go.get("yaw_rate", 20.0)) * dt
+                        law.yaw0 += min(max(e_y, -r_y), r_y)
+                    if t_ref is None and s_ref >= D_go:
+                        t_ref = t
+                        st["go"]["t_ref"] = t
+                    ready = t_ref is not None and t - t_ref >= go.get("stay_s", 10.0)
+                    if gate and t_ref is not None:                 # PL: the beat-mean position within r of the point for s seconds, or T_max
+                        e_g = float(np.linalg.norm(np.mean([b_[2][:2] for b_ in law.buf], 0) - p_b))
+                        t_ok = None if e_g > gate["r"] else (t if t_ok is None else t_ok)
+                        ready = (t_ok is not None and t - t_ok >= gate["s"]) or t - t_ref >= gate["T_max"]
+                        if ready:
+                            st["go"].update(gate_s=t - t_ref, gate_err=e_g, gate_timeout=bool(t - t_ref >= gate["T_max"]))
+                    if ready:
+                        st["go"]["t_end"] = t
                         if not ph.get("land", True):
                             done = True
                         sub, t_dn, H_dn = "down", t, float(com[2]) - z_start
                 elif sub == "down":
                     Ht = H_dn - v_dn * (t - t_dn)
-                    if com[2] <= z_start + ph.get("touch_dz", 0.03):
+                    z_touch = z_start
+                    if ph.get("touch_ref") == "surface":           # PA: the surface under it now, not the one it left
+                        gh_ = float(mc.env.ground_height(float(com[0])))
+                        z_touch = gh_ + (ph.get("off_water", off0) if gh_ <= 1e-9 else ph.get("off_ground", off0))
+                    if fc_t is None and d.ncon and mc.contact_load() > 0:
+                        fc_t = t
+                        st["first_contact"] = dict(t=t, z_over_rest=float(com[2] - z_touch))
+                    if fw_t is None and s.diag.buoyancy > 0.02 * W_now:
+                        fw_t = t
+                        st["first_wet"] = dict(t=t, z_over_rest=float(com[2] - z_touch), buoy_W=float(s.diag.buoyancy / W_now))
+                    low = com[2] <= z_touch + ph.get("touch_dz", 0.03)
+                    if catch and float(mc.env.ground_height(float(com[0]))) > 1e-9 and com[2] <= z_touch + catch["h"] \
+                            and math.cos(law.ph) * math.cos(law.ph - 2 * math.pi * law.f * dt) <= 0.0:      # a stroke reversal
+                        sub = "catch"
+                        ct = dict(t=t, q0=q_prev.copy(), kp0=mc.kp.copy(), kv0=mc.kv.copy(), stage="in")
+                        qa_, qb_ = q_prev.copy(), q_prev.copy()
+                        for tag_ in ("FL", "FR", "HL", "HR"):
+                            sg_ = -1.0 if tag_[1] == "R" else 1.0
+                            for q__ in (qa_, qb_):
+                                q__[mc.ix[(tag_, "sweep")]] = sg_ * math.radians(catch["pose"][0])
+                                q__[mc.ix[(tag_, "feather")]] = math.radians(catch["pose"][2])
+                            qa_[mc.ix[(tag_, "stroke")]] = q_prev[mc.ix[(tag_, "stroke")]]
+                            qb_[mc.ix[(tag_, "stroke")]] = math.radians(catch["pose"][1])
+                        qc_, qd_ = qb_.copy(), qb_.copy()
+                        for tag_ in ("FL", "FR", "HL", "HR"):
+                            qc_[mc.ix[(tag_, "stroke")]] = math.radians(catch.get("st_touch", -20.0))
+                            qd_[mc.ix[(tag_, "stroke")]] = math.radians(catch.get("st_up", -8.0))
+                        Tc_ = catch.get("T", (0.06, 0.10, 0.8, 0.6, 0.3, 1.5))      # centre the sweep, stroke down, hold, to the touch stroke, up, raise
+                        ct["keys"] = [q_prev.copy(), qa_, qb_, qb_, qc_, qd_, q_raised.copy()]
+                        ct["edges"] = np.cumsum(Tc_).tolist()
+                        st["touch"] = dict(t=t, vz=float(d.qvel[2]), att=list(att()), com=com.tolist(), z_over_rest=float(com[2] - z_touch), why="catch",
+                                           v_com=[float(v_) for v_ in (com - law.buf[-1][2]) / max(10 * dt, 1e-9)] if law.buf else None)
+                        low = False
+                    sw_ = ph.get("stop_water")                 # PC: on the water, the stroke stopped at a reversal with the wings
+                    if sub == "down" and sw_ and fw_t is not None and float(mc.env.ground_height(float(com[0]))) <= 1e-9:      # brought to their raised
+                        if math.cos(law.ph) * math.cos(law.ph - 2 * math.pi * law.f * dt) <= 0.0:                          # pose, not ramped out
+                            sub = "catch"
+                            ct = dict(t=t, q0=q_prev.copy(), kp0=mc.kp.copy(), kv0=mc.kv.copy(), stage="stiff",
+                                      keys=[q_prev.copy(), q_raised.copy(), q_raised.copy()], edges=[sw_.get("T", 0.08), sw_.get("T", 0.08) + 0.5])
+                            st["touch"] = dict(t=t, vz=float(d.qvel[2]), att=list(att()), com=com.tolist(), z_over_rest=float(com[2] - z_touch), why="wet")
+                    elif sub == "down" and (low or (touch_on == "first" and (fc_t is not None or fw_t is not None))):
                         sub, t_out = "out", t
                         vb = np.array([b_[2] for b_ in law.buf])
-                        st["touch"] = dict(t=t, vz=float(d.qvel[2]), att=list(att()),
+                        st["touch"] = dict(t=t, vz=float(d.qvel[2]), att=list(att()), com=com.tolist(), z_over_rest=float(com[2] - z_touch),
+                                           why="height" if low else ("contact" if fc_t is not None else "wet"),
                                            v_beat_mean=((vb[-1] - vb[0]) / max((len(vb) - 1) * 10 * dt, 1e-9)).tolist())
-                if sub == "out":
+                if sub == "catch":
+                    ta_ = t - ct["t"]
+                    i_ = int(np.searchsorted(ct["edges"], ta_, side="right"))
+                    if i_ >= 1 and ct["stage"] == "in":            # the sweep is centred: the stroke hinge softens before the tips land
+                        _gain("stroke", catch.get("k", 0.1), catch.get("zeta", 1.0))
+                        ct["stage"] = "soft"
+                    if i_ >= 3 and ct["stage"] == "soft":          # after the hold: the hinge as built again, for the set-down
+                        _gain("stroke", 1.0)
+                        ct["stage"] = "stiff"
+                    done = ta_ >= ct["edges"][-1] + after
+                    st["out_tilt_max"] = max(st.get("out_tilt_max", 0.0), math.degrees(math.acos(min(max(float(d.xmat[mc.hull].reshape(3, 3)[2, 2]), -1.0), 1.0))))
+                    if d.ncon:
+                        st["out_contact"] = max(st.get("out_contact", 0.0), float(mc.contact_load()))
+                elif sub == "out":
                     osc = osc * (1.0 - P2._smooth((t - t_out) / out_s))
                     done = t - t_out >= out_s + after
+                    st["out_tilt_max"] = max(st.get("out_tilt_max", 0.0), math.degrees(math.acos(min(max(float(d.xmat[mc.hull].reshape(3, 3)[2, 2]), -1.0), 1.0))))
+                    if d.ncon:
+                        st["out_contact"] = max(st.get("out_contact", 0.0), float(mc.contact_load()))
                 else:
                     law.H_t = z_start + Ht
-                if sub == "up" and tp > ph.get("T_up_max", 12.0):
+                if pint and sub in ("hold", "go", "down") and k % 10 == 0:
+                    e_p = com[:2] - p_ref
+                    if float(np.linalg.norm(e_p)) < pint.get("band", 2.0) and not (sub == "go" and t_ref is None and pint.get("hold_in_ramp")):
+                        p_I = p_I - pint["ki"] * e_p * 10 * dt
+                        nI = float(np.linalg.norm(p_I))
+                        if nI > pint.get("lim", 4.0):
+                            p_I = p_I * (pint.get("lim", 4.0) / nI)
+                    law.p0 = p_ref + p_I
+                    st["p_I"] = p_I.tolist()
+                if sub == "up" and tpl > ph.get("T_up_max", 12.0):
                     done = True
                     st["never_reached"] = True
-                law.step()
+                if sub == "catch" or in_launch:
+                    pass
+                elif sub == "out" and out_law == "freeze":           # PL: the last commands held while the stroke goes out
+                    law.ph += 2 * math.pi * law.f * dt
+                else:
+                    law.step()
                 q, qd = law.targets(osc=osc)
                 qd = qd * osc
-                rb = P2._smooth(tp / 0.3)                           # from the last target into the law's
-                q = q_from + (q - q_from) * rb
-                if k % 50 == 0 and sub in ("up", "hold", "down"):
+                rb = P2._smooth(max(tpl, 0.0) / lz_blend)           # from the last target into the law's
+                q = lz_from + (q - lz_from) * rb
+                if in_launch:
+                    q, qd = q_lz, np.zeros(n)
+                if sub == "catch":
+                    if i_ >= len(ct["edges"]):
+                        q = ct["keys"][-1]
+                    else:
+                        e0_ = ct["edges"][i_ - 1] if i_ else 0.0
+                        q = ct["keys"][i_] + (ct["keys"][i_ + 1] - ct["keys"][i_]) * P2._smooth((ta_ - e0_) / (ct["edges"][i_] - e0_))
+                    qd = np.zeros(n)
+                if k % 50 == 0 and sub in ("up", "hold", "go", "down"):       # (not in the catch)
                     x2n += 1
                     x2k += int(np.linalg.norm(d.qvel[:3]) < 6.0
                                and np.abs(d.qpos[mc.qad][mc.role == "feather"]).max() > math.radians(30.0))
+                if d.xmat[mc.hull].reshape(3, 3)[2, 2] < 0.0:
+                    abort = dict(t=t, why="inverted", phase=pi)
+            elif kind == "crawl":
+                c_ = int(tp / cw_Tc)
+                if c_ != cw_s["c"]:                            # a new cycle: read the heading, set each side's stride
+                    yaw_ = cw_yaw()
+                    if cw_s["c"] >= 0:
+                        cw_s["prev"] = dict(cw_s["end"])
+                        cw_s["n_done"] += 1
+                    tgt_ = None
+                    if cw.get("to") is not None:
+                        dv_ = np.array(cw["to"], float) - com[:2]
+                        dist_ = float(np.linalg.norm(dv_))
+                        tgt_ = math.atan2(dv_[1], dv_[0])
+                        if dist_ <= cw.get("r_stop", 0.2):
+                            cw_s["stop"] = "reached"
+                    elif cw.get("heading") is not None:
+                        tgt_ = math.radians(cw["heading"])
+                    if cw_s["n_done"] >= cw.get("n", 5) and cw_s["stop"] is None:
+                        cw_s["stop"] = "cycles"
+                    e_h = 0.0 if tgt_ is None else (tgt_ - yaw_ + math.pi) % (2 * math.pi) - math.pi
+                    u_ = min(max(cw.get("k_turn", 0.0) * e_h, -cw.get("u_max", 0.8)), cw.get("u_max", 0.8))
+                    span_ = cw["s1"] - cw["s0"]
+                    cw_s["end"] = dict(L=cw["s0"] + span_ * (1.0 - max(u_, 0.0)), R=cw["s0"] + span_ * (1.0 - max(-u_, 0.0)))   # u > 0: turn left
+                    cw_s["c"], cw_s["u"] = c_, u_
+                    cw_s["log"].append(dict(t=round(t, 3), com=[round(float(v_), 3) for v_ in com[:2]], yaw=round(math.degrees(yaw_), 2),
+                                            err=round(math.degrees(e_h), 2), u=round(u_, 3)))
+                if cw_s["stop"]:
+                    done = True
+                    q = q_prev
+                else:
+                    tau_ = tp - c_ * cw_Tc
+                    q = q_prev.copy()
+                    for tag_ in ("FL", "FR", "HL", "HR"):
+                        sw_, st_ = cw_side(tag_[1], tau_, c_ == 0)
+                        q[mc.ix[(tag_, "sweep")]] = math.radians(sw_) * (-1.0 if tag_[1] == "R" else 1.0)
+                        q[mc.ix[(tag_, "stroke")]] = math.radians(st_)
+                        q[mc.ix[(tag_, "feather")]] = math.radians(cw.get("fe", 0.0))
+                    if c_ == 0 and tau_ < cw_T[0]:             # from the pose it was in (wings raised) into the first reach
+                        q = q_from + (q - q_from) * P2._smooth(tau_ / cw_T[0])
+            elif kind == "taxi":
+                rmp = P2._smooth(tp / tx_ramp)
+                osc = P2._smooth(tp * cfg["f"] / 3.0) * (1.0 - P2._smooth((tp - tx_T) / tx_out) if tp > tx_T else 1.0)
+                law.amp_fix = ph["amp"]
+                law.P["psi0"] = rmp * ph.get("psi0", 0.0)
+                law.step()
+                q, qd = law.targets(osc=osc)
+                qd = qd * osc
+                q = q_from + (q - q_from) * P2._smooth(tp / 0.3)
+                if tx_ramp + 1.0 <= tp <= tx_T:                # read from 1 s after the ramp to the stroke-out
+                    if tx["com_a"] is None:
+                        tx["com_a"], tx["t_a"] = com.tolist(), t
+                    tx["com_b"], tx["t_b"] = com.tolist(), t
+                    cl_ = float(mc.contact_load()) if d.ncon else 0.0
+                    tx["n"] += 1
+                    tx["load"] += cl_
+                    if cl_ > 0:
+                        tx["ncon"] += 1
+                        tx["air"] = 0
+                    else:
+                        tx["air"] += 1
+                        tx["air_max"] = max(tx["air_max"], tx["air"])
+                    tx["z_max"] = max(tx["z_max"], float(com[2]) - float(mc.env.ground_height(float(com[0]))) - tx["off"])
+                done = tp >= tx_T + tx_out + tx_after
                 if d.xmat[mc.hull].reshape(3, 3)[2, 2] < 0.0:
                     abort = dict(t=t, why="inverted", phase=pi)
             elif kind == "swim":
@@ -476,17 +813,53 @@ def mission4(job) -> dict:
                     T5.set_fill(mc, mc.fill + step, eps=tank_eps + trim["e"])
             # ---- step
             mc.step(q, qd)
+            if film and f_wake is not None and getattr(s, "last_state", None) and k % 20 == 0:
+                f_wake.update(s, d, mc.t, 20 * dt)
+            if film and mc.t >= f_next:
+                key_ = sub if kind == "fly" and sub else kind
+                if kind == "fly" and sub == "catch" and t - ct["t"] > 1.0:
+                    key_ = "pose"
+                sp_ = f_speed.get(key_, 2.0)
+                f_next = mc.t + 0.04 * sp_
+                c_ = mc.com()
+                f_cam.lookat[:] = f_cam.lookat + 0.25 * (c_ - f_cam.lookat) if np.linalg.norm(c_ - f_cam.lookat) < 1.0 else c_
+                f_r.update_scene(d, f_cam, f_opt)
+                if f_wake is not None and getattr(s, "last_state", None):
+                    _add_wake_geoms(f_r.scene, f_wake)
+                    ls_ = s.last_state
+                    Fs_ = film.get("force_scale", 0.25)        # m of arrow per newton
+                    for i_ in range(len(ls_["pos"])):
+                        fv_ = np.asarray(ls_["force"][i_], float)
+                        fn_ = float(np.linalg.norm(fv_))
+                        if fn_ < film.get("force_min", 0.03) or f_r.scene.ngeom >= f_r.scene.maxgeom:
+                            continue
+                        z_ = fv_ / fn_
+                        x_ = np.cross(z_, [0.0, 0.0, 1.0] if abs(z_[2]) < 0.9 else [1.0, 0.0, 0.0])
+                        x_ /= np.linalg.norm(x_)
+                        mat_ = np.stack([x_, np.cross(z_, x_), z_], axis=1).flatten()
+                        mc.mj.mjv_initGeom(f_r.scene.geoms[f_r.scene.ngeom], mc.mj.mjtGeom.mjGEOM_ARROW, np.array([0.006, 0.006, min(fn_ * Fs_, 0.8)]),
+                                           np.asarray(ls_["pos"][i_], float), mat_, np.array([1.0, 0.95, 0.2, 0.9], dtype=np.float32))
+                        f_r.scene.ngeom += 1
+                im_ = Image.fromarray(f_r.render())
+                ImageDraw.Draw(im_).text((14, 12), f"{job['id']}   t {mc.t:6.1f} s   {key_ if kind != 'fly' else 'fly: ' + key_}   speed x{sp_:g}   "
+                                                   f"CoM x {c_[0]:.1f} y {c_[1]:.1f} z {c_[2]:.2f} m", fill=(255, 255, 255))
+                if callable(film.get("caption")):               # film_t5e.py: its own text under the same frame
+                    im_ = film["caption"](im_, dict(phase=pi, kind=kind, sub=sub if kind == "fly" else None, t=mc.t, speed=sp_, com=c_))
+                f_w.append_data(np.asarray(im_))
+                f_n += 1
             q_prev = q
             k += 1
-            af = np.abs(d.actuator_force[mc.aid])
-            if af.max() > spike_thr and len(spikes) < 40 and (not spikes or mc.t - spikes[-1]["t"] > 0.02):
+            af = np.abs(mc.tau)
+            if len(spikes) < 40 and af.max() > spike_thr and (not spikes or mc.t - spikes[-1]["t"] > 0.02):
                 n_ = int(af.argmax())
-                spikes.append(dict(t=round(mc.t, 4), phase=pi, joint=int(n_), role=str(mc.role[n_]), tau=float(d.actuator_force[mc.aid][n_]),
+                spikes.append(dict(t=round(mc.t, 4), phase=pi, joint=int(n_), role=str(mc.role[n_]), tau=float(mc.tau[n_]),
                                    q=float(d.qpos[mc.qad][n_]), qd=float(d.qvel[mc.dof][n_]), q_target=float(q[n_]),
-                                   at_limit=bool(mc.at_limit[n_] > at_prev[n_]), sub=sub if kind == "fly" else None))
-            at_prev = mc.at_limit.copy()
-            for r_ in roles:
-                st["tq"][r_] = max(st["tq"][r_], float(af[mc.role == r_].max()))
+                                   at_limit=bool(mc.lim[n_]), sub=sub if kind == "fly" else None))
+            dE_ = mc.dE                                        # electrical, copper loss in it (mission.step)
+            aN += dE_
+            aC += dE_ - mc.dS
+            aD += np.maximum(dE_, 0.0)                         # nothing given back by a motor that is driven
+            np.maximum(aT, af, out=aT)
             if s.diag.clamped:
                 st["clamped"] += 1
                 clamped_total += 1
@@ -505,6 +878,51 @@ def mission4(job) -> dict:
                         st["contact_float"] = max(st["contact_float"], cl)
                     if any(int(m.geom_bodyid[g]) != 0 and g not in wing_geoms and g not in float_geoms for g in gs):
                         st["contact_other"] = max(st["contact_other"], cl)
+            if gr is not None:                                 # P2c: what stands on the ground, each step
+                fw_ = fs_ = 0.0
+                for i in range(d.ncon):
+                    con = d.contact[i]
+                    b1, b2 = int(m.geom_bodyid[con.geom1]), int(m.geom_bodyid[con.geom2])
+                    if (b1 == 0) == (b2 == 0):
+                        continue
+                    mc.mj.mj_contactForce(m, d, i, _ft)
+                    fz_ = abs(_ft[0] * con.frame[2])
+                    if int(con.geom1) in wing_geoms or int(con.geom2) in wing_geoms:
+                        fw_ += fz_
+                    else:
+                        fs_ += fz_
+                if (fw_ + fs_ > 0) and gr["air"] > 0 or (fw_ + fs_ > 0 and gr["n"] == 0):     # a touch after time off the ground: how fast
+                    if len(gr["touches"]) < 12:                                                # the touching point closes on it
+                        for i in range(d.ncon):
+                            con = d.contact[i]
+                            b1, b2 = int(m.geom_bodyid[con.geom1]), int(m.geom_bodyid[con.geom2])
+                            if (b1 == 0) == (b2 == 0):
+                                continue
+                            gb_ = int(con.geom2) if b1 == 0 else int(con.geom1)
+                            jp_ = np.zeros((3, m.nv))
+                            mc.mj.mj_jac(m, d, jp_, None, con.pos, int(m.geom_bodyid[gb_]))
+                            v_ = jp_ @ d.qvel
+                            nn_ = np.array(con.frame[:3])
+                            vn_ = float(v_ @ nn_)
+                            gr["touches"].append(dict(t=round(mc.t, 4), geom=mc.mj.mj_id2name(m, mc.mj.mjtObj.mjOBJ_GEOM, gb_), v_n=round(abs(vn_), 3),
+                                                      v_t=round(float(np.linalg.norm(v_ - vn_ * nn_)), 3), after_air_s=round(gr["air"] * dt, 4)))
+                            break
+                gr["pk_wing"] = max(gr["pk_wing"], fw_)
+                gr["pk_skid"] = max(gr["pk_skid"], fs_)
+                gr["n"] += 1
+                gr["wing"] += fw_
+                gr["skid"] += fs_
+                gr["peak"] = max(gr["peak"], fw_ + fs_)
+                if fw_ + fs_ > 0:
+                    gr["ncon"] += 1
+                    gr["air"] = 0
+                else:
+                    gr["air"] += 1
+                    gr["air_max"] = max(gr["air_max"], gr["air"])
+                if k % 200 == 0:
+                    wl_ = sorted(wing_geoms)
+                    gr["ww_min"] = min(gr["ww_min"], min(mc.mj.mj_geomDistance(m, d, wl_[i], wl_[j], 1.0, _ft)
+                                                         for i in range(len(wl_)) for j in range(i + 1, len(wl_))))
             if k % 200 == 0:
                 st["clear_hull_min"] = min(st.get("clear_hull_min", 9.0), min(mc.mj.mj_geomDistance(m, d, ga, gb, 1.0, _ft) for ga in surf_geoms_w for gb in hull_geoms))
                 st["clear_min"] = min(st.get("clear_min", 9.0), min(mc.mj.mj_geomDistance(m, d, ga, gb, 1.0, _ft) for ga in surf_geoms for gb in fixed_geoms))
@@ -528,11 +946,18 @@ def mission4(job) -> dict:
                 abort = dict(t=mc.t, why="qacc", phase=pi)
             if abort or mc.t >= t_end:
                 done = True
+        st.update(E_net=float(aN.sum()), E_copper=float(aC.sum()), E_draw=float(aD.sum()), tq={r_: float(aT[mc.role == r_].max()) for r_ in roles},
+                  E_draw_role={r_: float(aD[mc.role == r_].sum()) for r_ in roles}, E_copper_role={r_: float(aC[mc.role == r_].sum()) for r_ in roles})
         if kind == "surface" and bal.get("mode") == "heave":
             st["heave_stage_end"] = bal["stage"]
             st["rest"] = ev.get("rest")
         st.update(t1=mc.t, com1=mc.com().tolist(), att1=list(att()), fill1=mc.fill, vel1=d.qvel[:3].tolist(),
                   wet1=P2._wet(mc)[1])
+        if gr is not None and gr["n"]:
+            W_ = mc.mass * G
+            st["ground"] = dict(contact_frac=gr["ncon"] / gr["n"], wing_mean_W=gr["wing"] / gr["n"] / W_, skid_mean_W=gr["skid"] / gr["n"] / W_,
+                                peak_W=gr["peak"] / W_, air_max_s=gr["air_max"] * dt, wing_wing_min=gr["ww_min"],
+                                peak_wing_W=gr["pk_wing"] / W_, peak_skid_W=gr["pk_skid"] / W_, touches=gr["touches"])
         if kind == "fly" and not still:
             hz, hxy = np.array(hold["z"]), np.array(hold["xy"])
             st.update(sub_end=sub, hold_s_done=(mc.t - t_hold if sub == "hold" else hold_s) if t_hold is not None else 0.0,
@@ -541,6 +966,16 @@ def mission4(job) -> dict:
                       hold_tilt_max_deg=float(np.degrees(np.arccos(np.clip(min(hold["up"]), -1, 1)))) if len(hz) else None,
                       x2_share=(x2k / x2n) if x2n else 0.0, law_sat=law.sat / max(law.n_upd, 1),
                       law_clip=getattr(law, "n_clip", 0) / max(getattr(law, "n_t", 1), 1), inertia=I.tolist(), law_rng=getattr(law, "rng", None))
+        if kind == "crawl" and not still:
+            st["crawl"] = dict(stop=cw_s["stop"], cycles=cw_s["n_done"], log=cw_s["log"], yaw1=math.degrees(cw_yaw()))
+        if kind == "taxi" and not still and tx["n"]:
+            R0_ = law.R_ref
+            fwd = np.array([R0_[0, 0], R0_[1, 0]]) / max(float(np.hypot(R0_[0, 0], R0_[1, 0])), 1e-9)     # the nose's ground direction at the start
+            dxy = np.array(tx["com_b"][:2]) - np.array(tx["com_a"][:2])
+            Tw_ = max(tx["t_b"] - tx["t_a"], 1e-9)
+            st.update(taxi=dict(window_s=Tw_, v_fwd=float(dxy @ fwd) / Tw_, v_left=float(dxy @ np.array([-fwd[1], fwd[0]])) / Tw_,
+                                contact_frac=tx["ncon"] / tx["n"], air_max_s=tx["air_max"] * dt, load_mean_W=tx["load"] / tx["n"],
+                                rise_max_m=tx["z_max"], fwd=fwd.tolist(), law_sat=law.sat / max(law.n_upd, 1)))
         if kind == "swim" and not still:
             a = np.array(sw_v)
             nbw = 1.0 / fw
@@ -557,6 +992,9 @@ def mission4(job) -> dict:
         phases_out.append(st)
         if abort or mc.t >= t_end:
             break
+    if film:
+        f_w.close()
+        job = dict(job, film=dict(film, frames=f_n))
     tq = {r: max(p["tq"][r] for p in phases_out) for r in roles}
     fly_ph = [p for p in phases_out if p["kind"] == "fly" and "x2_share" in p]
     R = d.xmat[mc.hull].reshape(3, 3)
@@ -572,6 +1010,8 @@ def mission4(job) -> dict:
                trace_cols="t x y z vz roll pitch yaw fill phase wet_main contact_W clamped_cum amp" + (" buoy_N added_mass_kg Fz_fluid_N mass_kg dof_damp_sum dof_damp_hull_max" if job.get("xtrace") else ""),
                trace=tr, spikes=spikes,
                wall_s=round(time.time() - t_wall, 1))
+    row["fluid_execution"] = s.execution_stats()
+    row["inflow_resets"] = flow_resets
     row["summary"] = [dict(k=p["kind"], t=round(p["t1"] - p["t0"], 1), z=round(p["com1"][2], 2), att=[round(v, 1) for v in p["att1"]],
                            fill=round(p["fill1"], 2), cl=p["clamped"], wet=p["wet_main_max"],
                            **({"hold": p.get("hold_z_rel"), "sub": p.get("sub_end"), "drift": p.get("hold_drift_m")} if p["kind"] == "fly" else {}),
@@ -599,7 +1039,15 @@ def _dispatch(job):
 
 
 def run(jobs, n, out=OUT):
-    with mp.get_context("spawn").Pool(min(n, 4)) as pool:
+    cap = int(os.environ.get("DYTISCIDAE_T5E_MAX_WORKERS", "4"))
+    if n < 1 or cap < 1:
+        raise ValueError("worker request and DYTISCIDAE_T5E_MAX_WORKERS must be positive")
+    jobs = list(jobs)
+    workers = min(n, cap, len(jobs))
+    print(f"T5e jobs={len(jobs)} requested={n} cap={cap} workers={workers}", file=sys.stderr)
+    if not workers:
+        return
+    with mp.get_context("spawn").Pool(workers) as pool:
         for r in pool.imap_unordered(_dispatch, jobs, chunksize=1):
             with open(out, "a") as fh:
                 fh.write(json.dumps(r, default=float) + "\n")

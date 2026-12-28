@@ -1,0 +1,1806 @@
+{
+"made": "2026-12-26",
+"where": "Modal volume dytiscidae-field, /results_1226",
+"files": [
+{
+"path": "2d_flight/free-flight-219-and-196.mp4",
+"bytes": 3780003,
+"sha256": "8677185e2cc87cd5",
+"written": "2026-12-22 23:25"
+},
+{
+"path": "F3D 對已知答案的誤差表.csv",
+"bytes": 679,
+"sha256": "01da71f82e049497",
+"written": "2026-12-23 14:33"
+},
+{
+"path": "attitude3/alcid_12_reference.json",
+"bytes": 4694,
+"sha256": "1049189bf5b869a5",
+"written": "2026-12-24 19:49"
+},
+{
+"path": "attitude3/alcid_12_w025.json",
+"bytes": 4385,
+"sha256": "b1a8cf4ca4cb356b",
+"written": "2026-12-24 18:33"
+},
+{
+"path": "attitude3/alcid_12_w05.json",
+"bytes": 4382,
+"sha256": "0215663bbcb1f46f",
+"written": "2026-12-24 18:23"
+},
+{
+"path": "attitude3/alcid_12_w10.json",
+"bytes": 4374,
+"sha256": "de24ce40697feb0c",
+"written": "2026-12-24 18:17"
+},
+{
+"path": "attitude3/alcid_16.json",
+"bytes": 4369,
+"sha256": "bfd4988f4d908039",
+"written": "2026-12-24 18:42"
+},
+{
+"path": "attitude3/butterfly_16.json",
+"bytes": 4384,
+"sha256": "6949861e39b8736b",
+"written": "2026-12-24 18:59"
+},
+{
+"path": "attitude3/card1/driver.log",
+"bytes": 2757,
+"sha256": "a322d3efa379735b",
+"written": "2026-12-24 20:00"
+},
+{
+"path": "attitude3/card1/held_0.json",
+"bytes": 62417,
+"sha256": "4beaf31a66fc3c63",
+"written": "2026-12-24 20:00"
+},
+{
+"path": "attitude3/card1/held_0.log",
+"bytes": 1498,
+"sha256": "108c4d1188b27ac7",
+"written": "2026-12-24 20:00"
+},
+{
+"path": "attitude3/card1/held_1.json",
+"bytes": 45272,
+"sha256": "3a3375b385c5e249",
+"written": "2026-12-24 19:59"
+},
+{
+"path": "attitude3/card1/held_1.log",
+"bytes": 1390,
+"sha256": "bf92875619ee939a",
+"written": "2026-12-24 19:59"
+},
+{
+"path": "attitude3/card1/held_2.json",
+"bytes": 45213,
+"sha256": "ee425fbffdb9bb7d",
+"written": "2026-12-24 19:59"
+},
+{
+"path": "attitude3/card1/held_2.log",
+"bytes": 1462,
+"sha256": "26627de04a6dfded",
+"written": "2026-12-24 19:59"
+},
+{
+"path": "attitude3/card1/rows.json",
+"bytes": 152842,
+"sha256": "dc1a593bceac9c25",
+"written": "2026-12-24 20:00"
+},
+{
+"path": "attitude3/card1/rows_own_up.json",
+"bytes": 15347,
+"sha256": "7985fa66a1048a12",
+"written": "2026-12-26 15:15"
+},
+{
+"path": "attitude3/card1/same.json",
+"bytes": 9289,
+"sha256": "d20c3dc894b3bb83",
+"written": "2026-12-24 19:56"
+},
+{
+"path": "attitude3/card1/same.log",
+"bytes": 784,
+"sha256": "317b2c281b2eea96",
+"written": "2026-12-24 19:56"
+},
+{
+"path": "attitude3/card1/stages.json",
+"bytes": 453,
+"sha256": "17e25b9db72f8292",
+"written": "2026-12-24 20:00"
+},
+{
+"path": "attitude3/rows.json",
+"bytes": 4366,
+"sha256": "3c4b6b9ee4616248",
+"written": "2026-12-24 19:02"
+},
+{
+"path": "capf48/free.json",
+"bytes": 1653,
+"sha256": "0fa7941399c4a56b",
+"written": "2026-12-23 14:08"
+},
+{
+"path": "capf72/free.json",
+"bytes": 1648,
+"sha256": "d275afa709fb3a7b",
+"written": "2026-12-23 14:08"
+},
+{
+"path": "capf96/free.json",
+"bytes": 1646,
+"sha256": "8ddc1c22f50db765",
+"written": "2026-12-23 14:08"
+},
+{
+"path": "card3/bests72c.json",
+"bytes": 20183,
+"sha256": "9877e51de38048ec",
+"written": "2026-12-23 21:43"
+},
+{
+"path": "card3/bests72c.log",
+"bytes": 4382,
+"sha256": "39819ad1e5d7e476",
+"written": "2026-12-23 21:43"
+},
+{
+"path": "card3/bests72c_against_afternoon.csv",
+"bytes": 6620,
+"sha256": "a88d95a720ae4b83",
+"written": "2026-12-23 21:48"
+},
+{
+"path": "card3/cap72.log",
+"bytes": 1049,
+"sha256": "97cafc1c1d5d2502",
+"written": "2026-12-23 21:43"
+},
+{
+"path": "card3/k14.json",
+"bytes": 5560,
+"sha256": "1f83b396b047fc8b",
+"written": "2026-12-23 21:43"
+},
+{
+"path": "card3/k14.log",
+"bytes": 1207,
+"sha256": "b5610408949c0865",
+"written": "2026-12-23 21:43"
+},
+{
+"path": "card3/k14_keep.log",
+"bytes": 706,
+"sha256": "4a6cd9c14be78d8f",
+"written": "2026-12-23 21:43"
+},
+{
+"path": "card3/k14_kept.json",
+"bytes": 3305,
+"sha256": "a9ce6f771757de3f",
+"written": "2026-12-23 21:43"
+},
+{
+"path": "card3/room72.json",
+"bytes": 2700,
+"sha256": "9bb1311d5e5d035b",
+"written": "2026-12-23 21:43"
+},
+{
+"path": "card3/room72.log",
+"bytes": 2557,
+"sha256": "419c97908fa77685",
+"written": "2026-12-23 21:43"
+},
+{
+"path": "card3/same.log",
+"bytes": 726,
+"sha256": "2add4b5026e7f5d5",
+"written": "2026-12-23 21:43"
+},
+{
+"path": "card3/same_card.npz",
+"bytes": 535638,
+"sha256": "207d713b7307fd82",
+"written": "2026-12-23 21:43"
+},
+{
+"path": "card3/sheets_of_the_bests_72.csv",
+"bytes": 3176,
+"sha256": "3452f68c33e527cf",
+"written": "2026-12-23 21:52"
+},
+{
+"path": "card3b/cap.log",
+"bytes": 4416,
+"sha256": "d729ef454315507b",
+"written": "2026-12-23 23:24"
+},
+{
+"path": "card3b/cap72c.json",
+"bytes": 9537,
+"sha256": "d5a421b857202716",
+"written": "2026-12-23 23:24"
+},
+{
+"path": "card3b/cap72c.log",
+"bytes": 2363,
+"sha256": "79c837a69a582d9e",
+"written": "2026-12-23 23:24"
+},
+{
+"path": "card3b/cap72f.json",
+"bytes": 9441,
+"sha256": "53bbd02483eb87fe",
+"written": "2026-12-23 23:24"
+},
+{
+"path": "card3b/cap72f.log",
+"bytes": 3254,
+"sha256": "9a4a1619f294b9db",
+"written": "2026-12-23 23:24"
+},
+{
+"path": "card3b/cap96f.json",
+"bytes": 2913,
+"sha256": "4afffe5a0ee355f1",
+"written": "2026-12-23 23:24"
+},
+{
+"path": "card3b/cap96f.log",
+"bytes": 1685,
+"sha256": "8fa55f008964a49f",
+"written": "2026-12-23 23:24"
+},
+{
+"path": "card3b/cap_six_starts.csv",
+"bytes": 4584,
+"sha256": "04cccdf80f8dac8b",
+"written": "2026-12-23 23:28"
+},
+{
+"path": "card3b/clock72.json",
+"bytes": 21779,
+"sha256": "044d697d7361f34b",
+"written": "2026-12-23 23:24"
+},
+{
+"path": "card3b/clock72.log",
+"bytes": 2270,
+"sha256": "4586472423934a4b",
+"written": "2026-12-23 23:24"
+},
+{
+"path": "card3b/clock72_by_design.csv",
+"bytes": 9207,
+"sha256": "47be4f7aa9c1c15d",
+"written": "2026-12-23 23:28"
+},
+{
+"path": "card3b/clock72_by_kernel.csv",
+"bytes": 1890,
+"sha256": "5b01903e9857e729",
+"written": "2026-12-23 23:28"
+},
+{
+"path": "card3b/coupled.log",
+"bytes": 1811,
+"sha256": "cf1426fdc11c4447",
+"written": "2026-12-23 23:24"
+},
+{
+"path": "card3b/which_preconditioner_72.csv",
+"bytes": 2010,
+"sha256": "d4948282704b9956",
+"written": "2026-12-23 23:38"
+},
+{
+"path": "card3c/bests72d.json",
+"bytes": 20241,
+"sha256": "69d5cb2722f56149",
+"written": "2026-12-23 23:59"
+},
+{
+"path": "card3c/bests72d.log",
+"bytes": 4374,
+"sha256": "a394f17b3daa6ea2",
+"written": "2026-12-23 23:59"
+},
+{
+"path": "card3c/bests72d_against_inverse_for_all.csv",
+"bytes": 4759,
+"sha256": "fc79602b8f3c16cb",
+"written": "2026-12-24 00:00"
+},
+{
+"path": "card3c/clock72b.json",
+"bytes": 9136,
+"sha256": "c4617397f10af7f2",
+"written": "2026-12-23 23:59"
+},
+{
+"path": "card3c/clock72b.log",
+"bytes": 1936,
+"sha256": "f93cdda3a5a854fa",
+"written": "2026-12-23 23:59"
+},
+{
+"path": "card3c/coupled2.log",
+"bytes": 1405,
+"sha256": "3da20bcb14deac77",
+"written": "2026-12-23 23:59"
+},
+{
+"path": "card3c/k15.json",
+"bytes": 5557,
+"sha256": "5e3608a00b647024",
+"written": "2026-12-23 23:59"
+},
+{
+"path": "card3c/k15.log",
+"bytes": 1207,
+"sha256": "cd35436933fda2b0",
+"written": "2026-12-23 23:59"
+},
+{
+"path": "card3c/k15_kept.json",
+"bytes": 3302,
+"sha256": "69a7f37e61a97901",
+"written": "2026-12-23 23:59"
+},
+{
+"path": "card3c/same2.log",
+"bytes": 727,
+"sha256": "6a7b40a115a651bb",
+"written": "2026-12-23 23:59"
+},
+{
+"path": "cross3/bars/bar1.json",
+"bytes": 456,
+"sha256": "eb32c9891e44a7a9",
+"written": "2026-12-24 08:18"
+},
+{
+"path": "cross3/bars/bar2.json",
+"bytes": 429,
+"sha256": "8d7ec2d75780414a",
+"written": "2026-12-24 08:02"
+},
+{
+"path": "cross3/bars/bar2_two_whole_boxes.json",
+"bytes": 269,
+"sha256": "ed1fc3ce65fbfafd",
+"written": "2026-12-24 08:14"
+},
+{
+"path": "cross3/bars/bar3.json",
+"bytes": 1793,
+"sha256": "8701a38923535885",
+"written": "2026-12-24 08:16"
+},
+{
+"path": "cross3/bars/bar4.json",
+"bytes": 799,
+"sha256": "563bba184ce8676e",
+"written": "2026-12-24 08:06"
+},
+{
+"path": "cross3/bars/bar5.json",
+"bytes": 374,
+"sha256": "9bbc89d655197581",
+"written": "2026-12-24 08:08"
+},
+{
+"path": "cross3/bars/bar6.json",
+"bytes": 848,
+"sha256": "61296d36ad99fe04",
+"written": "2026-12-24 08:25"
+},
+{
+"path": "cross3/bars/bar8.json",
+"bytes": 2561,
+"sha256": "e8f1a10b59983882",
+"written": "2026-12-24 08:01"
+},
+{
+"path": "cross3/bars/bar9.json",
+"bytes": 1625,
+"sha256": "927296ed73f59135",
+"written": "2026-12-24 08:22"
+},
+{
+"path": "cross3/card/ashore.log",
+"bytes": 2141,
+"sha256": "8116cf431639dcda",
+"written": "2026-12-24 13:44"
+},
+{
+"path": "cross3/card/done",
+"bytes": 2,
+"sha256": "4355a46b19d348dc",
+"written": "2026-12-24 13:34"
+},
+{
+"path": "cross3/card/done2",
+"bytes": 2,
+"sha256": "9a271f2a916b0b6e",
+"written": "2026-12-24 13:44"
+},
+{
+"path": "cross3/card/driver.log",
+"bytes": 595,
+"sha256": "a16bb487dd908bfd",
+"written": "2026-12-24 13:44"
+},
+{
+"path": "cross3/card/film/half-turn_32_0.json",
+"bytes": 398913,
+"sha256": "d60422398cf1d51d",
+"written": "2026-12-24 13:40"
+},
+{
+"path": "cross3/card/film/half-turn_32_0.npz",
+"bytes": 1385009,
+"sha256": "bda3e85cc559443d",
+"written": "2026-12-24 13:40"
+},
+{
+"path": "cross3/card/film/mirror-y+mirror-z_32_3.json",
+"bytes": 345316,
+"sha256": "40572067b01de644",
+"written": "2026-12-24 13:44"
+},
+{
+"path": "cross3/card/film/mirror-y+mirror-z_32_3.npz",
+"bytes": 541193,
+"sha256": "0eb9856f23724f79",
+"written": "2026-12-24 13:44"
+},
+{
+"path": "cross3/card/film/mirror-y_32_1.json",
+"bytes": 2339277,
+"sha256": "b64cbf6e1d276c5a",
+"written": "2026-12-24 13:41"
+},
+{
+"path": "cross3/card/film/mirror-y_32_1.npz",
+"bytes": 3256634,
+"sha256": "80aede2fa1b4e9a0",
+"written": "2026-12-24 13:41"
+},
+{
+"path": "cross3/card/film/mirror-y_32_2.json",
+"bytes": 1618163,
+"sha256": "90a791d11ea648fa",
+"written": "2026-12-24 13:43"
+},
+{
+"path": "cross3/card/film/mirror-y_32_2.npz",
+"bytes": 2940800,
+"sha256": "717152b16e3ce77a",
+"written": "2026-12-24 13:43"
+},
+{
+"path": "cross3/card/first_pass_no_limit.mp4",
+"bytes": 3828704,
+"sha256": "f9f784443334b148",
+"written": "2026-12-24 14:43"
+},
+{
+"path": "cross3/card/first_pass_no_limit_1.jpg",
+"bytes": 159166,
+"sha256": "6206890a5783e914",
+"written": "2026-12-24 14:43"
+},
+{
+"path": "cross3/card/first_pass_no_limit_10.jpg",
+"bytes": 153314,
+"sha256": "8749bf896b77e25f",
+"written": "2026-12-24 14:43"
+},
+{
+"path": "cross3/card/first_pass_no_limit_2.jpg",
+"bytes": 151621,
+"sha256": "1192e84eca1677b8",
+"written": "2026-12-24 14:43"
+},
+{
+"path": "cross3/card/first_pass_no_limit_3.jpg",
+"bytes": 161701,
+"sha256": "02d1791e429fb7c1",
+"written": "2026-12-24 14:43"
+},
+{
+"path": "cross3/card/first_pass_no_limit_4.jpg",
+"bytes": 163335,
+"sha256": "c73a47d2186a087d",
+"written": "2026-12-24 14:43"
+},
+{
+"path": "cross3/card/first_pass_no_limit_5.jpg",
+"bytes": 175213,
+"sha256": "863e52c9cb8bcce8",
+"written": "2026-12-24 14:43"
+},
+{
+"path": "cross3/card/first_pass_no_limit_6.jpg",
+"bytes": 174384,
+"sha256": "26c47586af5c2c47",
+"written": "2026-12-24 14:43"
+},
+{
+"path": "cross3/card/first_pass_no_limit_7.jpg",
+"bytes": 159825,
+"sha256": "5382e081d246ae9c",
+"written": "2026-12-24 14:43"
+},
+{
+"path": "cross3/card/first_pass_no_limit_8.jpg",
+"bytes": 158905,
+"sha256": "94233ad92be9abd8",
+"written": "2026-12-24 14:43"
+},
+{
+"path": "cross3/card/first_pass_no_limit_9.jpg",
+"bytes": 148719,
+"sha256": "447cac0d3033e8e0",
+"written": "2026-12-24 14:43"
+},
+{
+"path": "cross3/card/gpu.txt",
+"bytes": 56,
+"sha256": "a4febe633d4025fd",
+"written": "2026-12-24 13:34"
+},
+{
+"path": "cross3/card/k.json",
+"bytes": 5558,
+"sha256": "1de20e4babe5bc48",
+"written": "2026-12-24 13:34"
+},
+{
+"path": "cross3/card/known.log",
+"bytes": 1909,
+"sha256": "c6a6afcf0b724cc2",
+"written": "2026-12-24 13:34"
+},
+{
+"path": "cross3/card/known3_kept.json",
+"bytes": 3303,
+"sha256": "5bef13643b3433ab",
+"written": "2026-12-24 13:34"
+},
+{
+"path": "cross3/card/same.json",
+"bytes": 152,
+"sha256": "b8f24d3e0427198f",
+"written": "2026-12-24 13:38"
+},
+{
+"path": "cross3/card/same.log",
+"bytes": 7728,
+"sha256": "806f233555df20b1",
+"written": "2026-12-24 13:38"
+},
+{
+"path": "cross3/card/search/designs.jsonl",
+"bytes": 14240970,
+"sha256": "51f1b0bf29ba920e",
+"written": "2026-12-24 13:44"
+},
+{
+"path": "cross3/card/search/state.json",
+"bytes": 265896,
+"sha256": "bf4b55432a9a1fed",
+"written": "2026-12-23 07:36"
+},
+{
+"path": "cross3/card/stages.json",
+"bytes": 661,
+"sha256": "b24d58ed72b805d5",
+"written": "2026-12-24 13:44"
+},
+{
+"path": "cross3/card2/ashore.log",
+"bytes": 2111,
+"sha256": "312ae16dce919e75",
+"written": "2026-12-24 15:42"
+},
+{
+"path": "cross3/card2/driver.log",
+"bytes": 693,
+"sha256": "8a84fb9299d86ca7",
+"written": "2026-12-24 15:51"
+},
+{
+"path": "cross3/card2/film/half-turn_32_0.json",
+"bytes": 149616,
+"sha256": "4ca133480cea7227",
+"written": "2026-12-24 15:39"
+},
+{
+"path": "cross3/card2/film/half-turn_32_0.npz",
+"bytes": 498075,
+"sha256": "c7d234184f5f967a",
+"written": "2026-12-24 15:39"
+},
+{
+"path": "cross3/card2/film/mirror-y+mirror-z_32_3.json",
+"bytes": 422291,
+"sha256": "5632d64e04293b27",
+"written": "2026-12-24 15:42"
+},
+{
+"path": "cross3/card2/film/mirror-y+mirror-z_32_3.npz",
+"bytes": 660707,
+"sha256": "4bf5da6e2dd6ef84",
+"written": "2026-12-24 15:42"
+},
+{
+"path": "cross3/card2/film/mirror-y_32_1.json",
+"bytes": 1885828,
+"sha256": "d4c6c4a73842d5b9",
+"written": "2026-12-24 15:40"
+},
+{
+"path": "cross3/card2/film/mirror-y_32_1.npz",
+"bytes": 2095118,
+"sha256": "c12c9048979ed1c0",
+"written": "2026-12-24 15:40"
+},
+{
+"path": "cross3/card2/film/mirror-y_32_2.json",
+"bytes": 1563678,
+"sha256": "66f430285f4f4be1",
+"written": "2026-12-24 15:42"
+},
+{
+"path": "cross3/card2/film/mirror-y_32_2.npz",
+"bytes": 2713646,
+"sha256": "c1e2f8f05d2bd377",
+"written": "2026-12-24 15:42"
+},
+{
+"path": "cross3/card2/gated_32.mp4",
+"bytes": 2698549,
+"sha256": "0707249b8d1e99d6",
+"written": "2026-12-24 15:59"
+},
+{
+"path": "cross3/card2/gated_32_1.jpg",
+"bytes": 172106,
+"sha256": "550a01122b17e745",
+"written": "2026-12-24 15:59"
+},
+{
+"path": "cross3/card2/gated_32_10.jpg",
+"bytes": 173159,
+"sha256": "29b282e0afec4612",
+"written": "2026-12-24 15:59"
+},
+{
+"path": "cross3/card2/gated_32_2.jpg",
+"bytes": 171285,
+"sha256": "af7b9429a514dc7a",
+"written": "2026-12-24 15:59"
+},
+{
+"path": "cross3/card2/gated_32_3.jpg",
+"bytes": 165329,
+"sha256": "b589a306eab89cc6",
+"written": "2026-12-24 15:59"
+},
+{
+"path": "cross3/card2/gated_32_4.jpg",
+"bytes": 167254,
+"sha256": "72bb2585789abaab",
+"written": "2026-12-24 15:59"
+},
+{
+"path": "cross3/card2/gated_32_5.jpg",
+"bytes": 171371,
+"sha256": "0877811f875e5f82",
+"written": "2026-12-24 15:59"
+},
+{
+"path": "cross3/card2/gated_32_6.jpg",
+"bytes": 171369,
+"sha256": "c1de5ce23c7d6873",
+"written": "2026-12-24 15:59"
+},
+{
+"path": "cross3/card2/gated_32_7.jpg",
+"bytes": 176505,
+"sha256": "40fd6a1d2b427f9b",
+"written": "2026-12-24 15:59"
+},
+{
+"path": "cross3/card2/gated_32_8.jpg",
+"bytes": 172214,
+"sha256": "ee9dc084e0ad51b8",
+"written": "2026-12-24 15:59"
+},
+{
+"path": "cross3/card2/gated_32_9.jpg",
+"bytes": 169163,
+"sha256": "64c16ed26f038a0b",
+"written": "2026-12-24 15:59"
+},
+{
+"path": "cross3/card2/same.json",
+"bytes": 145,
+"sha256": "cecc4fa249c072d9",
+"written": "2026-12-24 15:38"
+},
+{
+"path": "cross3/card2/same.log",
+"bytes": 650,
+"sha256": "bb2c21ef43115b3e",
+"written": "2026-12-24 15:38"
+},
+{
+"path": "cross3/card2/search/designs.jsonl",
+"bytes": 14242702,
+"sha256": "400f59eda425b053",
+"written": "2026-12-24 15:42"
+},
+{
+"path": "cross3/card2/search/state.json",
+"bytes": 265896,
+"sha256": "bf4b55432a9a1fed",
+"written": "2026-12-23 07:36"
+},
+{
+"path": "cross3/card2/shore.json",
+"bytes": 22933,
+"sha256": "d7a5ccdc6eb4f42a",
+"written": "2026-12-24 15:51"
+},
+{
+"path": "cross3/card2/shore.json.part",
+"bytes": 25991,
+"sha256": "cc270dc4ba39ba4c",
+"written": "2026-12-24 15:51"
+},
+{
+"path": "cross3/card2/shore.log",
+"bytes": 6052,
+"sha256": "70ccda995dc67049",
+"written": "2026-12-24 15:51"
+},
+{
+"path": "cross3/card2/stages.json",
+"bytes": 759,
+"sha256": "23f3f18953533770",
+"written": "2026-12-24 15:51"
+},
+{
+"path": "cross3/final/bar2.json",
+"bytes": 429,
+"sha256": "35f227dee928146e",
+"written": "2026-12-24 10:40"
+},
+{
+"path": "cross3/final/bar4.json",
+"bytes": 799,
+"sha256": "631e88698afdadab",
+"written": "2026-12-24 10:35"
+},
+{
+"path": "cross3/final/bar5.json",
+"bytes": 374,
+"sha256": "39ecc7da45ebcb6a",
+"written": "2026-12-24 10:30"
+},
+{
+"path": "cross3/final/bar6.json",
+"bytes": 856,
+"sha256": "cf6efca0a338635f",
+"written": "2026-12-24 10:29"
+},
+{
+"path": "cross3/final/bar7.json",
+"bytes": 331,
+"sha256": "4ecbd43721d8e25f",
+"written": "2026-12-24 11:04"
+},
+{
+"path": "cross3/final/bar8.json",
+"bytes": 2560,
+"sha256": "8a6819becfbf32c3",
+"written": "2026-12-24 10:32"
+},
+{
+"path": "cross3/regime_entry.py",
+"bytes": 1664,
+"sha256": "1b3025fd5db18467",
+"written": "2026-12-24 07:35"
+},
+{
+"path": "cross3/regime_entry_first.log",
+"bytes": 892,
+"sha256": "f363187bac7efa72",
+"written": "2026-12-24 07:35"
+},
+{
+"path": "cross3/regime_rest.json",
+"bytes": 643,
+"sha256": "47800a0993167a48",
+"written": "2026-12-24 07:35"
+},
+{
+"path": "cross3/regime_rest.py",
+"bytes": 1419,
+"sha256": "1d673bde3bd262e4",
+"written": "2026-12-24 07:35"
+},
+{
+"path": "cross3/regime_wave.json",
+"bytes": 639,
+"sha256": "d7e718e766e8b4b2",
+"written": "2026-12-24 07:35"
+},
+{
+"path": "cross3/regime_wave.py",
+"bytes": 1566,
+"sha256": "162347da96985b32",
+"written": "2026-12-24 07:35"
+},
+{
+"path": "cross3/same_cpu.npz",
+"bytes": 2470,
+"sha256": "9939b37f19b73a04",
+"written": "2026-12-24 17:31"
+},
+{
+"path": "cross3/same_cpu_before_1224_repairs.npz",
+"bytes": 2457,
+"sha256": "222f4f6f6fe59fd7",
+"written": "2026-12-24 17:31"
+},
+{
+"path": "cross3/same_cpu_old_clock.npz",
+"bytes": 2447,
+"sha256": "f4df3ca952582374",
+"written": "2026-12-24 10:43"
+},
+{
+"path": "cross3/tick/bar4.json",
+"bytes": 799,
+"sha256": "80c6c7213935eab7",
+"written": "2026-12-24 11:55"
+},
+{
+"path": "cross3/tick/bar5.json",
+"bytes": 374,
+"sha256": "7b084714e0ad90c2",
+"written": "2026-12-24 11:56"
+},
+{
+"path": "evo/a/designs.jsonl",
+"bytes": 830596,
+"sha256": "0c3a6fc3c1cbaf60",
+"written": "2026-12-23 06:10"
+},
+{
+"path": "evo/a/state.json",
+"bytes": 110989,
+"sha256": "bec6167bb8e9b57a",
+"written": "2026-12-23 06:10"
+},
+{
+"path": "evo/a.log",
+"bytes": 3760,
+"sha256": "5d374f731b5a6234",
+"written": "2026-12-23 06:10"
+},
+{
+"path": "evo/afresh12.json",
+"bytes": 246818,
+"sha256": "075bbb02b37dd813",
+"written": "2026-12-23 09:16"
+},
+{
+"path": "evo/again16.json",
+"bytes": 99223,
+"sha256": "2aa4bfcf5d9b6c6b",
+"written": "2026-12-23 07:23"
+},
+{
+"path": "evo/again22.json",
+"bytes": 226473,
+"sha256": "0e30e8920c81875b",
+"written": "2026-12-23 07:44"
+},
+{
+"path": "evo/again23.json",
+"bytes": 231642,
+"sha256": "0f850fcdf1f8a9f6",
+"written": "2026-12-23 09:15"
+},
+{
+"path": "evo/again35.json",
+"bytes": 230052,
+"sha256": "c8ca7c1f1044d204",
+"written": "2026-12-23 14:08"
+},
+{
+"path": "evo/again35.log",
+"bytes": 11480,
+"sha256": "1e2d02effe0ba541",
+"written": "2026-12-23 14:08"
+},
+{
+"path": "evo/again51.json",
+"bytes": 230702,
+"sha256": "0d0ce98939d175bc",
+"written": "2026-12-23 14:24"
+},
+{
+"path": "evo/again51.log",
+"bytes": 11003,
+"sha256": "07bd4ac1a95cf9d4",
+"written": "2026-12-23 14:24"
+},
+{
+"path": "evo/again51b.json",
+"bytes": 234992,
+"sha256": "a2123eb511a7ba6d",
+"written": "2026-12-23 18:28"
+},
+{
+"path": "evo/again51b.log",
+"bytes": 11571,
+"sha256": "b4baeed08fe82a0a",
+"written": "2026-12-23 18:28"
+},
+{
+"path": "evo/b/designs.jsonl",
+"bytes": 877630,
+"sha256": "2a7ec1406cb34bb4",
+"written": "2026-12-23 06:09"
+},
+{
+"path": "evo/b/state.json",
+"bytes": 111311,
+"sha256": "18ea8878a92e6070",
+"written": "2026-12-23 06:09"
+},
+{
+"path": "evo/b.log",
+"bytes": 4340,
+"sha256": "08a8fb431ae3ef55",
+"written": "2026-12-23 06:09"
+},
+{
+"path": "evo/c/designs.jsonl",
+"bytes": 14228787,
+"sha256": "9f6acda6a52c6c1a",
+"written": "2026-12-23 07:36"
+},
+{
+"path": "evo/c/state.json",
+"bytes": 265896,
+"sha256": "bf4b55432a9a1fed",
+"written": "2026-12-23 07:36"
+},
+{
+"path": "first/press1.json",
+"bytes": 32355,
+"sha256": "28f6ef90df87cf51",
+"written": "2026-12-23 09:30"
+},
+{
+"path": "first/press1.log",
+"bytes": 3481,
+"sha256": "d198d642d4ffd35c",
+"written": "2026-12-23 09:30"
+},
+{
+"path": "first/press2.json",
+"bytes": 32309,
+"sha256": "870034a4ac987e00",
+"written": "2026-12-23 10:17"
+},
+{
+"path": "first/tune1.json",
+"bytes": 277473,
+"sha256": "057ddb77b0f86191",
+"written": "2026-12-23 06:26"
+},
+{
+"path": "flow3/蝙蝠翼彎曲與壓平的流場.mp4",
+"bytes": 6990214,
+"sha256": "72e3e5a2fd0251af",
+"written": "2026-12-23 09:46"
+},
+{
+"path": "flow3/蝙蝠翼彎曲與壓平的流場.png",
+"bytes": 816388,
+"sha256": "4b06ccb241bccad5",
+"written": "2026-12-23 09:45"
+},
+{
+"path": "free/free.json",
+"bytes": 15887,
+"sha256": "7d81495b91477857",
+"written": "2026-12-23 07:43"
+},
+{
+"path": "free/free.npz",
+"bytes": 100346991,
+"sha256": "361070771c9de6e4",
+"written": "2026-12-23 07:43"
+},
+{
+"path": "free48c/free.json",
+"bytes": 16368,
+"sha256": "ee74a8364b84b4d0",
+"written": "2026-12-23 09:21"
+},
+{
+"path": "free48c/free.npz",
+"bytes": 108212438,
+"sha256": "52500c3d0291bf1d",
+"written": "2026-12-23 09:22"
+},
+{
+"path": "free96/free.json",
+"bytes": 4033,
+"sha256": "7a8966f1c8621ab4",
+"written": "2026-12-23 09:30"
+},
+{
+"path": "free96/free96.log",
+"bytes": 124,
+"sha256": "ecdf474737e1d016",
+"written": "2026-12-23 09:30"
+},
+{
+"path": "free96w/free.json",
+"bytes": 4074,
+"sha256": "f18cbab254cae218",
+"written": "2026-12-23 09:35"
+},
+{
+"path": "free96w/free96w.log",
+"bytes": 1310,
+"sha256": "0d64d029ac9f062b",
+"written": "2026-12-23 09:35"
+},
+{
+"path": "known/k10.json",
+"bytes": 5557,
+"sha256": "37c6db09302feac5",
+"written": "2026-12-23 09:10"
+},
+{
+"path": "known/k11.json",
+"bytes": 5556,
+"sha256": "36379622df82a772",
+"written": "2026-12-23 10:17"
+},
+{
+"path": "known/k12.log",
+"bytes": 704,
+"sha256": "637f6ac3507ec0ad",
+"written": "2026-12-23 14:08"
+},
+{
+"path": "known/k12_kept.json",
+"bytes": 3303,
+"sha256": "b9867b624b338b65",
+"written": "2026-12-23 14:08"
+},
+{
+"path": "known/k13.json",
+"bytes": 5545,
+"sha256": "f4c286ca9a33512d",
+"written": "2026-12-23 16:36"
+},
+{
+"path": "known/k13.log",
+"bytes": 704,
+"sha256": "d85bbcadcd5b5877",
+"written": "2026-12-23 16:36"
+},
+{
+"path": "known/k13_kept.json",
+"bytes": 3302,
+"sha256": "6c30ee87b3e1c167",
+"written": "2026-12-23 16:36"
+},
+{
+"path": "log.md",
+"bytes": 28387,
+"sha256": "bed6443484e53fd5",
+"written": "2026-12-24 09:48"
+},
+{
+"path": "look/bat_best.npz",
+"bytes": 6662289,
+"sha256": "8a34bc03c9aaa018",
+"written": "2026-12-23 09:45"
+},
+{
+"path": "measure3/bests72.json",
+"bytes": 21079,
+"sha256": "d7c2c95493ebbb70",
+"written": "2026-12-23 16:36"
+},
+{
+"path": "measure3/bests72.log",
+"bytes": 4024,
+"sha256": "dfab179da47a64c5",
+"written": "2026-12-23 16:36"
+},
+{
+"path": "measure3/settle96.json",
+"bytes": 11088,
+"sha256": "31fd7dbfe4e9adf1",
+"written": "2026-12-23 16:36"
+},
+{
+"path": "measure3/settle96.log",
+"bytes": 1276,
+"sha256": "2a631e02d54f05a4",
+"written": "2026-12-23 16:36"
+},
+{
+"path": "notebook.ipynb",
+"bytes": 19691320,
+"sha256": "27e4a7c4213377ed",
+"written": "2026-12-24 09:48"
+},
+{
+"path": "observe3/alcid325/alcid_32.npz",
+"bytes": 66539,
+"sha256": "87ba2d20354cc0a0",
+"written": "2026-12-23 14:20"
+},
+{
+"path": "observe3/alcid325/alcid_32.png",
+"bytes": 468992,
+"sha256": "56270bd3d5f9734b",
+"written": "2026-12-23 14:20"
+},
+{
+"path": "observe3/hawkmoth_12.npz",
+"bytes": 29729,
+"sha256": "8e04cdfb57425207",
+"written": "2026-12-23 09:55"
+},
+{
+"path": "observe3/hawkmoth_12.png",
+"bytes": 450130,
+"sha256": "5d050ab8c70cfe61",
+"written": "2026-12-23 09:55"
+},
+{
+"path": "observe3/made_8seeds.json",
+"bytes": 509,
+"sha256": "abc6b77dfcbf09f3",
+"written": "2026-12-23 09:57"
+},
+{
+"path": "observe3/made_tuning_seeds100-107.json",
+"bytes": 1729,
+"sha256": "2d09d81515e6f522",
+"written": "2026-12-23 09:55"
+},
+{
+"path": "observe3/open_hawkmoth_12.json",
+"bytes": 882,
+"sha256": "b7cdebcb48d3837b",
+"written": "2026-12-23 13:53"
+},
+{
+"path": "observe3/pilot48.json",
+"bytes": 1149165,
+"sha256": "893c37d6f8a2db56",
+"written": "2026-12-23 14:24"
+},
+{
+"path": "observe3/pilot48.log",
+"bytes": 4633,
+"sha256": "86d115c94944f788",
+"written": "2026-12-23 14:24"
+},
+{
+"path": "observe3/try_alcid_12.json",
+"bytes": 39564,
+"sha256": "5d8e818775ced3e2",
+"written": "2026-12-23 10:13"
+},
+{
+"path": "observe3/try_bat_12.json",
+"bytes": 110874,
+"sha256": "21412d794def3a25",
+"written": "2026-12-23 13:50"
+},
+{
+"path": "observe3/try_hawkmoth_12.json",
+"bytes": 45137,
+"sha256": "60cb94ac1634b70b",
+"written": "2026-12-23 10:03"
+},
+{
+"path": "repeat3/hawkmoth_asis.npz",
+"bytes": 1042820,
+"sha256": "526418c240aac82d",
+"written": "2026-12-23 20:45"
+},
+{
+"path": "repeat3/jelly_asis.npz",
+"bytes": 1214352,
+"sha256": "299499c07baca021",
+"written": "2026-12-23 20:37"
+},
+{
+"path": "repeat3/jelly_sides.npz",
+"bytes": 1343743,
+"sha256": "293f0fe16848c9ce",
+"written": "2026-12-23 20:44"
+},
+{
+"path": "repeat3/水母在兩種盒子裡的流場.mp4",
+"bytes": 975214,
+"sha256": "eafc18ff5d05bf99",
+"written": "2026-12-23 20:47"
+},
+{
+"path": "scratch_q6/ashore_toy.py",
+"bytes": 1155,
+"sha256": "f51aecf6110af769",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/att_run.py",
+"bytes": 1257,
+"sha256": "bf358095aca197cc",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/att_smoke.py",
+"bytes": 1141,
+"sha256": "e14a6c123f7fea37",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/blend_power.py",
+"bytes": 1849,
+"sha256": "a703c4b736cd74ad",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/blend_power2.py",
+"bytes": 2124,
+"sha256": "49c4c25a7908180f",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/build.py",
+"bytes": 364,
+"sha256": "999d64c794b14857",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/cli_dry.py",
+"bytes": 409,
+"sha256": "fc1805e65321f8f6",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/core2.sh",
+"bytes": 537,
+"sha256": "224e364982767ba5",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/drv_smoke.sh",
+"bytes": 617,
+"sha256": "6aa23e441b633e4c",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/dry4.sh",
+"bytes": 525,
+"sha256": "6fe27dd37ec18db8",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/exit_toy.py",
+"bytes": 1731,
+"sha256": "6471cb58c8c2438b",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/exit_toy2.py",
+"bytes": 2226,
+"sha256": "d9cf865730d1fa41",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/film_card.py",
+"bytes": 912,
+"sha256": "9231c115fb53b707",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/film_mass.py",
+"bytes": 951,
+"sha256": "2237973c63d0b5dd",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/film_mass_evolved.py",
+"bytes": 1393,
+"sha256": "b5bbefa755d04430",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/final_a.sh",
+"bytes": 350,
+"sha256": "f8f1284d238c25b8",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/final_b.sh",
+"bytes": 713,
+"sha256": "0dd08962fa3ea2e3",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/five.py",
+"bytes": 1392,
+"sha256": "6902265034ff7c8f",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/fluid_same.py",
+"bytes": 1161,
+"sha256": "798890942b2604b9",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/four_tests.sh",
+"bytes": 342,
+"sha256": "196866c92b28dc56",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/gate2_run1.py",
+"bytes": 3912,
+"sha256": "7d7f496c6061b737",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/gate_run1.py",
+"bytes": 3486,
+"sha256": "5054a9cbdb4fca90",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/hold_dbg.py",
+"bytes": 1693,
+"sha256": "f10f6a12c30974ce",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/hold_try.py",
+"bytes": 3188,
+"sha256": "9f73328c0f49ca59",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/jump.py",
+"bytes": 1290,
+"sha256": "638c563edd08eeb2",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/means.py",
+"bytes": 1158,
+"sha256": "76e15ced1a318047",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/mirror_ball.py",
+"bytes": 1556,
+"sha256": "1f089435e6f7452d",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/mirror_floor.py",
+"bytes": 1638,
+"sha256": "be549f62706de2fd",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/model_vs_run1.py",
+"bytes": 4080,
+"sha256": "29e52fedc27489f9",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/muts.sh",
+"bytes": 853,
+"sha256": "43f9274932a44f1f",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/nvrtc_check.py",
+"bytes": 1137,
+"sha256": "01883c8a076fc5cb",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/one_evolve_test.py",
+"bytes": 329,
+"sha256": "d8cd2de08ce3f030",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/p2_still.py",
+"bytes": 1450,
+"sha256": "d64a6659c6d53a96",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/p4_traj.py",
+"bytes": 2016,
+"sha256": "983edf3559ebddf6",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/pack.sh",
+"bytes": 842,
+"sha256": "b87ce1a77b7001ac",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/rate_try.py",
+"bytes": 862,
+"sha256": "8be6bdc05786756a",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/regime_entry.py",
+"bytes": 1664,
+"sha256": "1b3025fd5db18467",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/regime_rest.py",
+"bytes": 1419,
+"sha256": "1d673bde3bd262e4",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/regime_wave.py",
+"bytes": 1566,
+"sha256": "162347da96985b32",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/rows_card.py",
+"bytes": 1861,
+"sha256": "a9fdedcf4574cce8",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/same_water.py",
+"bytes": 1213,
+"sha256": "625e5803eb3d7f74",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/shore_toy.py",
+"bytes": 481,
+"sha256": "12fbed69a2ec18db",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/smoke_air.py",
+"bytes": 1321,
+"sha256": "d06565264e05c985",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/smoke_cross.py",
+"bytes": 1437,
+"sha256": "3a453e0789f93967",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/smoke_float.py",
+"bytes": 1769,
+"sha256": "32bb8ee9b3d451e3",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/smoke_water.py",
+"bytes": 1334,
+"sha256": "45c84f2604a147ee",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/startup_power.py",
+"bytes": 1114,
+"sha256": "a698b526771a1ba5",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/steady_shape.py",
+"bytes": 2365,
+"sha256": "ceee419292873f3e",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/steps_a.sh",
+"bytes": 493,
+"sha256": "d7153488341746d9",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/steps_b.sh",
+"bytes": 265,
+"sha256": "a74563a3c7ee1cd7",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/stiff_units.py",
+"bytes": 2125,
+"sha256": "dc3402a660a9963e",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/tensors_try.py",
+"bytes": 2530,
+"sha256": "72c1614825a76a15",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/three_tests.sh",
+"bytes": 267,
+"sha256": "26c51137ce0af28f",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/trial_part.py",
+"bytes": 2188,
+"sha256": "d98702662dce32de",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/trial_part_dbg.py",
+"bytes": 1613,
+"sha256": "0a7e4126b8ff7003",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/trial_water.py",
+"bytes": 1946,
+"sha256": "ec6435391b2b5b96",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "scratch_q6/two_tests.sh",
+"bytes": 264,
+"sha256": "0397c5e3c31b1036",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "search_evo_copy/designs.jsonl",
+"bytes": 14230759,
+"sha256": "0231ddaf7c7afd7b",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "search_evo_copy/state.json",
+"bytes": 265896,
+"sha256": "bf4b55432a9a1fed",
+"written": "2026-12-26 18:51"
+},
+{
+"path": "starts3d/motion_fit.json",
+"bytes": 3919,
+"sha256": "e5b3261384bfc322",
+"written": "2026-12-23 03:49"
+},
+{
+"path": "starts3d/starts_shapes.png",
+"bytes": 876147,
+"sha256": "92e526db00f665d5",
+"written": "2026-12-23 02:03"
+},
+{
+"path": "starts3d/十一個起點的來源表.md",
+"bytes": 10384,
+"sha256": "f5cfe82a144429bb",
+"written": "2026-12-23 02:03"
+},
+{
+"path": "starts3d/十一個起點的動作.mp4",
+"bytes": 2222449,
+"sha256": "61d8f0d70104374b",
+"written": "2026-12-23 03:49"
+},
+{
+"path": "starts3d/十一個起點的動作.png",
+"bytes": 466289,
+"sha256": "5c7692b9ede74f3f",
+"written": "2026-12-23 03:49"
+},
+{
+"path": "starts3d/十一個起點的外形.png",
+"bytes": 901082,
+"sha256": "dce2c840db2d39c2",
+"written": "2026-12-23 03:49"
+},
+{
+"path": "surf3/block.json",
+"bytes": 130,
+"sha256": "1e5b80a0dcf5db14",
+"written": "2026-12-23 09:32"
+},
+{
+"path": "surf3/dam.json",
+"bytes": 17768,
+"sha256": "e9daa5fb190bc4e0",
+"written": "2026-12-23 09:34"
+},
+{
+"path": "surf3/dam.mp4",
+"bytes": 53331,
+"sha256": "b946639104e94c9a",
+"written": "2026-12-23 09:34"
+},
+{
+"path": "surf3/entry.json",
+"bytes": 23095,
+"sha256": "d840240f7d9606e5",
+"written": "2026-12-23 10:07"
+},
+{
+"path": "surf3/entry_cylinder.mp4",
+"bytes": 791255,
+"sha256": "85a5a42103e17570",
+"written": "2026-12-23 10:01"
+},
+{
+"path": "surf3/entry_sphere.mp4",
+"bytes": 348317,
+"sha256": "cec14a700c399b67",
+"written": "2026-12-23 10:07"
+},
+{
+"path": "surf3/float.json",
+"bytes": 5431,
+"sha256": "fd58bd1d9d32943e",
+"written": "2026-12-23 09:57"
+},
+{
+"path": "surf3/float_box.mp4",
+"bytes": 284264,
+"sha256": "080a831542f0c24d",
+"written": "2026-12-23 09:36"
+},
+{
+"path": "surf3/float_ellipsoid.mp4",
+"bytes": 209819,
+"sha256": "5e683bad50d9ff6d",
+"written": "2026-12-23 09:57"
+},
+{
+"path": "surf3/rest.json",
+"bytes": 645,
+"sha256": "c0fef3412777d2e3",
+"written": "2026-12-23 09:32"
+},
+{
+"path": "surf3/same.json",
+"bytes": 19787,
+"sha256": "b73b0955472359b9",
+"written": "2026-12-23 10:13"
+},
+{
+"path": "surf3/wave.json",
+"bytes": 911,
+"sha256": "22a4dd276a7973fc",
+"written": "2026-12-23 09:34"
+},
+{
+"path": "surf3/wave.mp4",
+"bytes": 448311,
+"sha256": "ed5d1c88b9559999",
+"written": "2026-12-23 09:33"
+},
+{
+"path": "tails48/free.json",
+"bytes": 5972,
+"sha256": "8acfc1f4690c51b2",
+"written": "2026-12-23 09:11"
+},
+{
+"path": "tails48/free.npz",
+"bytes": 13667811,
+"sha256": "ffa2f0514d6aae42",
+"written": "2026-12-23 09:11"
+},
+{
+"path": "修正後十一台的讀數.csv",
+"bytes": 2567,
+"sha256": "ae849efb56e1ff27",
+"written": "2026-12-23 16:36"
+},
+{
+"path": "兩種格子的對照.csv",
+"bytes": 4786,
+"sha256": "5daf80304e5bacc9",
+"written": "2026-12-23 14:33"
+},
+{
+"path": "十一台現行的讀數.csv",
+"bytes": 2065,
+"sha256": "4724f543134ca84e",
+"written": "2026-12-24 00:04"
+},
+{
+"path": "彎曲對壓平.csv",
+"bytes": 1521,
+"sha256": "636666f118215684",
+"written": "2026-12-23 09:34"
+},
+{
+"path": "最好的五台 自由飛行與游泳.mp4",
+"bytes": 24064988,
+"sha256": "6e17fb32bd889a06",
+"written": "2026-12-23 09:56"
+},
+{
+"path": "模擬記錄裡看得到什麼.png",
+"bytes": 191974,
+"sha256": "c3fb3240957e2a18",
+"written": "2026-12-23 14:23"
+},
+{
+"path": "機構清單.csv",
+"bytes": 7764,
+"sha256": "77595e6318e5aaf4",
+"written": "2026-12-23 18:30"
+},
+{
+"path": "水面搬到 3D 的六個檢查.mp4",
+"bytes": 1052413,
+"sha256": "42a6405e2b5952dc",
+"written": "2026-12-23 14:05"
+},
+{
+"path": "起點與演化後的五個數字.png",
+"bytes": 314972,
+"sha256": "e72aa2e2c5a5ff7b",
+"written": "2026-12-23 18:31"
+},
+{
+"path": "起點與演化後的外形.png",
+"bytes": 377249,
+"sha256": "1ebe374eaf931a74",
+"written": "2026-12-23 09:24"
+}
+]
+}

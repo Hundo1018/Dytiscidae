@@ -1,0 +1,19 @@
+da84f465ba0b
+Tue Dec 22 05:19:01 UTC 2026
+Warp 1.20.1 initialized:
+   CUDA Toolkit 13.4, Driver 13.5
+   Devices:
+     "cpu"      : "CPU"
+     "cuda:0"   : "NVIDIA RTX PRO 6000 Blackwell Server Edition" (95 GiB, sm_120, mempool enabled)
+   Kernel cache:
+     /root/.cache/warp/1.20.1
+Module cross2d b7cc40f load on device 'cuda:0' took 3084.12 ms  (compiled)
+Module fs2d_wp e448087 load on device 'cuda:0' took 10735.20 ms  (compiled)
+hand {'n': 4, 'nothing_computed': 0, 'some_episode_failed': 4, 'failed_in': {'A': 3, 'B': 2, 'C': 0, 'T': 0, 'G': 0}, 'swim': {'n': 1, 'q': [0.0008, 0.0008, 0.0008, 0.0008]}, 'exit': {'n': 1, 'q': [0.0145, 0.0145, 0.0145, 0.0145]}, 'hold': {'n': 2, 'q': [1.6773, 4.0556, 5.9583, 6.434]}, 'soar': {'n': 0, 'q': None}, 'dive': {'n': 0, 'q': None}}
+   inverted V 0.07 {'swim': None, 'exit': None, 'hold': 6.434, 'soar': None, 'dive': None} failed_in A landed still False
+   inverted V 0.04 {'swim': None, 'exit': None, 'hold': 1.6773, 'soar': None, 'dive': None} failed_in A landed still False
+   V 0.07 {'swim': 0.0008, 'exit': 0.0145, 'hold': None, 'soar': None, 'dive': None} failed_in B landed still False
+   flat 0.07 {'swim': None, 'exit': None, 'hold': None, 'soar': None, 'dive': None} failed_in AB landed still False
+{'g_div': 64.0, 'wall_s': 152.8, 'code': 'da84f465ba0b'}
+Tue Dec 22 05:21:38 UTC 2026
+DONE

@@ -2,7 +2,7 @@
 
 # Modules
 
-115 modules, 45,439 lines, 1,271 indexed symbols.
+117 modules, 47,120 lines, 1,293 indexed symbols.
 
 `depends on` lists modules of this project only; `third party` is
 the outside world.  The three packages named **inner** are the
@@ -45,7 +45,8 @@ is what makes a violation visible while reading.
 | `adapters.launchers` | ``JobLauncher`` adapters: in-process, and an isolated worker process. | 246 | — | — | `domain.ids`, `ports.launcher` |
 | `adapters.sqlite` | The SQLite DB adapter from the architecture diagram. | 20 | — | — | `adapters.sqlite.store` |
 | `adapters.sqlite.store` | SQLite adapters for ``ExperimentStore`` and ``JobStore``. | 338 | — | — | `domain.errors`, `domain.experiment`, `domain.ids`, `domain.job`, `domain.state` |
-| `adapters.trainers` | The trainer registry: names in, ``Trainer`` implementations out. | 142 | — | — | `adapters.trainers.search`, `adapters.trainers.synthetic`, `ports.trainer` |
+| `adapters.trainers` | The trainer registry: names in, ``Trainer`` implementations out. | 157 | — | — | `adapters.trainers.field`, `adapters.trainers.search`, `adapters.trainers.synthetic`, `ports.trainer` |
+| `adapters.trainers.field` | The material-field search (``experiments/field/cross2d_search.py``) as a ``ports.Trainer``. | 167 | — | — | `domain.checkpoint`, `domain.job`, `ports.trainer` |
 | `adapters.trainers.search` | The real trainer: this project's MAP-Elites design search, behind the port. | 441 | — | `torch` | `domain.checkpoint`, `domain.job`, `envs.triphibian`, `evolution.loop`, `ops`, `ops.checkpoint`, `ops.run`, `ports.trainer` |
 | `adapters.trainers.synthetic` | A trainer that implements the whole contract and computes nothing real. | 209 | — | — | `domain.checkpoint`, `domain.job`, `ports.trainer` |
 
@@ -76,8 +77,8 @@ is what makes a violation visible while reading.
 | `core.bodyplans` | Body-plan archetypes: the seeds the search starts from. | 803 | — | `numpy` | `core.cppn`, `core.genome`, `core.mjcf`, `core.phenotype`, `core.sdf`, `physics.medium`, `physics.rotor` |
 | `core.cppn` | Compositional Pattern Producing Networks -- the implicit shape representation. | 435 | — | `numpy` | — |
 | `core.genome` | The morphology genome: a recursive module graph plus implicit surface fields. | 1300 | — | `numpy` | `core.cppn`, `core.sdf` |
-| `core.mjcf` | Phenotype -> MJCF.  Builds the MuJoCo model and the triphibian scene. | 853 | — | `mujoco`, `numpy` | `core.genome`, `core.phenotype`, `physics.medium` |
-| `core.phenotype` | Genome -> phenotype: expand the module graph, size everything, weigh it. | 1245 | — | `mujoco`, `numpy` | `core.cppn`, `core.genome`, `core.sdf`, `physics`, `physics.energy`, `physics.fluid`, `physics.jet`, `physics.materials`, `physics.medium`, `physics.rotor`, `physics.structure` |
+| `core.mjcf` | Phenotype -> MJCF.  Builds the MuJoCo model and the triphibian scene. | 870 | — | `mujoco`, `numpy` | `core.genome`, `core.phenotype`, `physics.medium` |
+| `core.phenotype` | Genome -> phenotype: expand the module graph, size everything, weigh it. | 1248 | — | `mujoco`, `numpy` | `core.cppn`, `core.genome`, `core.sdf`, `physics`, `physics.energy`, `physics.fluid`, `physics.jet`, `physics.materials`, `physics.medium`, `physics.rotor`, `physics.structure` |
 | `core.reference` | A hand-designed reference machine. | 208 | — | `numpy` | `core.cppn`, `core.genome` |
 | `core.sdf` | Free-form body volumes from an implicit occupancy field. | 324 | — | `numpy`, `scipy` | `core.cppn` |
 
@@ -101,21 +102,21 @@ is what makes a violation visible while reading.
 | module | responsibility | lines | entry | third party | depends on |
 |---|---|---:|---|---|---|
 | `envs.actors` | Several generations' worth of machines, stepped in several processes. | 478 | — | `torch` | `envs`, `envs.batchroll`, `learning.ppo` |
-| `envs.batchroll` | Step several candidates together so their panels share one GPU launch. | 1478 | — | `mujoco`, `numpy` | `control.cpg`, `envs`, `envs.evaluate`, `envs.kernel`, `envs.tasks`, `envs.transitions`, `envs.triphibian`, `learning.ppo`, `physics`, `physics.energy`, `physics.fluid`, `physics.medium`, `physics.rotor`, `physics.thin_plate_tables` |
+| `envs.batchroll` | Step several candidates together so their panels share one GPU launch. | 1479 | — | `mujoco`, `numpy` | `control.cpg`, `envs`, `envs.evaluate`, `envs.kernel`, `envs.tasks`, `envs.transitions`, `envs.triphibian`, `learning.ppo`, `physics`, `physics.energy`, `physics.fluid`, `physics.medium`, `physics.rotor`, `physics.thin_plate_tables` |
 | `envs.device` | Which device a search scores on, and the one condition that allows the CPU. | 98 | — | — | — |
 | `envs.devroll` | On-device evaluation path (IMPL_1010 A): MuJoCo Warp plus Warp fluid kernels. | 76 | — | — | — |
 | `envs.devroll.control_wp` | The controller at a decision step and the CPG every step, on the device (IMPL_1010 A3). | 964 | — | `numpy`, `torch` | `control.cpg`, `core.mjcf`, `envs.tasks`, `envs.triphibian` |
 | `envs.devroll.fluid_wp` | Strip-theory loads on the device (IMPL_1010 A1a). | 766 | — | `numpy` | `physics`, `physics.fluid`, `physics.medium`, `physics.thin_plate_tables` |
 | `envs.devroll.model_wp` | One body on the device: its MJWarp ``Model`` and ``Data`` over W worlds, and the | 971 | — | `mujoco`, `numpy` | `envs.devroll`, `envs.devroll.fluid_wp`, `envs.devroll.scatter_wp`, `physics.fluid` |
 | `envs.devroll.rollout_wp` | Air and water segments on the device, scored on the host (IMPL_1010 A4a). | 715 | — | `numpy` | `envs.batchroll`, `envs.devroll`, `envs.devroll.control_wp`, `envs.devroll.model_wp`, `envs.evaluate`, `envs.tasks`, `envs.triphibian`, `evolution.loop`, `learning.ppo` |
-| `envs.devroll.scatter_wp` | The scatter between two ``mj_step``s on the device (IMPL_1010 A1b). | 1119 | — | `numpy` | `envs.devroll`, `envs.devroll.fluid_wp`, `physics.energy`, `physics.fluid`, `physics.rotor` |
-| `envs.evaluate` | Tier 1 and Tier 2 evaluation, and the scoring that turns them into fitness. | 753 | — | `numpy` | `control.cpg`, `core.phenotype`, `envs.tasks`, `envs.transitions`, `envs.triphibian`, `physics.energy`, `physics.medium` |
+| `envs.devroll.scatter_wp` | The scatter between two ``mj_step``s on the device (IMPL_1010 A1b). | 1127 | — | `numpy` | `envs.devroll`, `envs.devroll.fluid_wp`, `physics.energy`, `physics.fluid`, `physics.rotor` |
+| `envs.evaluate` | Tier 1 and Tier 2 evaluation, and the scoring that turns them into fitness. | 776 | — | `numpy` | `control.cpg`, `core.phenotype`, `envs.tasks`, `envs.transitions`, `envs.triphibian`, `physics.energy`, `physics.medium` |
 | `envs.kernel` | Is the built GPU kernel the one its source says it should be? | 72 | — | — | — |
 | `envs.mission` | The continuous mission: one unbroken simulation across all three domains. | 506 | — | `numpy` | `envs.transitions`, `envs.triphibian` |
 | `envs.skills` | The actuator skill bench: learning to operate components, not vehicles. | 655 | — | `numpy` | `evolution.cmaes`, `physics.energy`, `physics.materials`, `physics.medium`, `physics.structure` |
-| `envs.tasks` | What a segment asks the machine to do, phase by phase. | 333 | — | — | — |
-| `envs.transitions` | Crossing between media, scored rather than merely survived. | 905 | — | `numpy` | `core.mjcf`, `envs.triphibian` |
-| `envs.triphibian` | The triphibian mission environment. | 3144 | — | `mujoco`, `numpy` | `control.cpg`, `core.mjcf`, `core.phenotype`, `envs.tasks`, `physics.energy`, `physics.fluid`, `physics.medium`, `physics.rotor`, `physics.structure` |
+| `envs.tasks` | What a segment asks the machine to do, phase by phase. | 334 | — | — | — |
+| `envs.transitions` | Crossing between media, scored rather than merely survived. | 939 | — | `numpy` | `core.mjcf`, `envs.triphibian` |
+| `envs.triphibian` | The triphibian mission environment. | 3188 | — | `mujoco`, `numpy` | `control.cpg`, `core.mjcf`, `core.phenotype`, `envs.tasks`, `physics.energy`, `physics.fluid`, `physics.medium`, `physics.rotor`, `physics.structure` |
 
 ## `evolution`
 
@@ -123,14 +124,14 @@ is what makes a violation visible while reading.
 |---|---|---:|---|---|---|
 | `evolution.archive` | The MAP-Elites archive: a map of what is achievable, not a single winner. | 562 | — | `numpy` | — |
 | `evolution.auditor` | The third party: a check on both the designs and the judge. | 442 | — | `numpy` | — |
-| `evolution.cmaes` | CMA-ES for controller weights. | 231 | — | `numpy` | — |
+| `evolution.cmaes` | CMA-ES for controller weights. | 234 | — | `numpy` | — |
 | `evolution.critic` | The critic: a learned adversary trained to catch what cheap evaluation misses. | 435 | — | `numpy` | — |
 | `evolution.curator` | The curator: active management of the search, not just survival of the fittest. | 804 | — | `numpy` | `core.genome`, `evolution.archive` |
-| `evolution.curriculum` | Staged evaluation: learn one medium, then a crossing, then the chain. | 769 | — | `numpy` | — |
+| `evolution.curriculum` | Staged evaluation: learn one medium, then a crossing, then the chain. | 797 | — | `numpy` | — |
 | `evolution.descriptors` | Learned behaviour descriptors, so the archive axes stop being my guesses. | 253 | — | `numpy` | — |
 | `evolution.islands` | Islands: specialists and generalists evolved in parallel, and crossed. | 510 | — | `numpy` | `evolution.curriculum` |
 | `evolution.judge` | The judge: a scoring standard that gets stricter as the population improves. | 504 | — | `numpy` | — |
-| `evolution.loop` | The co-evolution loop: morphology and control, curated. | 3417 | — | `numpy`, `torch` | `control.cpg`, `core.bodyplans`, `core.genome`, `core.phenotype`, `envs`, `envs.actors`, `envs.batchroll`, `envs.device`, `envs.devroll`, `envs.devroll.rollout_wp`, `envs.evaluate`, `envs.transitions`, `envs.triphibian`, `evolution.archive`, `evolution.auditor`, `evolution.critic`, `evolution.curator`, `evolution.curriculum`, `evolution.descriptors`, `evolution.islands`, `evolution.judge`, `evolution.scout`, `learning`, `learning.grpo`, `learning.ppo`, `ops`, `ops.checkpoint`, `ops.telemetry` |
+| `evolution.loop` | The co-evolution loop: morphology and control, curated. | 3465 | — | `numpy`, `torch` | `control.cpg`, `core.bodyplans`, `core.genome`, `core.phenotype`, `envs`, `envs.actors`, `envs.batchroll`, `envs.device`, `envs.devroll`, `envs.devroll.rollout_wp`, `envs.evaluate`, `envs.transitions`, `envs.triphibian`, `evolution.archive`, `evolution.auditor`, `evolution.critic`, `evolution.curator`, `evolution.curriculum`, `evolution.descriptors`, `evolution.islands`, `evolution.judge`, `evolution.scout`, `learning`, `learning.grpo`, `learning.ppo`, `ops`, `ops.checkpoint`, `ops.telemetry` |
 | `evolution.scout` | The scout: a network that predicts a lineage's potential, not its score. | 515 | — | `numpy` | — |
 
 ## `learning`
@@ -154,8 +155,9 @@ is what makes a violation visible while reading.
 
 | module | responsibility | lines | entry | third party | depends on |
 |---|---|---:|---|---|---|
-| `physics.energy` | Electrical power train: actuators, battery, and the mission energy budget. | 432 | — | `numpy` | `physics.materials`, `physics.medium` |
-| `physics.fluid` | Quasi-steady blade-element fluid loads for flapping surfaces and bluff bodies. | 1965 | — | `mujoco`, `numpy` | `physics`, `physics.medium`, `physics.thin_plate_tables` |
+| `physics.energy` | Electrical power train: actuators, battery, and the mission energy budget. | 441 | — | `numpy` | `physics.materials`, `physics.medium` |
+| `physics.fluid` | Quasi-steady blade-element fluid loads for flapping surfaces and bluff bodies. | 2165 | — | `mujoco`, `numpy` | `physics`, `physics.fluid_jit`, `physics.medium`, `physics.thin_plate_tables` |
+| `physics.fluid_jit` | Compiled mirrors of `fluid`'s per-strip arithmetic (numba). | 1080 | — | `numpy` | `physics`, `physics.thin_plate_tables` |
 | `physics.jet` | Pulsed-jet propulsion: medusa bells and squid mantles. | 280 | — | `numpy` | `physics.medium` |
 | `physics.materials` | Material and component property database. | 257 | — | — | — |
 | `physics.medium` | Medium field: air above the free surface, water below, and the blended | 191 | — | `numpy` | — |

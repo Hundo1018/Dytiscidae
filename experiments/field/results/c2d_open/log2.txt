@@ -1,0 +1,48 @@
+Tue Dec 22 05:43:30 UTC 2026
+Warp 1.20.1 initialized:
+   CUDA Toolkit 13.4, Driver 13.5
+   Devices:
+     "cpu"      : "CPU"
+     "cuda:0"   : "NVIDIA RTX PRO 6000 Blackwell Server Edition" (95 GiB, sm_120, mempool enabled)
+   Kernel cache:
+     /root/.cache/warp/1.20.1
+Module cross2d b7cc40f load on device 'cuda:0' took 3045.64 ms  (compiled)
+Module fs2d_wp e448087 load on device 'cuda:0' took 10951.94 ms  (compiled)
+{'name': 'inverted V 0.07', 'failed_moving': False, 'failed_still': False, 'still_fell': 49.13, 'moving_rose': -6.298, 'hold': 0.872, 'sideways': -0.0, 'turned_deg': 0.018, 'fastest': 0.136}
+{'name': 'inverted V 0.04', 'failed_moving': False, 'failed_still': False, 'still_fell': 49.13, 'moving_rose': -31.572, 'hold': 0.357, 'sideways': -0.0, 'turned_deg': 0.006, 'fastest': 0.074}
+{'name': 'V 0.04', 'failed_moving': False, 'failed_still': False, 'still_fell': 49.127, 'moving_rose': -63.3, 'hold': -0.288, 'sideways': -0.0, 'turned_deg': 0.0, 'fastest': 0.061}
+{'name': 'flat 0.04', 'failed_moving': False, 'failed_still': False, 'still_fell': 49.709, 'moving_rose': -50.107, 'hold': -0.008, 'sideways': -0.001, 'turned_deg': 0.002, 'fastest': 0.035}
+{'name': "arch from the second representation's seed", 'failed_moving': False, 'failed_still': False, 'still_fell': 49.022, 'moving_rose': -43.645, 'hold': 0.11, 'sideways': -0.001, 'turned_deg': -0.0, 'fastest': 0.063}
+{'g_div': 64.0, 'wall_s': 71.5, 'tank': [322, 602], 'code': '91742fcadaec'}
+Warp 1.20.1 initialized:
+   CUDA Toolkit 13.4, Driver 13.5
+   Devices:
+     "cpu"      : "CPU"
+     "cuda:0"   : "NVIDIA RTX PRO 6000 Blackwell Server Edition" (95 GiB, sm_120, mempool enabled)
+   Kernel cache:
+     /root/.cache/warp/1.20.1
+Module cross2d b7cc40f load on device 'cuda:0' took 3.97 ms  (cached)
+Module fs2d_wp e448087 load on device 'cuda:0' took 7.93 ms  (cached)
+{'name': 'inverted V 0.07', 'failed_moving': False, 'failed_still': False, 'still_fell': 48.624, 'moving_rose': -4.282, 'hold': 0.912, 'sideways': -0.003, 'turned_deg': 0.018, 'fastest': 0.136}
+{'name': 'inverted V 0.04', 'failed_moving': False, 'failed_still': False, 'still_fell': 48.624, 'moving_rose': -29.64, 'hold': 0.39, 'sideways': 0.002, 'turned_deg': -0.001, 'fastest': 0.074}
+{'name': 'V 0.04', 'failed_moving': False, 'failed_still': False, 'still_fell': 48.783, 'moving_rose': -63.849, 'hold': -0.309, 'sideways': 0.005, 'turned_deg': -0.007, 'fastest': 0.061}
+{'name': 'flat 0.04', 'failed_moving': False, 'failed_still': False, 'still_fell': 49.191, 'moving_rose': -49.598, 'hold': -0.008, 'sideways': -0.001, 'turned_deg': 0.003, 'fastest': 0.035}
+{'name': "arch from the second representation's seed", 'failed_moving': False, 'failed_still': False, 'still_fell': 48.546, 'moving_rose': -42.91, 'hold': 0.116, 'sideways': -0.003, 'turned_deg': 0.0, 'fastest': 0.063}
+{'g_div': 64.0, 'wall_s': 58.9, 'tank': [322, 402], 'code': '91742fcadaec'}
+Warp 1.20.1 initialized:
+   CUDA Toolkit 13.4, Driver 13.5
+   Devices:
+     "cpu"      : "CPU"
+     "cuda:0"   : "NVIDIA RTX PRO 6000 Blackwell Server Edition" (95 GiB, sm_120, mempool enabled)
+   Kernel cache:
+     /root/.cache/warp/1.20.1
+Module cross2d b7cc40f load on device 'cuda:0' took 3.41 ms  (cached)
+Module fs2d_wp e448087 load on device 'cuda:0' took 7.94 ms  (cached)
+{'name': 'inverted V 0.07', 'failed_moving': False, 'failed_still': False, 'still_fell': 53.314, 'moving_rose': -16.311, 'hold': 0.694, 'sideways': 0.002, 'turned_deg': 0.013, 'fastest': 0.136}
+{'name': 'inverted V 0.04', 'failed_moving': False, 'failed_still': False, 'still_fell': 53.314, 'moving_rose': -39.196, 'hold': 0.265, 'sideways': 0.0, 'turned_deg': 0.005, 'fastest': 0.074}
+{'name': 'V 0.04', 'failed_moving': False, 'failed_still': False, 'still_fell': 53.729, 'moving_rose': -65.921, 'hold': -0.227, 'sideways': -0.001, 'turned_deg': 0.005, 'fastest': 0.061}
+{'name': 'flat 0.04', 'failed_moving': False, 'failed_still': False, 'still_fell': 53.803, 'moving_rose': -54.18, 'hold': -0.007, 'sideways': -0.001, 'turned_deg': 0.007, 'fastest': 0.035}
+{'name': "arch from the second representation's seed", 'failed_moving': False, 'failed_still': False, 'still_fell': 52.423, 'moving_rose': -48.967, 'hold': 0.066, 'sideways': -0.002, 'turned_deg': -0.0, 'fastest': 0.063}
+{'g_div': 64.0, 'wall_s': 58.2, 'tank': [644, 402], 'code': '91742fcadaec'}
+Tue Dec 22 05:46:49 UTC 2026
+DONE

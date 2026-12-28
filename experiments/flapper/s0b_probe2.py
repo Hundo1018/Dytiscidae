@@ -113,6 +113,8 @@ def held(job) -> dict:
     mc = _make("air" if medium == "air" else "water", b, job.get("motor", "x4"), job.get("dt", 1e-4),
                z=30.0 if medium == "air" else job.get("z_hull", 0.0), cut=job.get("cut", 0.0))
     d, s = mc.d, mc.env.solver
+    for k_, v_ in (job.get("solver_flags") or {}).items():      # diagnosis only: a solver term switched off (such rows are not evidence)
+        setattr(s, k_, v_)
     q0 = d.qpos[:7].copy()
     q0[3:7] = (1.0, 0.0, 0.0, 0.0)
     if job.get("pose_quat"):

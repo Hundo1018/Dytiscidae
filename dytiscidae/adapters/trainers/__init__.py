@@ -104,9 +104,24 @@ def _search() -> Trainer:
     return SearchTrainer()
 
 
+def _field() -> Trainer:
+    # The material-field search (experiments/field).  Importing the adapter is
+    # free; warp and torch are imported when it trains.
+    from .field import FieldSearchTrainer
+    return FieldSearchTrainer()
+
+
+def _field3() -> Trainer:
+    # The 3D search of flapping machines (experiments/field/evolve3.py), as free to import as the one above.
+    from .field import Field3Trainer
+    return Field3Trainer()
+
+
 _BUILTINS: Dict[str, Callable[[], Trainer]] = {
     "synthetic": _synthetic,
     "search": _search,
+    "field": _field,
+    "field3": _field3,
 }
 
 

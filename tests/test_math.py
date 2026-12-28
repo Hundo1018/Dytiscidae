@@ -677,7 +677,10 @@ def test_the_power_train_never_gives_energy_back() -> None:
         tau = rng.uniform(-3.0, 3.0, 4000)
         om = rng.uniform(-60.0, 60.0, 4000)
         p_e = act.electrical_power(tau, om)
-        p_m = np.abs(tau * om)
+        # Out of the motor: the shaft work it delivers.  Where the load turns the
+        # shaft against the motor's torque none is delivered and, since
+        # 2026-12-19, none is booked (`Actuator.electrical_power`).
+        p_m = np.maximum(tau * om, 0.0)
         check(f"{cls}: electrical power is never negative",
               bool(np.all(p_e >= 0.0)), f"min {float(p_e.min()):.4g} W")
         check(f"{cls}: electrical power is never below mechanical",

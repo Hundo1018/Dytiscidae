@@ -1,0 +1,26 @@
+code 2ba116f35621
+{'round_s': 185.3, 'designs': 52, 's_per_design': 3.56, 'qd': {'n': 122, 'computed': 99, 'cells': 9, 'best': 1.1396, 'three_stages': 4, 'reached': {'water': 43, 'exit': 30, 'air': 58, 'entry': 30}}, 'rand': {'n': 122, 'computed': 97, 'cells': 9, 'best': 1.0967, 'three_stages': 4, 'reached': {'water': 48, 'exit': 26, 'air': 50, 'entry': 19}}}
+{'round_s': 173.1, 'designs': 52, 's_per_design': 3.33, 'qd': {'n': 148, 'computed': 124, 'cells': 9, 'best': 1.1396, 'three_stages': 4, 'reached': {'water': 48, 'exit': 49, 'air': 79, 'entry': 38}}, 'rand': {'n': 148, 'computed': 120, 'cells': 9, 'best': 1.0967, 'three_stages': 4, 'reached': {'water': 63, 'exit': 32, 'air': 63, 'entry': 23}}}
+{'round_s': 171.5, 'designs': 52, 's_per_design': 3.3, 'qd': {'n': 174, 'computed': 145, 'cells': 9, 'best': 1.1396, 'three_stages': 5, 'reached': {'water': 57, 'exit': 61, 'air': 95, 'entry': 50}}, 'rand': {'n': 174, 'computed': 144, 'cells': 9, 'best': 1.0967, 'three_stages': 4, 'reached': {'water': 74, 'exit': 40, 'air': 79, 'entry': 25}}}
+{'round_s': 170.4, 'designs': 52, 's_per_design': 3.28, 'qd': {'n': 200, 'computed': 167, 'cells': 9, 'best': 1.1396, 'three_stages': 5, 'reached': {'water': 60, 'exit': 77, 'air': 115, 'entry': 66}}, 'rand': {'n': 200, 'computed': 166, 'cells': 9, 'best': 1.0967, 'three_stages': 4, 'reached': {'water': 86, 'exit': 47, 'air': 91, 'entry': 32}}}
+done
+qd {'n': 200, 'computed': 167, 'cells': 9, 'best': 1.1396, 'three_stages': 5, 'reached': {'water': 60, 'exit': 77, 'air': 115, 'entry': 66}}
+  cell (0, 0) row 116 combined 0.858 reached ['water', 'exit', 'air'] {'swim': 0.2308, 'exit': 0.0396, 'hold': 0.0007, 'dive': 0.0} density 0.184 long x tall (12, 11) slow 1.0
+  cell (0, 1) row 52 combined 1.0 reached ['water', 'entry'] {'swim': 0.2081, 'exit': 0.0, 'hold': -0.0002, 'dive': 0.0232} density 0.332 long x tall (9, 10) slow 1.0
+  cell (0, 2) row 140 combined 0.931 reached ['exit', 'entry'] {'swim': 0.0044, 'exit': 0.0707, 'hold': 0.0, 'dive': 0.0318} density 0.955 long x tall (14, 11) slow 1.0
+  cell (1, 0) row 151 combined 0.86 reached ['water', 'exit', 'air'] {'swim': 0.0875, 'exit': 0.0234, 'hold': 0.0043, 'dive': 0.0} density 0.11 long x tall (22, 11) slow 1.0
+  cell (1, 1) row 44 combined 0.869 reached ['water', 'air'] {'swim': 0.2148, 'exit': 0.0211, 'hold': 0.0008, 'dive': 0.0034} density 0.372 long x tall (20, 11) slow 1.0
+  cell (1, 2) row 108 combined 1.14 reached ['exit', 'air', 'entry'] {'swim': 0.0088, 'exit': 0.0597, 'hold': 0.0014, 'dive': 0.0218} density 0.989 long x tall (20, 11) slow 1.0
+  cell (2, 0) row 135 combined 1.064 reached ['water', 'air'] {'swim': 0.1815, 'exit': 0.0174, 'hold': 0.0044, 'dive': 0.0} density 0.11 long x tall (22, 9) slow 1.0
+  cell (2, 1) row 168 combined 0.934 reached ['exit', 'air', 'entry'] {'swim': 0.0055, 'exit': 0.0538, 'hold': 0.0025, 'dive': 0.0053} density 0.422 long x tall (25, 11) slow 1.0
+  cell (2, 2) row 84 combined 0.661 reached ['exit', 'air', 'entry'] {'swim': 0.0174, 'exit': 0.0536, 'hold': 0.0005, 'dive': 0.0083} density 0.771 long x tall (24, 11) slow 1.0
+rand {'n': 200, 'computed': 166, 'cells': 9, 'best': 1.0967, 'three_stages': 4, 'reached': {'water': 86, 'exit': 47, 'air': 91, 'entry': 32}}
+  cell (0, 0) row 178 combined 0.681 reached ['water', 'exit', 'air'] {'swim': 0.0814, 'exit': 0.035, 'hold': 0.0014, 'dive': 0.0} density 0.22 long x tall (17, 11) slow 1.0
+  cell (0, 1) row 52 combined 1.0 reached ['water', 'entry'] {'swim': 0.2081, 'exit': 0.0, 'hold': -0.0002, 'dive': 0.0232} density 0.332 long x tall (9, 10) slow 1.0
+  cell (0, 2) row 116 combined 1.097 reached ['water', 'entry'] {'swim': 0.2031, 'exit': 0.0165, 'hold': -0.0002, 'dive': 0.0374} density 0.791 long x tall (4, 10) slow 1.0
+  cell (1, 0) row 112 combined 0.751 reached ['water', 'exit', 'air'] {'swim': 0.024, 'exit': 0.0324, 'hold': 0.0029, 'dive': 0.0} density 0.108 long x tall (18, 10) slow 1.0
+  cell (1, 1) row 44 combined 0.869 reached ['water', 'air'] {'swim': 0.2148, 'exit': 0.0211, 'hold': 0.0008, 'dive': 0.0034} density 0.372 long x tall (20, 11) slow 1.0
+  cell (1, 2) row 19 combined 1.042 reached ['exit', 'air', 'entry'] {'swim': 0.0033, 'exit': 0.0454, 'hold': 0.0014, 'dive': 0.0227} density 0.989 long x tall (19, 11) slow 1.0
+  cell (2, 0) row 57 combined 0.795 reached ['water', 'air'] {'swim': 0.116, 'exit': 0.0, 'hold': 0.0056, 'dive': 0.0} density 0.11 long x tall (23, 9) slow 1.0
+  cell (2, 1) row 145 combined 0.698 reached ['water', 'air'] {'swim': 0.0509, 'exit': 0.0201, 'hold': 0.0024, 'dive': -0.0021} density 0.487 long x tall (25, 11) slow 1.0
+  cell (2, 2) row 104 combined 0.748 reached ['exit', 'air', 'entry'] {'swim': 0.0009, 'exit': 0.0314, 'hold': 0.0015, 'dive': 0.0109} density 0.936 long x tall (25, 11) slow 1.0

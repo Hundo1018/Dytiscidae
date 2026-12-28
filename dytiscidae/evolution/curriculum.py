@@ -107,7 +107,7 @@ WEAKEST_BARS: tuple = (0.055, 0.012, 0.35, 0.30, 0.0)
 
 
 def triphibian_stage_score(stage: int, comps, crossing: dict | None = None,
-                           mission: float = 0.0) -> float:
+                           mission: float = 0.0, best: float | None = None) -> float:
     """What stage ``stage`` of the triphibian ladder reads.
 
     ``comps`` is the three competences (a sequence, or a dict by medium; a medium
@@ -125,6 +125,8 @@ def triphibian_stage_score(stage: int, comps, crossing: dict | None = None,
     if stage == 1:
         return c3
     if stage == 2:
+        if best is not None:
+            return float(best * min(1.0, c3 / WEAKEST_BARS[1]))
         if not tc:
             return 0.0
         quality = float(np.mean([
@@ -160,6 +162,28 @@ def _own_crossings(transitions, names) -> dict:
         return {}
     keys = own[0].components.keys()
     return {k: float(np.mean([r.components[k] for r in own])) for k in keys}
+
+
+def best_crossing(transitions, names=None) -> float | None:
+    """The best single crossing's ``approach * quality``, or None if the
+    evaluation carries no per-crossing results.
+
+    Stage 2 asks for *one* boundary ("cross one boundary and arrive usable")
+    and read the product of two means over every crossing probed, so one clean
+    crossing of four scored 0.25 x 0.25 = 0.0625 against a bar of 0.35 and no
+    cell could leave the stage on a single crossing (docs/TIER2_REVIEW.md,
+    2026-12-15).  An uncrossed probe has no quality and reads 0.
+    """
+    results = getattr(transitions, "results", None)
+    if not results:
+        return None
+    own = [r for k, r in results.items() if names is None or k in names]
+    if not own:
+        return 0.0
+    return float(max(
+        r.components["crossed"] * float(np.mean([r.components[c] for c in
+                                                 ("shock", "control", "exit_state", "settle")]))
+        for r in own))
 
 
 def stage_score(stage: int, result, transitions=None, *,
@@ -199,7 +223,8 @@ def stage_score(stage: int, result, transitions=None, *,
             except Exception:
                 tc = {}
         return triphibian_stage_score(
-            stage, comps, tc, float(getattr(result, "mission_fraction", 0.0)))
+            stage, comps, tc, float(getattr(result, "mission_fraction", 0.0)),
+            best=best_crossing(transitions, transition_names))
     if not segs:
         return 0.0
     if domains is not None:
@@ -255,6 +280,9 @@ def stage_score(stage: int, result, transitions=None, *,
     if stage == 2:
         # One crossing, made well.  Conditioned on crossing at all so that
         # never attempting it cannot look like doing it cleanly.
+        best = best_crossing(transitions, transition_names)
+        if best is not None:
+            return best
         if not tc:
             return 0.0
         quality = float(np.mean([

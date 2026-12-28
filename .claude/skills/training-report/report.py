@@ -130,12 +130,13 @@ def build(run: Path) -> dict:
     if R:
         r = [x for _, _, x in R]
         med = st.median([s for _, s, _ in R])
+        _med = lambda xs: round(st.median(xs), 3) if xs else None
         edges = [(0, .1), (.1, .25), (.25, .5), (.5, .75), (.75, 1), (1, 1.5), (1.5, 2), (2, 1e9)]
         out["retention"] = {
             "n": len(R), "median": round(st.median(r), 3), "mean": round(st.fmean(r), 3),
             "hist": [sum(1 for x in r if lo <= x < hi) for lo, hi in edges],
-            "hi_med": round(st.median([x for _, s, x in R if s >= med]), 3),
-            "lo_med": round(st.median([x for _, s, x in R if s < med]), 3),
+            "hi_med": _med([x for _, s, x in R if s >= med]),
+            "lo_med": _med([x for _, s, x in R if s < med]),
             "hi_n": sum(1 for _, s, _ in R if s >= med),
             "lo_n": sum(1 for _, s, _ in R if s < med)}
     else:

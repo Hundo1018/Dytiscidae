@@ -1,0 +1,20 @@
+91742fcadaec
+Tue Dec 22 05:29:33 UTC 2026
+Warp 1.20.1 initialized:
+   CUDA Toolkit 13.4, Driver 13.5
+   Devices:
+     "cpu"      : "CPU"
+     "cuda:0"   : "NVIDIA RTX PRO 6000 Blackwell Server Edition" (95 GiB, sm_120, mempool enabled)
+   Kernel cache:
+     /root/.cache/warp/1.20.1
+Module cross2d b7cc40f load on device 'cuda:0' took 3215.09 ms  (compiled)
+Module fs2d_wp e448087 load on device 'cuda:0' took 11226.70 ms  (compiled)
+hand {'n': 5, 'nothing_computed': 0, 'some_episode_failed': 3, 'failed_in': {'A': 3, 'B': 0, 'C': 0, 'T': 0, 'G': 0}, 'swim': {'n': 2, 'q': [0.0001, 0.0005, 0.0008, 0.0009]}, 'exit': {'n': 2, 'q': [0.0, 0.0063, 0.0113, 0.0125]}, 'hold': {'n': 5, 'q': [-0.1697, 1.6773, 4.5718, 6.434]}, 'soar': {'n': 5, 'q': [-0.441, -0.2407, 0.2262, 0.258]}, 'dive': {'n': 0, 'q': None}}
+   inverted V 0.07 {'swim': None, 'exit': None, 'hold': 6.434, 'soar': -0.441, 'dive': None} failed_in A landed still False
+   inverted V 0.04 {'swim': None, 'exit': None, 'hold': 1.6773, 'soar': -0.441, 'dive': None} failed_in A landed still False
+   V 0.04 {'swim': 0.0001, 'exit': 0.0125, 'hold': 1.7785, 'soar': 0.1784, 'dive': None} failed_in  landed still False
+   flat 0.04 {'swim': None, 'exit': None, 'hold': -0.1697, 'soar': 0.258, 'dive': None} failed_in A landed still False
+   arch sheet decoded from the second representation's seed vector {'swim': 0.0009, 'exit': 0.0, 'hold': 0.8494, 'soar': -0.2407, 'dive': None} failed_in  landed still False
+{'g_div': 64.0, 'wall_s': 159.3, 'code': '91742fcadaec'}
+Tue Dec 22 05:32:15 UTC 2026
+DONE

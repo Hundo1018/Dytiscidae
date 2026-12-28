@@ -186,7 +186,10 @@ class Emitter:
     the curator runs a mix and adjusts the ratio from how the archive is
     actually growing.
 
-    **Not wired, and blocked on the representation rather than on effort.**  The
+    **Not wired into the module-graph search, and blocked there on the representation
+    rather than on effort.**  (The material-field search, whose design is a
+    fixed-length vector, runs emitters as one of its arms since 2026-12-22:
+    ``experiments/field/cross2d_search.py``, arm ``cma``.)  The module-graph
     search does not run emitters.  It used to look as though it might:
     ``Curator.Regime`` carried an ``emitter_fraction`` that was recomputed every
     generation, printed in every log line and read by nobody, and the loop

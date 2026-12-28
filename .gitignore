@@ -10,3 +10,4 @@ experiments/_cache/
 
 # run transcripts; the results they print are the .json and .rows.jsonl beside them
 experiments/**/*.log
+experiments/field/.cache/

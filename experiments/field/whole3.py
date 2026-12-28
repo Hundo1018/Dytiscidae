@@ -1,0 +1,205 @@
+"""A machine built whole: both of its sides as sheets of their own, in a box with no mirror.
+
+    python experiments/field/whole3.py read OUT.json [cells=12] [names=hawkmoth,bat]     # roll and yaw of the starts, their two sides told apart (`trial3.apart`)
+    python experiments/field/whole3.py same OUT.json [cells=12] [names=..] [beats=4]      # each start built whole against its half with the mirror, told nothing (`same`)
+
+Every trial runs half a machine against a mirror across y, which can neither roll nor yaw and whose two wings do the same whatever is asked.
+Here the half that `design3.machine` builds stays as it is (side +1, y > 0) and its other side (-1) is made from it, number by number, as its
+exact image: no sheet is sampled, tuned or capped a second time.
+
+How the image is taken.  With S the mirror (y -> -y), a sheet whose points are only moved to S x has the other handedness: its normal, chord x
+span, comes out as -S n.  `design3.unfold` does that and turns the sign of every drive, which is right for the beat in the tables but not
+for what a machine is told beside it: a shift of the flaps' middle (`B[27]` of flow3.h) moves a tip towards the normal, so on a machine
+unfolded across y it lifts one wing and lowers the other.  Here the points along the chord are also taken in the other order (j -> n2 - 1 - j;
+not along the span, whose first rows are the held ones for the solver).  Then the normal is S n, and
+
+  the same           bend, camber and flap (each turns the sheet towards its normal), so what both sides are told means the same on both; every
+                     stiffness, mass and cover, in the other order along the chord, with a cell's two diagonals changed over
+  the sign turned    lead and the twist's muscles: both turn the chord about the span, and a turn about a line goes the other way round in a
+                     mirror (for the flap the line itself, back along the chord, is turned about, and the two cancel)
+
+A sheet that stands across the mirror (a tail) is whole already: it is taken once, with all of its share, and is on neither side (0).
+"""
+from __future__ import annotations
+
+import copy
+import sys
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import design3 as d3                                                # noqa: E402
+import evaluate3 as e3                                              # noqa: E402
+import flow3 as f3                                                  # noqa: E402
+import machine3 as m3                                               # noqa: E402
+
+S = np.array([1.0, -1.0, 1.0])
+
+
+def why_not(D):
+    """"" if the design can be built whole, or why not."""
+    words = D.kind.split("+")
+    if "half-turn" in words or "quarter-turn" in words:
+        return f"{D.kind}: its images stand round an axis, not across a mirror; it has no left and right side to tell apart"
+    return "" if "mirror-y" in words else f"{D.kind}: no mirror across y"
+
+
+def halved(D):
+    """The design with its mirror across y alone, every other image a sheet of its own (as `trial3.trial` flies it)."""
+    return D if D.kind == "mirror-y" else d3.unfold(D, keep=("mirror-y",))
+
+
+def image(sh):
+    """The sheet's image in the plane y = 0, its chord's points in the other order (see above)."""
+    q = copy.deepcopy(sh)
+    P, n1, n2 = sh.P, sh.n1, sh.n2
+    q.X0, q.fx = (sh.X0 * S)[:, ::-1].copy(), sh.fx[:, ::-1].copy()
+    q.P = P[:, :, ::-1].copy()                                      # what stands on the points
+    for k in (m3.K12, m3.L2, m3.KL2, m3.LD, m3.LE, m3.KD, *range(m3.ACT + 10, m3.ACT + 15)):       # what stands between two of them along the chord, or on a cell
+        q.P[k] = 0.0
+        q.P[k][:, :-1] = P[k][:, :-1][:, ::-1]
+    q.P[[m3.LD, m3.LE]] = q.P[[m3.LE, m3.LD]]
+    q.P[m3.ACT + 10:m3.ACT + 15] *= -1.0
+    for k, c in zip((m3.R11, m3.R22, m3.R12), m3.differences(q.X0)):
+        q.P[k:k + 3] = np.moveaxis(c, -1, 0)
+    m1, m2 = sh.cov.shape
+    q.mk, q.cov, q.near = sh.mk.reshape(m1, m2)[:, ::-1].reshape(-1).copy(), sh.cov[:, ::-1].copy(), sh.near[:, ::-1].copy()
+    q.axis = 1.0 - sh.axis
+    for k in range(5):
+        q.H.lead[k] = -sh.H.lead[k]
+    # its matrix's inverse is the image of the other's: in the points' own frames (span, chord, normal) the chord alone comes out turned round
+    turn, order = np.repeat([1.0, -1.0, 1.0], n1 * n2).astype(np.float32), np.arange(n1 * n2).reshape(n1, n2)[:, ::-1].reshape(-1)
+    order = np.concatenate([order + c * n1 * n2 for c in range(3)])
+    q._inverse = {w: None if Q is None else np.ascontiguousarray(turn[:, None] * Q[np.ix_(order, order)] * turn[None]) for w, Q in sh.__dict__.get("_inverse", {}).items()}
+    if hasattr(sh, "drawn"):
+        q.drawn, q.at = sh.drawn[:, ::-1].copy(), (sh.at[0], 1.0 - sh.at[1][::-1])
+    return q
+
+
+def whole(half, y):
+    """What `machine3.Batch` takes, from what `design3.machine` gave for the side y > 0 of a machine across the mirror y = 0; ``y``: where that
+    plane stands in the whole box."""
+    assert half["kind"] == "mirror-y", "one mirror, across y (`halved`)"
+    to, own, other = np.array([0.0, y, 0.0]), [], []
+    for sh in half["sheets"]:
+        a = copy.deepcopy(sh)
+        a.H.wall[1] = 0                                             # no mirror stands there: the other side does, and is pushed off as any sheet is
+        if sh.whole:
+            a.H.share, a.H.side = 1.0, 0.0
+        else:
+            b = image(a)
+            a.H.side, b.H.side = 1.0, -1.0
+            b.X0 = b.X0 + to
+            other.append(b)
+        a.X0 = a.X0 + to
+        own.append(a)
+    body = half["body"]
+    if body is not None:
+        left = body.copy()
+        left[[1, 5]] *= -1.0                                        # places and normals
+        body = np.concatenate([body, left], 1)
+    return dict(half, sheets=own + other, body=body, at=half["at"] + to, kind="open")
+
+
+def boxes(levels, origin):
+    """The boxes of `evaluate3.nest` for "mirror-y" with their images: (levels, origin).  Node for node the half box on either side of the plane, which
+    lies on a node of every level: N nodes from the plane on become 2 N - 1.  (`nest` for "open" lays each box where the tiles fall, further out
+    on one side than on the other, and the flow would not be the same on both.)"""
+    out = [dict(tiles=(v["tiles"][0], -(-(2 * v["nodes"][1] - 1) // 8), v["tiles"][2]), nodes=(v["nodes"][0], 2 * v["nodes"][1] - 1, v["nodes"][2])) for v in levels]
+    for l, v in enumerate(levels[:-1]):
+        near, far = v["nodes"][1] - 1, levels[l + 1]["nodes"][1] - 1       # where the plane stands in this box and in the next
+        assert v["at"][1] == 0 and near % 2 == 0
+        out[l]["at"] = (v["at"][0], far - near // 2, v["at"][2])
+    return out, np.asarray(origin, float) + [0.0, levels[0]["nodes"][1] - 1, 0.0]
+
+
+class Run(e3.Run):
+    """`evaluate3.Run` of one machine built whole.  ``D``: a design with its mirror across y alone (`halved`); ``levels``, ``origin``: the boxes of
+    the half machine.  Only what it is built from differs, so its readings are `evaluate3.Run`'s, of a machine with no images."""
+
+    def __init__(self, D, medium, cells, levels, origin, backend, tip=0.1, smag=0.02, sponge=6, spongek=0.3, looks=24, **k):
+        L, o = boxes(levels, origin)
+        E = D.copy()
+        E.kind = "open"
+        half = d3.machine(D, medium, cells, origin, tip=tip, **k)
+        self.jobs, self.cells, self.looks, self.b = [(E, medium)], cells, looks, backend
+        self.M, self.nu = [whole(half, o[1])], np.array([self.viscosity(D, medium, cells, half["period"])])
+        self.B = m3.Batch(L, self.M, nu=self.nu, smag=smag, backend=self.b, sponge=sponge, spongek=spongek)
+        self.T = np.array([half["period"]])
+        self.every = 2 ** (len(L) - 1)
+        self.log, self.shape, self.at, self.gone, self.stood = [], [], [], [], []
+
+
+def inertia(D):
+    """(kg, centre of mass [3] m from the body's centre, moments of inertia [3, 3] kg m2 about that centre, in the machine's axes): the masses of
+    `attitude3.mass`, which has the one about y alone; the body an even ellipsoid that leans about y."""
+    half = np.array(D.body) * D.size
+    mb = 4 / 3 * np.pi * np.prod(half) * d3.RHO["water"]
+    m, X = [np.array([mb])], [np.zeros((1, 3))]
+    for q in d3.unfold(D).skins:
+        P = q.X * D.size
+        cell = 0.5 * np.linalg.norm(np.cross(P[1:, 1:] - P[:-1, :-1], P[1:, :-1] - P[:-1, 1:]), axis=-1)
+        there = 0.25 * (q.inside[1:, 1:] + q.inside[:-1, 1:] + q.inside[1:, :-1] + q.inside[:-1, :-1]) > 0
+        m.append((cell * there * D.areal).reshape(-1))
+        X.append((0.25 * (P[1:, 1:] + P[:-1, 1:] + P[1:, :-1] + P[:-1, :-1])).reshape(-1, 3))
+    m, X = np.concatenate(m), np.concatenate(X)
+    c = (m[:, None] * X).sum(0) / m.sum()
+    r = X - c
+    R = d3.turn_y(np.eye(3), D.lean).T                              # the body's own axes, as columns
+    own = R @ np.diag(mb / 5 * np.array([half[1] ** 2 + half[2] ** 2, half[0] ** 2 + half[2] ** 2, half[0] ** 2 + half[1] ** 2])) @ R.T
+    return float(m.sum()), c, own + np.einsum("n,nij->ij", m, (r ** 2).sum(1)[:, None, None] * np.eye(3) - r[:, :, None] * r[:, None, :])
+
+
+def same(name, b, medium="air", cells=12.0, beats=4, push=None):
+    """A start built whole beside the same start as a half against its mirror, both told nothing, in boxes that are each other's half: for every
+    beat, how far the whole one's force is from the half's (the greatest difference of a component, over the half's force), and what its
+    drives spend and what the fluid is given over the half's, less one.  With no contact between sheets the two agree to rounding
+    (RESULT_WHOLE3.md); with it they differ by how the mirror's push and the push off the other side's points differ.  ``push``: `Shell.push`
+    for every sheet (0: no contact); None: as built.  dict(force, drives, fluid: [beat]; nodes: (half, whole); seconds: (half, whole))."""
+    import time
+    import trial3 as t3
+    D = halved(t3.begin(name, best=True))
+    why = why_not(D)
+    if why:
+        return dict(why=why)
+    box = t3.reach([D], medium, b, cells)[0]
+    L, o, ax = e3.nest(box[0] - 1, box[1] + 1, D.kind, grow=tuple(tuple(int(round(v * cells / 48.0)) for v in g) for g in ((16, 16), (72, 72))))
+    R = [e3.Run([(D, medium)], cells, L, o, ax, backend=b), Run(D, medium, cells, L, o, b)]
+    if push is not None:
+        for r in R:
+            for s in range(len(r.M[0]["sheets"])):
+                r.B.H[s].push = float(push)
+    out, took = dict(force=[], drives=[], fluid=[], lift=[]), [0.0, 0.0]
+    for n in range(int(beats)):
+        for i, r in enumerate(R):
+            t0 = time.time()
+            r.to(r.own(0, n + 1.0))
+            took[i] += time.time() - t0
+        h, w = (r.reading(0, 1.0) for r in R)
+        lift = float(np.linalg.norm(h["force"]))
+        out["lift"].append(lift)
+        out["force"].append(float(np.abs(np.asarray(w["force"]) - np.asarray(h["force"])).max() / lift))
+        out["drives"].append(float(w["muscle"] / h["muscle"] - 1))
+        out["fluid"].append(float(w["flow"] / h["flow"] - 1))
+    return dict(out, nodes=(float(R[0].B.fl.cells()), float(R[1].B.fl.cells())), seconds=took, cells=cells, medium=medium, push=push)
+
+
+if __name__ == "__main__":
+    import json
+    import trial3 as t3
+    out, k = Path(sys.argv[2]), dict(a.split("=", 1) for a in sys.argv[3:])
+    if sys.argv[1] == "same":                                       # whole3.py same OUT.json [cells=12] [names=..] [beats=4] [push=0]: each start whole against its half
+        b, got = t3.ready(sheets=4), {}
+        for name in (k["names"].split(",") if "names" in k else d3.HOW):
+            got[name] = same(name, b, cells=float(k.get("cells", 12.0)), beats=int(k.get("beats", 4)), push=float(k["push"]) if "push" in k else None)
+            out.write_text(json.dumps(dict(got, made=t3.made())))
+            q = got[name]
+            print(name, q.get("why") or "force off " + ", ".join(f"{v:.2%}" for v in q["force"]) + "; drives " + ", ".join(f"{v:+.2%}" for v in q["drives"]) + "; fluid " + ", ".join(f"{v:+.2%}" for v in q["fluid"]) + f"; {q['seconds'][0]:.0f} and {q['seconds'][1]:.0f} s", flush=True)
+        sys.exit()
+    b, got = f3.backend(1, sheets=4), json.loads(out.read_text()) if out.exists() else {}
+    for name in (k["names"].split(",") if "names" in k else d3.HOW):
+        got[name] = t3.apart([t3.begin(name, best=True)], b, cells=float(k.get("cells", 12.0)))[0]
+        out.write_text(json.dumps(got, default=lambda v: v.tolist() if isinstance(v, np.ndarray) else float(v)))
+        print(name, {w: got[name][w] for w in ("why", "wider", "shifted") if w in got[name]}, flush=True)

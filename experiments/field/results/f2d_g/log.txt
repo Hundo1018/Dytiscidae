@@ -1,0 +1,32 @@
+ae4d7137dfee
+code ae4d7137dfee device cuda
+Warp 1.20.1 initialized:
+   CUDA Toolkit 13.4, Driver 13.5
+   Devices:
+     "cpu"      : "CPU"
+     "cuda:0"   : "NVIDIA RTX PRO 6000 Blackwell Server Edition" (95 GiB, sm_120, mempool enabled)
+   Kernel cache:
+     /root/.cache/warp/1.20.1
+Module __main__ c7ac83c load on device 'cuda:0' took 2564.09 ms  (compiled)
+round 8 propose 0.0 s, fluid 63.6 s, 86 sims so far, 64 s in all | best {'kg1': 0.0, 'rand1': 0.0, 'kg2': 0.0, 'rand2': 0.154, 'kg3': 0.009, 'rand3': 0.163, 'kg4': 0.004, 'rand4': 0.001}
+round 16 propose 0.0 s, fluid 60.2 s, 172 sims so far, 124 s in all | best {'kg1': 0.009, 'rand1': 0.002, 'kg2': 0.001, 'rand2': 0.154, 'kg3': 0.015, 'rand3': 0.163, 'kg4': 0.004, 'rand4': 0.033}
+round 24 propose 0.0 s, fluid 53.4 s, 248 sims so far, 177 s in all | best {'kg1': 0.009, 'rand1': 0.002, 'kg2': 0.001, 'rand2': 0.154, 'kg3': 0.015, 'rand3': 0.163, 'kg4': 0.004, 'rand4': 0.033}
+round 32 propose 0.0 s, fluid 58.7 s, 332 sims so far, 236 s in all | best {'kg1': 0.009, 'rand1': 0.145, 'kg2': 0.001, 'rand2': 0.154, 'kg3': 0.015, 'rand3': 0.163, 'kg4': 0.032, 'rand4': 0.033}
+round 40 propose 0.0 s, fluid 60.6 s, 418 sims so far, 297 s in all | best {'kg1': 0.208, 'rand1': 0.252, 'kg2': 0.153, 'rand2': 0.154, 'kg3': 0.025, 'rand3': 0.163, 'kg4': 0.165, 'rand4': 0.05}
+round 48 propose 0.0 s, fluid 54.7 s, 496 sims so far, 351 s in all | best {'kg1': 0.208, 'rand1': 0.252, 'kg2': 0.163, 'rand2': 0.154, 'kg3': 0.025, 'rand3': 0.163, 'kg4': 0.165, 'rand4': 0.05}
+round 56 propose 0.0 s, fluid 59.2 s, 580 sims so far, 410 s in all | best {'kg1': 0.208, 'rand1': 0.252, 'kg2': 0.163, 'rand2': 0.154, 'kg3': 0.128, 'rand3': 0.163, 'kg4': 0.165, 'rand4': 0.05}
+round 64 propose 0.0 s, fluid 53.4 s, 656 sims so far, 464 s in all | best {'kg1': 0.208, 'rand1': 0.252, 'kg2': 0.163, 'rand2': 0.154, 'kg3': 0.128, 'rand3': 0.163, 'kg4': 0.165, 'rand4': 0.05}
+round 72 propose 0.0 s, fluid 56.2 s, 736 sims so far, 520 s in all | best {'kg1': 0.208, 'rand1': 0.252, 'kg2': 0.163, 'rand2': 0.167, 'kg3': 0.128, 'rand3': 0.163, 'kg4': 0.165, 'rand4': 0.305}
+round 80 propose 0.0 s, fluid 53.5 s, 812 sims so far, 573 s in all | best {'kg1': 0.208, 'rand1': 0.252, 'kg2': 0.163, 'rand2': 0.167, 'kg3': 0.128, 'rand3': 0.163, 'kg4': 0.165, 'rand4': 0.305}
+round 88 propose 0.0 s, fluid 53.1 s, 888 sims so far, 627 s in all | best {'kg1': 0.208, 'rand1': 0.252, 'kg2': 0.163, 'rand2': 0.167, 'kg3': 0.128, 'rand3': 0.163, 'kg4': 0.165, 'rand4': 0.305}
+round 96 propose 0.0 s, fluid 57.6 s, 970 sims so far, 684 s in all | best {'kg1': 0.208, 'rand1': 0.252, 'kg2': 0.163, 'rand2': 0.167, 'kg3': 0.128, 'rand3': 0.163, 'kg4': 0.165, 'rand4': 0.305}
+Traceback (most recent call last):
+  File "/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code/f2d.py", line 834, in <module>
+    run_many(sys.argv[2], [int(v) for v in o.get("seeds", "1,2,3,4").split(",")], int(o.get("evals", 240)), int(o.get("batch", 8)), int(o.get("init", 96)))
+  File "/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code/f2d.py", line 706, in run_many
+    "| best", {f"{a}{s_}": round(max(r["score"] for r in rows[(a, s_)]), 3) for a, s_ in runs}, flush=True)
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/__modal/volumes/vo-auz6UM1ZqfL0oCCnUXcTxQ/code/f2d.py", line 706, in <genexpr>
+    "| best", {f"{a}{s_}": round(max(r["score"] for r in rows[(a, s_)]), 3) for a, s_ in runs}, flush=True)
+                                     ~^^^^^^^^^
+KeyError: 'score'

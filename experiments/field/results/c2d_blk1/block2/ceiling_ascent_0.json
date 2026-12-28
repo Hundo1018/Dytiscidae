@@ -1,0 +1,111 @@
+{
+ "stage": "ascent",
+ "generations": 10,
+ "designs": 240,
+ "computed": 153,
+ "searched_numbers": 8,
+ "start": {
+  "ascend": 3.71754
+ },
+ "best": {
+  "ascend": 5.90114
+ },
+ "best_row": 50,
+ "best_generation": 2,
+ "highest": {
+  "ascend": 5.90114
+ },
+ "sigma": 0.10153,
+ "by_generation": [
+  {
+   "computed": 19,
+   "median": {
+    "ascend": 2.71754
+   },
+   "best": {
+    "ascend": 5.51712
+   }
+  },
+  {
+   "computed": 17,
+   "median": {
+    "ascend": 3.5017
+   },
+   "best": {
+    "ascend": 5.5498
+   }
+  },
+  {
+   "computed": 14,
+   "median": {
+    "ascend": 3.3125
+   },
+   "best": {
+    "ascend": 5.90114
+   }
+  },
+  {
+   "computed": 12,
+   "median": {
+    "ascend": 3.26626
+   },
+   "best": {
+    "ascend": 5.67556
+   }
+  },
+  {
+   "computed": 11,
+   "median": {
+    "ascend": 3.98432
+   },
+   "best": {
+    "ascend": 5.88787
+   }
+  },
+  {
+   "computed": 12,
+   "median": {
+    "ascend": 3.49358
+   },
+   "best": {
+    "ascend": 5.8239
+   }
+  },
+  {
+   "computed": 15,
+   "median": {
+    "ascend": 3.90283
+   },
+   "best": {
+    "ascend": 5.78705
+   }
+  },
+  {
+   "computed": 20,
+   "median": {
+    "ascend": 3.9037
+   },
+   "best": {
+    "ascend": 5.69855
+   }
+  },
+  {
+   "computed": 15,
+   "median": {
+    "ascend": 3.7286
+   },
+   "best": {
+    "ascend": 5.79295
+   }
+  },
+  {
+   "computed": 18,
+   "median": {
+    "ascend": 4.98398
+   },
+   "best": {
+    "ascend": 5.89597
+   }
+  }
+ ]
+}

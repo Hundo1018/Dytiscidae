@@ -953,7 +953,7 @@ def _refine_controllers(phenos, ctrls, results, cfg, *, spec, seed,
             if step is None or tr is None:
                 continue
             score = float(tr.mission_fraction)
-            if score > best[i]:
+            if refinement_improves(tr, results[i], best[i]):
                 best[i] = score
                 ctrls[i].policy = trials[i].policy
                 results[i] = tr
@@ -965,6 +965,25 @@ def _refine_controllers(phenos, ctrls, results, cfg, *, spec, seed,
     if log is not None:
         log["refine_base"], log["refine_best"] = base, best
     return results
+
+
+def refinement_improves(trial, incumbent, best: float) -> bool:
+    """Whether a refinement trial replaces its incumbent.
+
+    A higher ``mission_fraction`` does, as always.  At an exact tie -- which is
+    where every candidate sits while one medium reads zero, since the mission
+    is built on ``min(competences)`` -- the trial is kept when no medium got
+    worse and at least one got better on the same draw; until 2026-12-19 a tie
+    was a rejection and refinement could not move such a candidate at all
+    (docs/TIER2_REVIEW.md).
+    """
+    score = float(trial.mission_fraction)
+    if score != best:
+        return score > best
+    a = {k: float(s.competence) for k, s in (trial.segments or {}).items()}
+    b = {k: float(s.competence) for k, s in (incumbent.segments or {}).items()}
+    return bool(a) and a.keys() == b.keys() and all(a[k] >= b[k] for k in a) \
+        and any(a[k] > b[k] for k in a)
 
 
 def placement_draw_seed(seed: int, j: int) -> int:
@@ -2455,6 +2474,7 @@ def run_search(cfg: SearchConfig, spec: MissionSpec | None = None,
         report["resident_mb"] = round(_resident_mb())
         if checkpoint_s is not None:
             report["cost"]["checkpoint_prev"] = round(checkpoint_s, 2)
+        safety_stop = _resource_stop(report, cfg.memory_ceiling_mb)
         archive.history.append(archive.snapshot())
         telemetry.generation(report)
         if on_generation is not None:
@@ -2494,8 +2514,8 @@ def run_search(cfg: SearchConfig, spec: MissionSpec | None = None,
         # write below is what makes stopping here as safe as stopping in the
         # block above -- the archives and the learned state go to disk first,
         # and only then does the loop break.
-        if should_stop is not None:
-            reason = should_stop(gen, report)
+        if safety_stop or should_stop is not None:
+            reason = safety_stop or should_stop(gen, report)
             if reason:
                 telemetry.event({"kind": "requested_stop", "gen": gen,
                                  "reason": str(reason)})
@@ -2521,6 +2541,27 @@ def run_search(cfg: SearchConfig, spec: MissionSpec | None = None,
     pool.close()
     telemetry.close()
     return state
+
+
+def _resource_stop(report, ceiling):
+    """Use the existing generation-boundary checkpoint path for soft limits."""
+    import os
+    temp_file = os.environ.get("DYTISCIDAE_TEMP_MILLIC_FILE")
+    limit = os.environ.get("DYTISCIDAE_MAX_TEMP_C")
+    if ceiling and report["resident_mb"] > ceiling:
+        return f"resident_mb {report['resident_mb']} exceeds {ceiling}"
+    if limit or temp_file:
+        try:
+            threshold = float(limit)
+            current = int(Path(temp_file).read_text().strip()) / 1000
+            if not 0 < threshold < 150 or not -50 < current < 200:
+                raise ValueError("invalid temperature")
+        except (OSError, TypeError, ValueError) as exc:
+            return f"temperature guard unavailable: {exc}"
+        report["cpu_temperature_c"] = current
+        if current >= threshold:
+            return f"temperature {current} C reached {threshold} C"
+    return None
 
 
 def _resident_mb() -> float:
@@ -3059,7 +3100,7 @@ def _refine_population(phenos, ctrls, results, cfg, *, spec, seed, population,
     best = list(base)
     for j, i in enumerate(owners):
         tr = got[nb + j]
-        if float(tr.mission_fraction) > best[i]:
+        if refinement_improves(tr, results[i], best[i]):
             best[i] = float(tr.mission_fraction)
             ctrls[i].policy = trials[j].policy
             results[i] = tr
@@ -3269,11 +3310,16 @@ def _verify_and_label(state: SearchState, gen: int, spec, rng) -> None:
             else [_verification_job(*j) for j in jobs])
     verify_wall = round(time.perf_counter() - t1, 3)
 
+    state.telemetry.event(dict(kind="verification_batch", gen=gen, island=state.island,
+                               dispatched=len(jobs), returned=len(done),
+                               verify_wall=verify_wall, refine_wall=refine_wall))
     for ki, (elite, p2, ctrl2, c, (seg, r2, (w15, w2))) in enumerate(zip(
             chosen, phenos, refined, comps, done)):
         # Asked again: a promotion earlier in this round can have spent the
         # budget, which is what the one-at-a-time loop used to see.
         if not curator.should_promote(elite):
+            state.telemetry.event(dict(kind="verification_unused", gen=gen, island=state.island,
+                                       cell=list(elite.cell), tier1_5_wall=w15, tier2_wall=w2))
             continue
         try:
             if isinstance(r2, str):
@@ -3309,6 +3355,8 @@ def _verify_and_label(state: SearchState, gen: int, spec, rng) -> None:
                 state.critic.observe(elite.meta.get("critic_features"), r2)
             state.telemetry.event({"kind": "promote", "gen": gen,
                                    "island": state.island, "cell": list(elite.cell),
+                                   "tier2_legs": r2.verification_legs,
+                                   "tier2_steps": r2.steps,
                                    "tier2_fitness": round(f2, 4),
                                    "tier2_fraction": round(r2.mission_fraction, 4),
                                    "tier1_fraction": round(cheap, 4),

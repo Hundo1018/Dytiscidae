@@ -1,0 +1,247 @@
+{
+ "code": "2e7e8f5ed474",
+ "device": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+ "cuda": true,
+ "g_div": 64.0,
+ "period": 3000,
+ "afloat_tank": [
+  322,
+  202
+ ],
+ "aloft_tank": [
+  644,
+  402
+ ],
+ "rows": [
+  {
+   "start": "afloat",
+   "bodies": 8,
+   "cells": 65044,
+   "launched": {
+    "ms_per_step": 0.9768,
+    "body_steps_per_s": 8189.9,
+    "steps": 1745,
+    "not_computed": 0,
+    "build_s": 0.02,
+    "hash": "f2ca9e3b29967cc413b2424ca0a4e68e",
+    "samples": 2,
+    "busy": 37.0,
+    "memory_mb": 734.0,
+    "memory_total_mb": 97887.0
+   },
+   "recorded": {
+    "ms_per_step": 0.3461,
+    "body_steps_per_s": 23117.5,
+    "steps": 3653,
+    "not_computed": 0,
+    "build_s": 0.02,
+    "hash": "f2ca9e3b29967cc40a011135d5962a70",
+    "samples": 1,
+    "busy": 96.0,
+    "memory_mb": 734.0,
+    "memory_total_mb": 97887.0
+   },
+   "same_numbers": true,
+   "speedup": 2.82
+  },
+  {
+   "start": "afloat",
+   "bodies": 16,
+   "cells": 65044,
+   "launched": {
+    "ms_per_step": 0.9842,
+    "body_steps_per_s": 16256.5,
+    "steps": 1510,
+    "not_computed": 0,
+    "build_s": 0.03,
+    "hash": "037101087bfa352c78988fca8db2be5d",
+    "samples": 1,
+    "busy": 50.0,
+    "memory_mb": 862.0,
+    "memory_total_mb": 97887.0
+   },
+   "recorded": {
+    "ms_per_step": 0.4986,
+    "body_steps_per_s": 32087.5,
+    "steps": 2359,
+    "not_computed": 0,
+    "build_s": 0.03,
+    "hash": "037101087bfa352c451cea96906168b3",
+    "samples": 1,
+    "busy": 96.0,
+    "memory_mb": 862.0,
+    "memory_total_mb": 97887.0
+   },
+   "same_numbers": true,
+   "speedup": 1.97
+  },
+  {
+   "start": "afloat",
+   "bodies": 32,
+   "cells": 65044,
+   "launched": {
+    "ms_per_step": 0.9773,
+    "body_steps_per_s": 32743.6,
+    "steps": 1186,
+    "not_computed": 0,
+    "build_s": 0.07,
+    "hash": "e2597f6c63cac71cb8b6053d354bb1d5",
+    "samples": 1,
+    "busy": 90.0,
+    "memory_mb": 1150.0,
+    "memory_total_mb": 97887.0
+   },
+   "recorded": {
+    "ms_per_step": 0.9196,
+    "body_steps_per_s": 34797.4,
+    "steps": 1362,
+    "not_computed": 0,
+    "build_s": 0.05,
+    "hash": "e2597f6c63cac71c10a95581065913b2",
+    "samples": 1,
+    "busy": 96.0,
+    "memory_mb": 1150.0,
+    "memory_total_mb": 97887.0
+   },
+   "same_numbers": true,
+   "speedup": 1.06
+  },
+  {
+   "start": "aloft",
+   "bodies": 4,
+   "cells": 258888,
+   "launched": {
+    "ms_per_step": 0.9766,
+    "body_steps_per_s": 4095.7,
+    "steps": 1379,
+    "not_computed": 0,
+    "build_s": 0.05,
+    "hash": "8b8b3abf545eb3ad2671341a3844910c",
+    "samples": 1,
+    "busy": 48.0,
+    "memory_mb": 1150.0,
+    "memory_total_mb": 97887.0
+   },
+   "recorded": {
+    "ms_per_step": 0.4631,
+    "body_steps_per_s": 8637.5,
+    "steps": 1987,
+    "not_computed": 0,
+    "build_s": 0.05,
+    "hash": "8b8b3abf545eb3ad790df4b9762ebcb9",
+    "samples": 0,
+    "busy": null,
+    "memory_mb": 1150.0,
+    "memory_total_mb": 97887.0
+   },
+   "same_numbers": true,
+   "speedup": 2.11
+  },
+  {
+   "start": "aloft",
+   "bodies": 8,
+   "cells": 258888,
+   "launched": {
+    "ms_per_step": 1.0599,
+    "body_steps_per_s": 7547.7,
+    "steps": 1171,
+    "not_computed": 0,
+    "build_s": 0.06,
+    "hash": "ba1f44f988cf6a734bfec799c8318817",
+    "samples": 1,
+    "busy": 88.0,
+    "memory_mb": 1150.0,
+    "memory_total_mb": 97887.0
+   },
+   "recorded": {
+    "ms_per_step": 0.8674,
+    "body_steps_per_s": 9223.2,
+    "steps": 1228,
+    "not_computed": 0,
+    "build_s": 0.08,
+    "hash": "ba1f44f988cf6a734539e1f97a4fc44f",
+    "samples": 1,
+    "busy": 98.0,
+    "memory_mb": 1150.0,
+    "memory_total_mb": 97887.0
+   },
+   "same_numbers": true,
+   "speedup": 1.22
+  }
+ ],
+ "identity": {
+  "afloat": {
+   "launched_twice": {
+    "x": 0.0,
+    "y": 0.0,
+    "wet": 0.0,
+    "pitch": 0.0,
+    "work": 0.0,
+    "lo": 0.0,
+    "hi": 0.0
+   },
+   "recorded_twice": {
+    "x": 0.0,
+    "y": 0.0,
+    "wet": 0.0,
+    "pitch": 0.0,
+    "work": 0.0,
+    "lo": 0.0,
+    "hi": 0.0
+   },
+   "launched_vs_recorded": {
+    "x": 0.0,
+    "y": 0.0,
+    "wet": 0.0,
+    "pitch": 0.0,
+    "work": 0.0,
+    "lo": 0.0,
+    "hi": 0.0
+   },
+   "readings": 12,
+   "bodies": 16,
+   "same_numbers": true
+  },
+  "aloft": {
+   "launched_twice": {
+    "x": 0.0,
+    "y": 0.0,
+    "wet": 0.0,
+    "pitch": 0.0,
+    "work": 0.0,
+    "lo": 0.0,
+    "hi": 0.0
+   },
+   "recorded_twice": {
+    "x": 0.0,
+    "y": 0.0,
+    "wet": 0.0,
+    "pitch": 0.0,
+    "work": 0.0,
+    "lo": 0.0,
+    "hi": 0.0
+   },
+   "launched_vs_recorded": {
+    "x": 0.0,
+    "y": 0.0,
+    "wet": 0.0,
+    "pitch": 0.0,
+    "work": 0.0,
+    "lo": 0.0,
+    "hi": 0.0
+   },
+   "readings": 12,
+   "bodies": 16,
+   "same_numbers": true
+  }
+ },
+ "draws": {
+  "designs": 4,
+  "starts": 2,
+  "readings": 88,
+  "differ": 0,
+  "first": [],
+  "one_batch_s": 15.4,
+  "a_batch_a_start_s": 18.4
+ }
+}

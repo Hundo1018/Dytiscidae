@@ -1,0 +1,277 @@
+"""A body that is free to turn (`body_step` of experiments/field/flow3.h since 2026-12-26), against what is known without a card.
+
+    MUJOCO_GL=disable PYTHONPATH=. python3 tests/test_turn3.py
+
+In a vacuum a machine that beats its wing pushes on nothing: what its wing gains in momentum and in moment of momentum its body loses.  The
+body's velocity and its rate of turn are found in one equation of six numbers, so the turn is held to the same account as the going was
+before it.  What is left over at any one moment is what the equation foretold wrongly of the step to come and puts right in the next, and
+the pull that keeps a sheet's swing from growing (`Shell.damp`), which holds it to the body's frame and to nothing that pushes back.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "experiments" / "field"))
+import attitude3 as a3                                              # noqa: E402
+import design3 as d3                                                # noqa: E402
+import evaluate3 as e3                                              # noqa: E402
+import flow3 as f3                                                  # noqa: E402
+import flow3_bench as fb                                            # noqa: E402
+import machine3 as m3                                               # noqa: E402
+import trial3 as t3                                                 # noqa: E402
+import whole3 as w3                                                 # noqa: E402
+
+FAILURES: list[str] = []
+
+
+def check(name: str, cond: bool, detail: str = "") -> None:
+    print(f"  [{'ok' if cond else 'FAIL'}] {name}" + (f"  ({detail})" if detail else ""), flush=True)
+    if not cond:
+        FAILURES.append(name)
+
+
+def turned(q):
+    w, x, y, z = q
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)], [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)], [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+
+
+def by(w):
+    a = np.linalg.norm(w)
+    if a == 0:
+        return np.eye(3)
+    k = w / a
+    K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+    return np.eye(3) + np.sin(a) * K + (1 - np.cos(a)) * K @ K
+
+
+def momenta(B, d, own, inertia):
+    """(the body's momentum, its sheets', the body's moment of momentum about the box's corner, its sheets') at the end of the step just made."""
+    K = B.K
+    b = np.asarray(B.b.get(B.bodies))[d].astype(float)
+    S, P = (np.asarray(B.b.get(a))[K * d:K * (d + 1)].astype(float) for a in (B.S[B.cur], B.P))
+    v, w = b[3:6], b[20:23]
+    R = by(w) @ turned(B.stands()[d, :4])
+    p, L, ps, Ls = own * v, np.cross(b[:3] + v, own * v) + R @ np.diag(inertia) @ R.T @ w, np.zeros(3), np.zeros(3)
+    for s, sh in enumerate(B.machines[d]["sheets"]):
+        N = sh.n1 * sh.n2
+        x, u, m = S[s, :3, :N].T, S[s, 3:6, :N].T, B.H[K * d + s].share * (P[s, m3.MS].reshape(-1)[:N] + P[s, m3.ME].reshape(-1)[:N])
+        ps, Ls = ps + (m[:, None] * u).sum(0), Ls + (m[:, None] * np.cross(x, u)).sum(0)
+    return p, ps, L, Ls
+
+
+def beaten(own, inertia, T, turn, beats=4):
+    """A wing that flaps and leads on a body in a vacuum: the greatest of |body's + sheets'| over the greatest of the sheets', for the momentum and
+    for its moment, past the first beat; and how far the body has turned at the most, degrees."""
+    sh = fb.sheet(Rl=24.0, W=10.0, n=(9, 5), at=(19.0, 3.0, 24.3), mass=8.0, D=(1200.0, 400.0, 300.0), amp=0.0, twist=0.0, T=T, fixed=2, flap=[0, 0.5, 0, 0, 0], lead=[0, 0, 0.4, 0, 0])
+    B = m3.Batch([dict(tiles=(6, 5, 12))], [dict(sheets=[sh], kind="open", at=(24.0, 0.0, 22.0))], nu=0.02, sponge=4)
+    P = np.asarray(B.b.get(B.P))[0]
+    B.dry(3)
+    B.free(0, own + float(B.H[0].share * (P[m3.MS].sum() + P[m3.ME].sum())), held=e3.HOLD, axes=(1, 1, 1), turn=turn, inertia=inertia)
+    off, big, far = np.zeros(2), np.zeros(2), 0.0
+    for k in range(16 * beats):
+        B.dry(T // 16)
+        p, ps, L, Ls = momenta(B, 0, own, inertia)
+        big = np.maximum(big, [np.linalg.norm(ps), np.linalg.norm(Ls)])
+        far = max(far, 2 * np.degrees(np.arcsin(min(1.0, float(np.linalg.norm(B.stands()[0, 1:4]))))))
+        if k >= 16:
+            off = np.maximum(off, [np.linalg.norm(p + ps), np.linalg.norm(L + Ls)])
+    return off / big, far
+
+
+def test_in_a_vacuum_what_the_wing_gains_the_body_loses():
+    (p, l), far = beaten(2e5, (2e7, 2e7, 2e7), 400, (1, 1, 1))
+    check("a body a hundred times its wing's mass: the momentum and its moment each sum to nothing within 2 % of the wing's", p < 0.02 and l < 0.02, f"{p:.2%} and {l:.2%}; it turns {far:.2f} degrees at the most")
+    (p, l), far = beaten(2e3, (2e4, 3e4, 4e4), 1600, (1, 1, 1))
+    check("a body as light as its wing, a hundredth of the wing's moment of inertia, turns twenty degrees to and fro and does not run away; "
+          "the moment of momentum is kept as well as the momentum is, within 3 points, and both within 12 %", 10.0 < far < 40.0 and l < p + 0.03 and p < 0.12 and l < 0.12, f"{p:.1%} and {l:.1%}; {far:.1f} degrees")
+    (p, l), far = beaten(2e3, (2e4, 3e4, 4e4), 1600, (0, 0, 0))
+    check("the same body held in its attitude does not turn at all, and the hand that holds it takes the moment: it does not sum to nothing", far == 0.0 and l > 0.5, f"{l:.0%} left over")
+    (p, l), far = beaten(2e3, (2e4, 3e4, 4e4), 1600, (0, 1, 0))
+    check("let turn about one axis only, it turns about that one", 0.0 < far < 40.0, f"{far:.1f} degrees")
+
+
+def plate(frac, angle=0.1, U=0.05, W=16.0, Rl=24.0, nu=1.25e-4):
+    """A stiff flat plate in a stream, nose up by ``angle``, on a pivot across the stream at ``frac`` of its chord, with its mirror image:
+    (the moment about the pivot while it is held, the force on it [3], how far it has turned every 50 steps once it is let go)."""
+    y, x = np.meshgrid(np.linspace(0, Rl, 9), np.linspace(0, W, 6), indexing="ij")
+    px, pz = 10.0 + frac * W, 20.3
+    X = np.stack([px + (x + 10.0 - px) * np.cos(angle), y + 0.5, pz - (x + 10.0 - px) * np.sin(angle)], -1)
+    sh = m3.Sheet.plain(X, 1.0, 1.0, (100.0, 100.0, 50.0), fixed=np.ones(x.shape, int), closed=(True, False, False, False))
+    B = m3.Batch([dict(tiles=(6, 5, 10))], [dict(sheets=[sh], kind="mirror-y", far=(U, 0.0, 0.0), at=(px, 0.0, pz))], nu=nu)
+    P = np.asarray(B.b.get(B.P))[0]
+    mass = 2 * float(B.H[0].share * (P[m3.MS].sum() + P[m3.ME].sum()))
+    B.free(0, mass, held=e3.HOLD, axes=(0, 0, 0), turn=(0, 1, 0), inertia=(1e12, 1e12, 1e12))        # as good as held, and its sheet rides on it already
+    B.advance(600)
+    B.read()
+    B.advance(100)
+    r = B.read()[0, 0] / 100
+    still = 2 * float(np.arcsin(B.stands()[0, 2]))
+    B.bodies[0, 23:26] = 0.0
+    B.free(0, mass, held=e3.HOLD, axes=(0, 0, 0), turn=(0, 1, 0), inertia=(1.0, 1.0, 1.0))
+    out = []
+    for _ in range(12):
+        B.advance(50)
+        out.append(2 * float(np.arcsin(np.clip(B.stands()[0, 2], -1, 1))))
+    return -r[7], -r[3:6], np.array(out), still
+
+
+def test_a_plate_in_a_stream_turns_about_its_pivot_as_its_centre_of_pressure_has_it():
+    """Thin-wing theory puts the lift of a flat plate at a small angle a quarter of the chord behind its leading edge: pivoted ahead of that
+    it swings into the stream like a vane, pivoted behind it turns broadside."""
+    (m1, f1, a1, s1), (m5, f5, a5, s5) = plate(0.1), plate(0.5)
+    at = 0.1 + 0.4 * (-m1) / (m5 - m1)
+    cl = f1[2] / (0.5 * 0.05 ** 2 * 16.0 * 24.0) / 0.1
+    check("held, the moment about the pivot changes sign between a tenth and a half of the chord: the lift stands 0.22 to 0.32 of the chord from the leading edge",
+          m1 < 0 < m5 and 0.22 < at < 0.32 and abs(s1) < 1e-4 and abs(s5) < 1e-4, f"moments {m1:+.3f} and {m5:+.3f}: at {at:.3f} of the chord; lift's slope {cl:.2f} a radian (Helmbold for this plate and its image: 3.36)")
+    check("let go on the pivot ahead of it, it swings nose down towards the stream and no further than the stream", bool((np.diff(a1) < 0).all()) and -0.13 < a1[-1] < -0.03, f"turned {a1[-1]:+.3f} of the 0.100 it stood nose up")
+    check("let go on the pivot behind it, it turns nose up, away from the stream, by more than a radian", bool((np.diff(a5[:8]) > 0).all()) and a5[-1] > 1.0, f"turned {a5[-1]:+.2f}")
+
+
+def test_a_batch_brought_back_to_where_it_stood_goes_as_it_went():
+    """`evaluate3.Kept`: a flight is flown twice from one state, told opposite things, and what differs between the two must be what it was told."""
+    y, x = np.meshgrid(np.linspace(0, 24.0, 9), np.linspace(0, 16.0, 6), indexing="ij")
+    X = np.stack([10.0 + x * np.cos(0.1), y + 0.5, 20.3 - x * np.sin(0.1)], -1)
+    sh = m3.Sheet.plain(X, 1.0, 1.0, (100.0, 100.0, 50.0), fixed=np.ones(x.shape, int), closed=(True, False, False, False))
+    B = m3.Batch([dict(tiles=(6, 5, 10))], [dict(sheets=[sh], kind="mirror-y", far=(0.05, 0.0, 0.0), at=(18.0, 0.0, 20.3))], nu=1.25e-4)
+    P = np.asarray(B.b.get(B.P))[0]
+    B.free(0, 2 * float(B.H[0].share * (P[m3.MS].sum() + P[m3.ME].sum())), held=e3.HOLD, axes=(1, 0, 1), turn=(0, 1, 0), inertia=(40.0, 40.0, 40.0))
+    B.advance(120)
+    B.read()
+    K = e3.Kept(B)
+    there = (np.array(B.stands()), np.array(B.going()), int(B.fl.steps))
+
+    def on():
+        B.advance(160)
+        return np.array(B.stands()), np.array(B.going()), np.array(B.read(), float), int(B.fl.steps)
+    one = on()
+    K.back()
+    back = (np.array(B.stands()), np.array(B.going()), int(B.fl.steps))
+    two = on()
+    moved = float(np.abs(one[1] - there[1]).max())
+    check("brought back, the body stands and goes as it did and the step count is what it was", all(np.array_equal(u, v) for u, v in zip(there[:2], back[:2])) and there[2] == back[2], f"step {back[2]}")
+    check("and run on again it does to the last bit what it did the first time, having moved meanwhile",
+          moved > 1e-3 and all(np.array_equal(u, v) for u, v in zip(one[:3], two[:3])) and one[3] == two[3], f"moved {moved:.3f} cells; greatest difference {max(float(np.abs(u - v).max()) for u, v in zip(one[:3], two[:3])):.2e}")
+
+
+def both_ways(name, medium="air", cells=12.0):
+    """(the half machine across its mirror, the same machine built whole), in boxes that are each other's half."""
+    D = w3.halved(t3.begin(name, best=True))
+    b = f3.Cpu(1, sheets=4)
+    box = t3.reach([D], medium, b, cells)[0]
+    L, o, ax = e3.nest(box[0] - 1, box[1] + 1, D.kind, grow=((4, 4), (18, 18)))
+    return e3.Run([(D, medium)], cells, L, o, ax, backend=b), w3.Run(D, medium, cells, L, o, b)
+
+
+def off_the_image(R, a=0, b=1):
+    """How far sheet ``b`` stands from the image of sheet ``a`` in the machine's middle plane, cells, at the most."""
+    X = R.B.places(0)
+    y = R.M[0]["at"][1]
+    return float(np.abs((X[a] - [0, y, 0]) * w3.S - (X[b][:, ::-1] - [0, y, 0])).max())
+
+
+def test_a_machine_built_whole_is_its_own_mirror_image():
+    """With no fluid: every sign of `whole3.image` is in how the two sides move.  The manta swims by its muscles, in twist too; the hawkmoth by
+    the flap and the lead of its root."""
+    for name in ("manta", "hawkmoth"):
+        _, R = both_ways(name)
+        T = R.M[0]["period"]
+        for s in range(len(R.M[0]["sheets"])):
+            R.B.H[s].push = 0.0                                     # (else the roots push each other off, and one side feels where the other stands: 0.003 cells)
+        out = {}
+        for what, (shift, more, apart) in dict(nothing=(0.0, 0.0, (0.0, 0.0)), alike=(0.1, 0.1, (0.0, 0.0)), apart=(0.0, 0.0, (0.1, 0.1)), opposite=(0.0, 0.0, (-0.1, -0.1))).items():
+            R.B.ask(0, shift, more, apart)
+            start = [np.array(q) for q in R.B.places(0)] if what == "nothing" else start
+            for S in R.B.S:                                         # each from rest at its first place
+                S[...] = 0.0
+                for s, x in enumerate(start):
+                    S[s, :3, :x.shape[0] * x.shape[1]] = x.reshape(-1, 3).T
+            R.B.t[...] = 0.75 * T                                   # (in mid ramp: every drive is at work)
+            R.B.dry(T // 4)
+            out[what] = (off_the_image(R), [np.array(q) for q in R.B.places(0)])
+        moved = float(np.abs(out["nothing"][1][0] - start[0]).max())
+        check(f"{name}: told nothing, and told the same on both sides, one side is the image of the other within a thousandth of a cell", out["nothing"][0] < 1e-3 and out["alike"][0] < 1e-3 and moved > 1.0,
+              f"off by {out['nothing'][0]:.1e} and {out['alike'][0]:.1e} cells, moved {moved:.1f}")
+        y = np.array([0, R.M[0]["at"][1], 0])
+        cross = float(np.abs((out["apart"][1][0] - y) * w3.S - (out["opposite"][1][1][:, ::-1] - y)).max())
+        check("  told apart they are not; and one side told one thing is the image of the other told the opposite", out["apart"][0] > 0.5 and cross < 1e-3, f"apart by {out['apart'][0]:.2f} cells; off by {cross:.1e}")
+        same = float(np.abs(out["alike"][1][0] - out["apart"][1][0]).max())
+        check("  and the side of +1 told 0.1 apart does what it does told 0.1 with the other", same == 0.0, f"{same:.1e}")
+
+
+def test_a_whole_machine_pushes_as_its_half_and_its_image_do():
+    half, R = both_ways("hawkmoth")
+    half.B.ask(0, apart=(0.3, 0.3))                                 # (a half machine has no sides to tell apart: it must take no notice)
+    for q in (half, R):
+        q.to(q.own(0, 0.5))
+    h, w = half.reading(0, 0.5), R.reading(0, 0.5)
+    lift, M, one = np.linalg.norm(h["force"]), t3.twist(R, 0, 0.5), t3.twist(half, 0, 0.5)[1]
+    side = np.abs(-half.sums(0, 0.5)[:, 6:9].sum(0)) * (lambda u: u[2] * u[0] ** 5 / u[1] ** 2)(d3.units(half.jobs[0][0], "air", 12.0, half.T[0]))
+    check("force, and the power the fluid gets, are the half machine's with its image within a hundred-thousandth", np.abs(np.array(w["force"]) - h["force"]).max() < 1e-5 * lift and abs(w["flow"] / h["flow"] - 1) < 1e-5,
+          f"force off by {np.abs(np.array(w['force']) - h['force']).max() / lift:.1e}, power by {w['flow'] / h['flow'] - 1:+.1e}")
+    check("what the drives spend within 2 % (the roots' rows, nearer than a contact's reach, are pushed off each other and not off a mirror)", abs(w["muscle"] / h["muscle"] - 1) < 0.02, f"{w['muscle'] / h['muscle'] - 1:+.1e}")
+    check("it does not roll or yaw, within a ten-thousandth of what one side alone would make it, and pitches as the half does", abs(M[0]) < 1e-4 * side[0] and abs(M[2]) < 1e-4 * side[2] and abs(M[1] / one - 1) < 1e-4,
+          f"roll {M[0] / side[0]:+.1e}, yaw {M[2] / side[2]:+.1e} of one side's; pitch off by {M[1] / one - 1:+.1e}")
+    check("a box and its image: the whole box has the half's nodes twice", abs(R.B.fl.cells() / half.B.fl.cells() - 2) < 0.2 and all(v["nodes"][1] % 2 == 1 for v in R.B.fl.lev), f"{R.B.fl.cells():.0f} and {half.B.fl.cells():.0f}")
+
+
+def test_a_tail_is_taken_once_and_what_has_no_sides_is_not_built():
+    D = t3.begin("flyingfish", best=True)
+    m = w3.whole(d3.machine(D, "water", 12.0, (0, 0, 0)), 0.0)
+    check("the flying fish has two wings and one tail, the tail with all of its share and on neither side", [(s.H.side, s.H.share) for s in m["sheets"]] == [(1.0, 1.0), (0.0, 1.0), (-1.0, 1.0)], str([(s.H.side, s.H.share) for s in m["sheets"]]))
+    got = t3.apart([t3.begin(n, best=True) for n in ("rotor", "jellyfish")], None)
+    check("a rotor and a jellyfish, whose images stand round an axis, have no reading, which is None", all(q["wider"] is None and q["shifted"] is None and "half-turn" in q["why"] for q in got))
+    I, (m0, c0, pitch) = w3.inertia(D), a3.mass(D)
+    check("mass, centre and the inertia in pitch are `attitude3.mass`'s", abs(I[0] / m0 - 1) < 1e-9 and np.allclose(I[1], c0, atol=1e-12) and abs(I[2][1, 1] / pitch - 1) < 1e-9 and np.abs(I[2][1, [0, 2]]).max() < 1e-9 * pitch, f"{I[2][1, 1]:.4e} and {pitch:.4e} kg m2")
+
+
+def test_roll_and_yaw_count_only_as_far_as_the_telling_made_them():
+    k = np.arange(8)
+    answer, about = np.stack([2.0 + 0.5 * 0.2 ** k, 0.5 + 0.0 * k], 1), (4.0, 0.5)
+    q = t3.parted(answer, -answer, 0 * answer, about)
+    check("told opposite things and rolling opposite ways, it answers: its moment, and that over its inertia", q["answers"] is True and abs(q["moment"][0] - 2.0) < 0.05 and abs(q["turn"][0] - q["moment"][0] / 4.0) < 1e-12 and abs(q["turn"][1] - 1.0) < 1e-12, str(q["turn"]))
+    lean = np.array([[5.0, 0.0]])
+    q = t3.parted(lean + 0 * answer, lean + 0 * answer, lean + 0 * answer, about)
+    check("one that rolls whatever it is told reads nothing and does not answer", q["moment"] in (None, [0.0, 0.0]) and not q["answers"], f"{q['moment']}, {q['answers']}")
+    q = t3.parted(lean + answer, lean - answer, lean + 0 * answer, about)
+    check("one that rolls more by itself than by what it is told is read, but not as answering", q["answers"] is False and abs(q["moment"][0] - 2.0) < 0.05, f"{q['moment']}, {q['answers']}")
+    grows = np.stack([1.0 + k, 0.0 * k], 1)
+    q = t3.parted(grows, -grows, 0 * grows, about)
+    check("one that has not settled has no moment: None, not nought", q["moment"] is None and q["turn"] is None and q["answers"] is None and q["unsettled"] is not None)
+
+
+def test_a_machine_told_nothing_apart_reads_nothing_to_the_last_bit():
+    keep = dict(t3.APART)
+    try:
+        t3.APART.update(hover=1.0, least=1, most=1, heed=0.0)       # one beat an arm: enough for this, and too few to say that anything stands still
+        q = t3.apart([t3.begin("alcid", best=True)], f3.Cpu(1, sheets=4), cells=12.0)[0]
+    finally:
+        t3.APART.update(keep)
+    alike = all(q["each"][a] == q["each"]["null"] for a in q["each"])
+    beat = d3.period(t3.begin("alcid", best=True), "air", 12.0)     # (every arm is flown, and not the first one read again)
+    check("with the telling left out all five arms, each from the one state, read the same to the last bit, and their differences are nought", alike and q["cost"]["steps"] == 6 * beat and q["wider"]["unsettled"] == [0.0, 0.0] and q["shifted"]["unsettled"] == [0.0, 0.0] and np.abs(q["each"]["null"]["force"]).max() > 0.01,
+          f"{len(q['each'])} arms; {q['cost']['steps']} steps")
+    check("  and one beat is no reading: None", q["wider"]["moment"] is None and q["wider"]["answers"] is None and q["shifted"]["moment"] is None)
+
+
+def main() -> int:
+    print("=" * 68)
+    print("turn3: a body that is free to turn")
+    print("=" * 68)
+    for name, f in list(globals().items()):
+        if name.startswith("test_") and callable(f):
+            print(f"\n{name[5:].replace('_', ' ')}")
+            f()
+    print()
+    if FAILURES:
+        print(f"{len(FAILURES)} FAILED: {FAILURES}")
+        return 1
+    print("turning-body checks passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

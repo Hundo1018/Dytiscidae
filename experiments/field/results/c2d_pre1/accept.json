@@ -1,0 +1,41 @@
+{
+ "body": "V10",
+ "g_div": 64.0,
+ "lift": 0.936,
+ "lift_still": 0.01,
+ "lift_fine": 0.9509,
+ "air_displaced": 0.0125,
+ "free_last_speed": -0.297,
+ "free_carried": 0.9244,
+ "free_heights": [
+  0.0,
+  2.33,
+  4.65,
+  6.8,
+  8.6,
+  10.17,
+  11.46,
+  12.49,
+  13.3,
+  13.86,
+  14.23,
+  14.43,
+  14.46,
+  14.34,
+  14.1,
+  13.74
+ ],
+ "held_drift": [
+  1.2,
+  0.02
+ ],
+ "ok": {
+  "computed": true,
+  "still": true,
+  "same": true,
+  "grid": true
+ },
+ "accepted": true,
+ "code": "c19f5979de18",
+ "wall_s": 141.0
+}

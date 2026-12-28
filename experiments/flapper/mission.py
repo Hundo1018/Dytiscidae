@@ -200,33 +200,48 @@ class Machine:
         mj.mj_forward(m, d)
 
     # ------------------------------------------------------------------ step
+    def _motor_constants(self):
+        """(motors, N, N tau_s, omega_0, omega_0 / tau_s) as arrays, read again when the motor list is another one."""
+        mo = self.motor
+        c = getattr(self, "_mc", None)
+        if c is None or c[0] is not mo:
+            N, ts, w0 = (np.array([q[k] for q in mo], float) for k in ("N", "tau_s", "omega_0"))
+            c = self._mc = (mo, N, N * ts, w0, w0 / ts)
+        return c
+
     def step(self, q_ref: np.ndarray, qd_ref: np.ndarray | None = None) -> None:
-        m, d = self.m, self.d
-        qd_ref = np.zeros(len(self.aid)) if qd_ref is None else qd_ref
-        for n, a in enumerate(self.aid):           # the motor's band at this speed
-            mo = self.motor[n]
-            om = mo["N"] * float(d.qvel[self.dof[n]])
-            lo = mo["N"] * mo["tau_s"] * (-1.0 - om / mo["omega_0"])
-            hi = mo["N"] * mo["tau_s"] * (1.0 - om / mo["omega_0"])
-            m.actuator_forcerange[a] = (lo, hi)
+        """One step.  ``tau``, ``dE``, ``dS`` and ``lim``: the torque on each hinge over it, the electrical and the shaft
+        energy it took, and whether it sat on the motor's curve.
+
+        The torque is the one the step applied.  ``actuator_force`` is formed from the state the step starts in, but the
+        integrator (implicitfast) takes the actuator's own damping at the state it ends in, so what acts is
+        ``force - kv (v1 - v0)``; at the limit MuJoCo leaves that term out.  Until 2026-12-23 the energy was read from
+        ``actuator_force`` itself, which is larger by about 1 + 2 wn dt: T5e's hover drew 2,330, 1,551, 1,257 and
+        1,096 W/kg at steps of 1, 0.5, 0.25 and 0.1 ms, and draws 1,017, 1,000, 1,001 and 999 read this way."""
+        m, d, aid, dof, dt = self.m, self.d, self.aid, self.dof, self.dt
+        _, N, Nts, w0, w0ts = self._motor_constants()
+        v0 = d.qvel[dof]
+        u = N * v0 / w0                            # the motor's band at this speed
+        lo, hi = Nts * (-1.0 - u), Nts * (1.0 - u)
+        fr = m.actuator_forcerange
+        fr[aid, 0], fr[aid, 1] = lo, hi
         d.ctrl[:] = 0.0
-        d.ctrl[self.aid] = q_ref + (self.kv / self.kp) * qd_ref
+        d.ctrl[aid] = q_ref if qd_ref is None else q_ref + (self.kv / self.kp) * qd_ref
         d.xfrc_applied[:] = 0.0
         self.env.solver.apply(d, d.time)
-        qv = d.qvel[self.dof].copy()
         self.mj.mj_step(m, d)
-        if not np.all(np.isfinite(d.qacc)) or d.warning[self.mj.mjtWarning.mjWARN_BADQACC].number > self.bad_qacc:
-            self.bad_qacc = int(d.warning[self.mj.mjtWarning.mjWARN_BADQACC].number)
-        f = d.actuator_force[self.aid]
-        for n in range(len(self.aid)):
-            mo = self.motor[n]
-            tau_m, om_m = f[n] / mo["N"], mo["N"] * qv[n]
-            ps = tau_m * om_m
-            self.E_shaft[n] += ps * self.dt
-            self.E_elec[n] += (ps + tau_m * tau_m * mo["omega_0"] / mo["tau_s"]) * self.dt
-            lo, hi = m.actuator_forcerange[self.aid[n]]
-            self.at_limit[n] += float(f[n] <= lo + 1e-9 or f[n] >= hi - 1e-9)
-        self.t += self.dt
+        bad = d.warning[self.mj.mjtWarning.mjWARN_BADQACC].number
+        if bad > self.bad_qacc:                    # MuJoCo tests every qacc itself and counts a reset here
+            self.bad_qacc = int(bad)
+        f, v1 = d.actuator_force[aid], d.qvel[dof]
+        self.lim = lim = (f <= lo + 1e-9) | (f >= hi - 1e-9)
+        self.tau = tau = np.where(lim, f, f - self.kv * (v1 - v0))
+        self.dS = dS = tau * (0.5 * dt) * (v0 + v1)
+        self.dE = dE = dS + (tau / N) ** 2 * w0ts * dt
+        self.E_shaft += dS
+        self.E_elec += dE
+        self.at_limit += lim
+        self.t += dt
         self.n += 1
 
     # --------------------------------------------------------------- reading
@@ -239,7 +254,7 @@ class Machine:
         the solver writes added mass into ``body_mass`` without ``mj_setConst``,
         so ``subtree_com`` is off by metres (found in M3's design)."""
         dry = self.env.solver._dry_mass
-        return (dry[:, None] * self.d.xipos).sum(0) / dry.sum()
+        return dry @ self.d.xipos / np.add.reduce(dry)
 
     def contact_load(self) -> float:
         """Vertical contact force on the machine over its weight (0 airborne)."""

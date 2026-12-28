@@ -294,8 +294,9 @@ WATER_START_DEPTH = 4.0
 
 def depth_pair() -> bool:
     """Whether the second half of a water pair is commanded to the *other* side
-    of the release depth (2026-11-12).  Off by default, so every stored water
-    score keeps its meaning; on, water is not comparable with earlier water.
+    of the release depth (2026-11-12).  On by default since 2026-12-19 (a
+    comparability boundary: water is not comparable with earlier water);
+    ``DYTISCIDAE_DEPTH_PAIR=0`` restores the old reading.
     An environment variable because the batched path's workers are spawned
     processes and inherit it (as ``transitions.crossing_gates``).
 
@@ -308,7 +309,7 @@ def depth_pair() -> bool:
     two halves ask for depths either side of the release depth and the hold is
     paid on the response between them (``TriphibianEnv._paired``), so a body
     that does the same thing whatever it is told is paid nothing."""
-    return os.environ.get("DYTISCIDAE_DEPTH_PAIR", "0") not in ("", "0")
+    return os.environ.get("DYTISCIDAE_DEPTH_PAIR", "1") not in ("", "0")
 
 
 def mirror_depth(depth: float) -> float:

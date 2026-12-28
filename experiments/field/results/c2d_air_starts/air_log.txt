@@ -1,0 +1,18 @@
+Warp 1.20.1 initialized:
+   CUDA Toolkit 13.4, Driver 13.5
+   Devices:
+     "cpu"      : "CPU"
+     "cuda:0"   : "NVIDIA RTX PRO 6000 Blackwell Server Edition" (95 GiB, sm_120, mempool enabled)
+   Kernel cache:
+     /root/.cache/warp/1.20.1
+Module cross2d a6af6b3 load on device 'cuda:0' took 3.19 ms  (cached)
+Module fs2d_wp e448087 load on device 'cuda:0' took 7.66 ms  (cached)
+{'name': 'inverted V 0.07', 'failed_moving': [False, False, False, False], 'failed_still': [False, False, False, False], 'at_4': {'hold': [1.12199, 1.12787, 1.12898, 1.12924], 'hold_spread': 0.007247351260149859, 'fall_spread': 0.006214687913768557}, 'at_8': {'hold': [0.7769, 0.78118, 0.78196, 0.78264], 'hold_spread': 0.005743576508396964, 'fall_spread': 0.02232294608612051}}
+{'name': 'inverted V 0.04', 'failed_moving': [False, False, False, False], 'failed_still': [False, False, False, False], 'at_4': {'hold': [0.35581, 0.35692, 0.35737, 0.35487], 'hold_spread': 0.002500052961762589, 'fall_spread': 0.006214687913768557}, 'at_8': {'hold': [0.28491, 0.28559, 0.28613, 0.28365], 'hold_spread': 0.0024792570654093016, 'fall_spread': 0.02232294608612051}}
+{'name': 'V 0.04', 'failed_moving': [False, False, False, False], 'failed_still': [False, False, False, False], 'at_4': {'hold': [-0.42436, -0.42574, -0.4305, -0.42884], 'hold_spread': 0.0061485184627243505, 'fall_spread': 0.006597164439455128}, 'at_8': {'hold': [-0.26345, -0.26375, -0.26585, -0.26427], 'hold_spread': 0.0024008579146047593, 'fall_spread': 0.027128939316014566}}
+{'name': 'flat 0.04', 'failed_moving': [False, False, False, False], 'failed_still': [False, False, False, False], 'at_4': {'hold': [-0.02771, -0.02607, -0.02658, -0.02647], 'hold_spread': 0.0016450806212815298, 'fall_spread': 0.005431699443846583}, 'at_8': {'hold': [-0.0097, -0.00912, -0.00956, -0.00944], 'hold_spread': 0.0005872685282573998, 'fall_spread': 0.020570048570078825}}
+{'name': 'seed arch', 'failed_moving': [False, False, False, False], 'failed_still': [False, False, False, False], 'at_4': {'hold': [0.10574, 0.10493, 0.10622, 0.10286], 'hold_spread': 0.0033574822362745366, 'fall_spread': 0.006501836722748067}, 'at_8': {'hold': [0.07632, 0.07559, 0.07589, 0.07322], 'hold_spread': 0.0030912205721194824, 'fall_spread': 0.024678268124915803}}
+{'name': 'random 0', 'failed_moving': [False, False, False, False], 'failed_still': [False, False, False, False], 'at_4': {'hold': [0.00164, 0.00167, 0.00166, 0.00164], 'hold_spread': 2.620446998976753e-05, 'fall_spread': 0.0008399201362010444}, 'at_8': {'hold': [0.00162, 0.00158, 0.00152, 0.00148], 'hold_spread': 0.0001494978356000778, 'fall_spread': 0.008461874321938012}}
+{'name': 'random 1', 'failed_moving': [False, False, False, False], 'failed_still': [False, False, False, False], 'at_4': {'hold': [-0.00042, -0.00036, -0.00043, -0.00047], 'hold_spread': 0.00011024007328100437, 'fall_spread': 0.0004735487580660447}, 'at_8': {'hold': [-0.00049, -0.00045, -0.00049, -0.00054], 'hold_spread': 8.148386164311556e-05, 'fall_spread': 0.001484738973573485}}
+{'name': 'random 2', 'failed_moving': [False, False, False, False], 'failed_still': [False, False, False, False], 'at_4': {'hold': [-0.08688, -0.08773, -0.0883, -0.08911], 'hold_spread': 0.0022304233631187526, 'fall_spread': 0.0023913161758741808}, 'at_8': {'hold': [-0.06285, -0.06335, -0.06366, -0.06417], 'hold_spread': 0.0013132855078906713, 'fall_spread': 0.0012230045441015136}}
+{'g_div': 64.0, 'wall_s': 159.5, 'tank': [644, 402], 'code': '2e7e8f5ed474'}

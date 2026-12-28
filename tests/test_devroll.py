@@ -712,13 +712,16 @@ def test_the_device_power_budget_is_the_power_budget() -> None:
     for f, v in draws:
         for i, r in enumerate(ref):
             if alive[i]:
-                alive[i] = r.step(np.abs(f[i]), np.abs(v[i]), envs[i].timestep)
+                alive[i] = r.step(f[i], v[i], envs[i].timestep)
     check("the fixture draws real power, overdraws one pack, and has shafts at rest",
           all(r.actuator_j > 1.0 for r in ref) and any(r.battery.overdraw_time > 0 for r in ref)
           and any((vv == 0).any() for _, v in draws for vv in v),
           f"actuator_j {[round(r.actuator_j, 2) for r in ref]}, overdraw "
           f"{[r.battery.overdraw_time for r in ref]}")
     check("one pack goes flat and the others do not", alive == [True, False, True], str(alive))
+    back = float(np.mean([np.mean(ff * vv < 0) for f, v in draws for ff, vv in zip(f, v)]))
+    check("the fixture has back-driven shafts (torque against speed) and driven ones",
+          0.1 < back < 0.9, f"back-driven share {back:.2f}")
     want = {"energy_j": [r.battery.energy_j for r in ref], "total_j": [r.total_j for r in ref],
             "actuator_j": [r.actuator_j for r in ref], "avionics_j": [r.avionics_j for r in ref],
             "t": [r.t for r in ref], "max_overload": [r.max_overload for r in ref],

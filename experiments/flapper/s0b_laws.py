@@ -256,6 +256,8 @@ class Hover4:
         cr, sr = math.cos(-roll_l), math.sin(-roll_l)
         Rx = np.array([[1.0, 0.0, 0.0], [0.0, cr, -sr], [0.0, sr, cr]])     # -rotation about x: left side down
         Rt = Rz @ Ry @ Rx
+        if getattr(self, "R_ref", None) is not None:      # P2b taxi: hold a given attitude (the resting one on the slope)
+            Rt = self.R_ref
         e = _rotvec(Rm.T @ Rt)
         Mw = self.kp * e - self.kd * w
         u = self.mix @ Mw
@@ -269,6 +271,8 @@ class Hover4:
         self.integ = clip(self.integ + err * dt_s, -3.0, 3.0)
         a = self.a0 / math.sqrt(max(float(Rm[2, 2]), 0.5))
         tgt["amp"] = clip(a + self.kp_vz * err + self.ki_vz * self.integ, *self.amp_lim)
+        if getattr(self, "amp_fix", None) is not None:    # P2b taxi: the amplitude commanded, no height loop
+            tgt["amp"] = self.amp_fix
         al = min(1.0, 10 * mc.dt / (0.5 / self.f))
         for k_, val in tgt.items():
             self.out[k_] += al * (val - self.out[k_])

@@ -1,5 +1,7 @@
 # Dytiscidae — project operating notes
 
+@AGENTS.md
+
 Generative design + control search for triphibian flapping-wing machines.
 MAP-Elites over eight islands, MuJoCo rigid bodies plus this project's own
 quasi-steady fluid solver (`docs/model_validity.md`: not CFD), and a shared PPO
@@ -22,7 +24,8 @@ item. Read it before proposing anything.
    on 2026-10-19, read in ROADMAP "2026-10-19 — what arch51 measured"; no run
    is live as of 2026-10-20). `runs/` is gitignored:
    in a fresh container it does not exist, see `docs/PORTING.md`.
-4. Run the canary (below).
+4. The canary (below) before the first change in `dytiscidae/` or `mojo/`, or
+   before a launch; a session that does neither does not need it.
 
 ## Tests
 
@@ -41,7 +44,7 @@ Expect `shared PPO checks passed`, `0`, `all search-machinery checks passed`.
 tool call that can time out and kill it.
 
 **Cheap suites**, no third-party package, under two minutes together. Run them
-on every change:
+once, when a change is finished:
 
 ```bash
 for s in index architecture domain application search_adapter adapters worker device; do
@@ -69,9 +72,13 @@ stopping are withdrawn.
 | `test_search.py` | GPU; a few functions skip without it |
 | `test_devroll.py` | `requirements-device.txt` (mujoco-warp, warp) and a CUDA device; the device-path functions skip without them |
 | `test_devroll_agreement.py` | the same as `test_devroll.py`, and about 9 minutes on a GPU (A5 score agreement; red as of 2026-10-26, see ROADMAP) |
+| `test_fluid_jit.py` | MuJoCo and numba (the compiled CPU fluid step, on by default since 2026-12-19, `DYTISCIDAE_FLUID_JIT=0` for numpy; skips without numba), no GPU, about 35 s |
 
 `tools/suite_probe.py --all` re-measures this. `.github/workflows/checks.yml`
-runs the first three rows; `test_search.py` is not in CI.
+runs the first three rows; `test_search.py` is not in CI. The 3D field line's
+suites (`tests/test_{attitude3,evolve3,observe3,flow3,turn3,surf3,cross3}.py`, numpy
+and scipy and a C compiler, no GPU) and `tests/test_field_constants.py` are a
+job of their own there since 2026-12-26.
 
 `MUJOCO_GL` by purpose (probed 2026-10-31 on this machine): tests and tools set
 `MUJOCO_GL=disable` (MuJoCo 3.15 imports a renderer at `import mujoco`). The
@@ -298,6 +305,26 @@ then films (`dytiscidae/viz/film.py`) into `runs/<run>/media/`, embedded in
   a flat wing at 25-30 deg; under a leading-edge vortex camber no longer acts.
   After editing a csv in `experiments/flapper/sections/`:
   `tools/bake_thin_plate.py write` (the suite checks it).
+- **The 2026-12-19 defaults (the user: repair everything known before the next
+  training; list and reasons in `docs/REPAIRS_2612.md`).** Five readings changed
+  at once, each with a switch that restores the old one:
+  crossings are read with the station and arrival gates
+  (`DYTISCIDAE_CROSSING_GATES=0` to undo); the water hold is the depth pair
+  (`DYTISCIDAE_DEPTH_PAIR=0`); land is multiplied by the share of the weight the
+  ground carried (`DYTISCIDAE_LAND_SUPPORT=0`); a back-driven shaft books no
+  shaft work (no switch: `physics/energy.py`); and the compiled fluid step is on
+  where numba is installed (`DYTISCIDAE_FLUID_JIT=0`; bit-identical, not a
+  boundary). Crossings, water, land, every energy figure and `mission_fraction`
+  are not comparable across this date. Selection changed too: curriculum stage 2
+  reads the best single crossing, refinement keeps a per-medium gain at a
+  mission tie, the learner is paid `0.40 x (approach - 0.02)` for an
+  uncompleted crossing, and a rotor is a propulsor at Tier-0. The device path's
+  power kernel (`envs/devroll/scatter_wp.py`) was edited to match and has not
+  been run: run `tests/test_devroll.py` on the GPU before `--evaluator device`.
+- **The wing boxes, 2026-12-20 (repair 13, `docs/REPAIRS_2612.md`).** A lifting surface's box (its mass and its
+  contacts) is centred half a chord behind the leading edge, on the wing the fluid sees; it was a quarter chord ahead
+  of it (`DYTISCIDAE_WING_BOX=0` to undo). Centre of mass, inertia and ground contact of every winged machine move, so
+  no score of a machine with a lifting surface is comparable across it.
 - `sink_rate` is the difference of two endpoints of the late airborne window, so
   it reads zero for a machine that drops and comes back. `station_keeping` sees
   the path between; where they disagree, trust `station_keeping` (arch37: 10x
@@ -431,6 +458,13 @@ Each rule below was paid for by a score that rewarded the wrong thing.
    and its mirror (`tasks.mirror`), the turn response on the mean of the two,
    and height paying only through the turn (`triphibian.air_task`), after the
    fixed still machine cleared air on 11 arch49 gannets against the elites' 6.
+   2026-12-27, the 3D search's `steer` (`experiments/field/PREREG_RUN2.md`): one flight, sent one way and then the
+   other, scored on the difference of the speed gained in the two stretches. A machine that drifts one way and nears its
+   top speed scores above zero: of 703 designs above zero, 294 sped up when sent and slowed when sent back. The two
+   stretches do not start from one state, so nothing cancels; and before the paid run the score had been tried on a
+   machine that does not move, not on one that flies and takes no notice of what it is told. The null for a command
+   is the same flight with the command left out or reversed, from the same state. Since that evening `trial3.flown` flies
+   each machine twice from one stored state (`evaluate3.Kept`), told opposite things: flown deaf, two machines read 0.0 exactly. Since 2026-12-28 a swimming machine is told the same way (`trial3.swum`: wider and narrower, to one side and the other, four swims from one state); swum deaf, two machines read 0.0 exactly. The same day the way out of the water (`leave`), into it and off its surface are read so too (`cross3.by_itself`: told to beat and told nothing, from one state): until then `leave` was how high the lowest point stood, and of ten designs it paid on 2026-12-24 eight had their sheets under water.
 9. **A floor must not reject the stepping stone, and a bar can be referenced
    to the null.** 2026-10-19/20 (`experiments/air_turn_bar/README.md`): under
    the paired air score a glider that does not turn scores 0, the competence
@@ -447,6 +481,36 @@ Each rule below was paid for by a score that rewarded the wrong thing.
    positive still draws on three populations), so a positive pair mean over
    K fresh draws is evidence of reading the command; a population quantile
    always yields a number and is not a bar.
+10. **A reading counts only once it is shown to have settled, and a number
+    carries how it was read.** 2026-12-26 (`docs/AUDIT_READINGS_2612.md`): the
+    3D search read lift over beats 1.5-3 of three, while the flow was starting;
+    settled, six of ten starts' best lifted 10-38 % less, one could not carry
+    itself (1.92 → 0.24), and the force stood up to 36° off. Pull and speed
+    were read the same way. The gap had been seen three days earlier and put
+    down as "about 5 %" from one design on one grid; three documents named the
+    wrong beats; the archive's rows did not say how they were read, and were
+    quoted and compared as settled. So: read beat by beat and stop when the
+    reading stands still (`trial3.told`/`enough`), with a cap; one that does
+    not settle has no score, which is not a low score. Every result carries
+    its grid, step, beats and code version, and code that compares two numbers
+    compares those first. Before quoting a stored number, find the command
+    that wrote it.
+11. **Set a number from data, not by feel, and say which it was.** 2026-12-26
+    (`docs/CHOICES_3D_2612.md`): of 55 groups of numbers that shape the 3D
+    scores, 7 had a measured basis. A threshold, window or weight is set by a
+    rule whose error rates were measured (made-up series will do to begin
+    with), by the measured distribution (rule 5), or by showing the result
+    does not turn on it (`experiments/field/sense3.py`: ranks held at 0.98
+    under a 1.5× change of every weight, the single best of a start did not).
+    One design on one grid is not a basis. Report the leading group, not one
+    winner. A check goes into the loop (each round, a few designs again at
+    twice the beats and half the step) rather than into a paid run of its own.
+12. **Keep what a run saw.** Every evaluation writes its raw series (force,
+    moment, power, body motion at every look), its solver's state and what it
+    cost, beside the means. The same designs were computed five times in
+    December because a reading upstream changed and the series were gone; the
+    one run that had kept them (attitude, 2026-12-24) was read again with a
+    corrected axis for nothing.
 
 ## Where things are
 

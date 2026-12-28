@@ -74,6 +74,10 @@ class Actuator:
         """
         torque = np.asarray(torque, float)
         omega = np.asarray(omega, float)
+        # Back-driven (the load turns the shaft against the motor's torque):
+        # no shaft work is drawn and none is returned (`back_driven`).
+        driven = torque * omega >= 0.0
+        seal_w = SHAFT_SEAL_FRICTION * np.abs(omega) if self.sealed else 0.0 * np.abs(omega)
 
         if self.sealed:
             torque = torque + np.sign(omega) * SHAFT_SEAL_FRICTION
@@ -82,7 +86,7 @@ class Actuator:
         tau_m = np.abs(torque) / (self.gear_ratio * self.eta_gear)
         om_m = np.abs(omega) * self.gear_ratio
 
-        p_mech = np.abs(torque * omega)
+        p_mech = np.where(driven, np.abs(torque * omega), seal_w)
         p_copper = (tau_m / max(self.km, 1e-9)) ** 2
         p_iron = self.k_iron * om_m
         p_visc = self.k_visc * om_m**2
@@ -197,6 +201,11 @@ class PowerBudget:
             # The same four loss terms as ``Actuator.electrical_power``, and the
             # same overload ratio, evaluated for every actuator at once.  The
             # scalar path is still there and the tests pin the two together.
+            # Signed since 2026-12-19: where the load back-drives the shaft
+            # (torque against speed) only the seal's friction is booked as
+            # shaft power, not |torque x speed| (DIAGNOSIS P0.10; the user's
+            # decision 5, clamp, no regeneration).  Where it drives, the
+            # arithmetic is what it was.
             raw = np.asarray(torques[:n], float)
             om = np.asarray(speeds[:n], float)
             # Seal friction is a load the motor must overcome, so it costs
@@ -208,7 +217,8 @@ class PowerBudget:
             om_m = np.abs(om) * self._ratio[:n]
             copper_power = (np.abs(tau) / self._gear[:n] / self._km[:n]) ** 2
             copper_raw = (np.abs(raw) / self._gear[:n] / self._km[:n]) ** 2
-            p += float(np.sum(np.abs(tau * om) + copper_power
+            mech = np.where(raw * om >= 0.0, np.abs(tau * om), self._seal[:n] * np.abs(om))
+            p += float(np.sum(mech + copper_power
                               + self._k_iron[:n] * om_m
                               + self._k_visc[:n] * om_m ** 2))
             self.max_overload = max(
@@ -271,15 +281,14 @@ class BatchedPower:
                 a, b = off[i], off[i + 1]
                 raw[a:b] = e.data.actuator_force[:self.n[i]]
                 om[a:b] = e.data.actuator_velocity[:self.n[i]]
-        # `step_batch` handed `step` the magnitudes; `step` then took them
-        # again, which is a no-op kept for the identical arithmetic.
-        raw_ = np.abs(raw)
-        om_ = np.abs(om)
-        tau = raw_ + np.sign(om_) * self.seal
-        om_m = np.abs(om_) * self.ratio
+        # Signed, as `PowerBudget.step` takes them since 2026-12-19.
+        tau = raw + np.sign(om) * self.seal
+        om_m = np.abs(om) * self.ratio
         copper_power = (np.abs(tau) / self.gear / self.km) ** 2
-        copper_raw = (np.abs(raw_) / self.gear / self.km) ** 2
-        terms = (np.abs(tau * om_) + copper_power
+        copper_raw = (np.abs(raw) / self.gear / self.km) ** 2
+        # Back-driven: the seal's friction only (`PowerBudget.step`).
+        mech = np.where(raw * om >= 0.0, np.abs(tau * om), self.seal * np.abs(om))
+        terms = (mech + copper_power
                  + self.k_iron * om_m + self.k_visc * om_m ** 2)
         over = copper_raw / self.rating
         for i, e in enumerate(envs):

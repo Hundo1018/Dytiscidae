@@ -1,0 +1,186 @@
+{
+ "stages": {
+  "water": {
+   "reading": "swim",
+   "designs": 1,
+   "rank_correlation": null,
+   "best_in_two": false,
+   "median_difference": null,
+   "passed": false,
+   "here": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    0.0
+   ],
+   "both": [
+    [
+     11,
+     0.0,
+     0.02459440773385061
+    ]
+   ]
+  },
+  "exit": {
+   "reading": "exit_mean",
+   "designs": 1,
+   "rank_correlation": null,
+   "best_in_two": false,
+   "median_difference": null,
+   "passed": false,
+   "here": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    -4.7297327518463135
+   ],
+   "both": [
+    [
+     11,
+     -4.7297327518463135,
+     -5.866131782531738
+    ]
+   ]
+  }
+ },
+ "not_computed": {
+  "here": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11
+  ],
+  "there": []
+ },
+ "spread_between_starts": {
+  "swim": [
+   [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    0.13116348489035135
+   ],
+   [
+    0.07587483616109283
+   ]
+  ],
+  "exit_mean": [
+   [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    1.7887887954711914
+   ],
+   [
+    0.5783939361572266
+   ]
+  ]
+ },
+ "move": [
+  "crossing"
+ ],
+ "draws": [
+  0.0,
+  0.1,
+  0.2,
+  0.3
+ ],
+ "z": [
+  [
+   0.20332,
+   0.01108,
+   0.10572,
+   -0.44819,
+   0.08545,
+   0.13943,
+   0.36532,
+   0.64985,
+   -0.28753,
+   0.20952,
+   0.98684,
+   0.9452,
+   0.21867,
+   0.24463,
+   0.29804,
+   0.20196,
+   0.04786,
+   0.38219,
+   -0.98764,
+   -0.34115,
+   0.0,
+   -0.0,
+   0.15303,
+   -1.0,
+   0.0,
+   0.44725,
+   -0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.51546,
+   -0.00515,
+   0.05862,
+   0.57157,
+   -0.17069,
+   0.46897,
+   0.42229,
+   0.86412,
+   -0.22372,
+   0.0,
+   0.09318,
+   -0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   -1.0
+  ]
+ ],
+ "code": "08710ef86314",
+ "wall_s": [
+  77.6,
+  122.7
+ ],
+ "passed": false
+}
