@@ -281,6 +281,74 @@ def numbers(r):
     return np.concatenate([v, np.exp(np.mean(np.log(np.maximum(c, 1e-12)), 0))[..., None]], -1)
 
 
+# The chance, a round, of taking a change that is none: what the round's changes may come to together (each is held to this over their
+# number).  Typed: the usual one in twenty.  What the rule does with it on made-up beats that scatter as the stored ones do (`rates`;
+# RESULT_OBSERVE3.md, 2026-12-28 evening): without it a round of six changes that change nothing takes one six times in seven.
+SURE = 0.05
+
+
+def beat_by_beat(q):
+    """What a design's settled beats count, beat by beat: (air [beat], held [beat]), each the logarithm of what that part adds to the three
+    numbers' product (`numbers`: lift over weight and lift a watt of a beat in air; pull over weight of a beat held).  None where a part was
+    not read beat by beat, had not settled (`trial3.told`), or has fewer than three settled beats: nothing is said of such a design."""
+    if not isinstance(q, dict) or not q.get("weight"):
+        return None
+    out = []
+    for part, names in (("air", HELD[:2]), ("held", HELD[2:])):
+        r = q.get(part) or {}
+        t, f, w = r.get("stood") or {}, r.get("by_beat"), r.get("watt_by_beat")
+        if t.get("settled") is not True or f is None or w is None or len(f) - int(t["since"]) < 3:
+            return None
+        f, w = np.asarray(f, float)[int(t["since"]):], np.asarray(w, float)[int(t["since"]):]
+        v = dict(lift_weight=f / q["weight"], lift_watt=f / np.maximum(w, 1e-9), pull_weight=f / q["weight"])
+        out.append(sum(-np.log1p((np.maximum(v[k], 1e-9) / t3.HALF[k]) ** -t3.STEEP[k]) for k in names))
+    return tuple(out)
+
+
+def gain(base, change):
+    """A change against the design it was made from, by their settled beats: dict(gain, error, dof, chance).  ``gain``: the logarithm of the
+    three numbers' geometric mean, the change's less the base's, each part's beats averaged; ``error``: its standard error, from the scatter
+    of the beats of the four runs (a part of each), taken as independent (the stored beats at 48 cells are, or lean the other way: their
+    lag-1 correlation is -0.3 at the median of 36 series, where independent beats with a line taken out would show -0.2); ``chance``: of a
+    gain at least this large if the change did nothing (Welch's t, one-sided, the degrees of freedom Satterthwaite's).  None where either
+    has no settled beats to tell (`beat_by_beat`)."""
+    from scipy import stats
+    a, c = beat_by_beat(base), beat_by_beat(change)
+    if a is None or c is None:
+        return None
+    parts = [x for pair in zip(c, a) for x in pair]                # (change's air, base's air, change's held, base's held)
+    g = float(sum(c[i].mean() - a[i].mean() for i in range(2)) / 3.0)
+    v = np.array([x.var(ddof=1) / len(x) for x in parts]) / 9.0
+    if v.sum() <= 0.0:
+        return dict(gain=g, error=0.0, dof=None, chance=0.0 if g > 0 else 1.0)
+    dof = float(v.sum() ** 2 / sum(vi ** 2 / (len(x) - 1) for vi, x in zip(v, parts) if vi > 0))
+    return dict(gain=g, error=float(np.sqrt(v.sum())), dof=dof, chance=float(stats.t.sf(g / np.sqrt(v.sum()), dof)))
+
+
+def rates(gains=(0.0, 0.01, 0.02, 0.03, 0.05, 0.10), scatters=(0.016, 0.021, 0.041), changes=6, beats=(12, 10), since=2, rounds=2000, seed=0, sure=SURE):
+    """How often the rule of `growing` takes a change, on made-up beats: {scatter: {gain: share of rounds}}.  A round is a base and
+    ``changes`` changes, one of which lifts and pulls ``gain`` more and the others nothing; every run's beats scatter about its mean by
+    ``scatter`` of it (the force; the power by half of that), independently.  ``beats``: (in air, held), of which the first ``since`` are not
+    counted.  The scatters given are the quartiles of the settled force of 36 stored series at 48 cells (`results/check48/card`, 2026-12-28).
+    At gain 0 the share is the rule's false takes; elsewhere what it finds of a gain of that size."""
+    rng = np.random.default_rng(seed)
+
+    def run(f, scatter):
+        part = lambda n: dict(by_beat=(f * (1 + scatter * rng.normal(size=n))).tolist(), watt_by_beat=(3.0 * (1 + 0.5 * scatter * rng.normal(size=n))).tolist(), stood=dict(settled=True, since=since))
+        return dict(weight=0.1, air=part(beats[0]), held=part(beats[1]))
+    out = {}
+    for sc in scatters:
+        out[sc] = {}
+        for g in gains:
+            took = 0
+            for _ in range(rounds):
+                base = run(0.1, sc)
+                W = [gain(base, run(0.1 * (1 + (g if i == 0 else 0.0)), sc)) for i in range(changes)]
+                took += any(w["gain"] > 0 and w["chance"] * changes < sure for w in W)
+            out[sc][g] = took / rounds
+    return out
+
+
 def mask_of(kind):
     """Which parts of the force on what stands in the box are the whole machine's, as `evaluate3.Run.reading` has it: its images take the rest away."""
     mask = np.ones(3)
@@ -313,8 +381,9 @@ def observe(designs, b, cells=12.0, some=(), beats=None, tip=t3.TIP, room=0.08, 
         R.B.watch = None
         for d in range(len(designs)):
             T[d][part] = t3.read(R, d, last, total)
-            by = [float(np.linalg.norm(R.reading(d, 1.0, k + 1.0)["force"])) for k in range(int(total))]      # the force of every beat, and whether it had come to stand still (`trial3.told`): what is read over the last beats counts only if it had
-            T[d][part].update(by_beat=by, stood=t3.told(by))       # (not under ``told``: with that a part is read as the trial reads one it ran beat by beat, `trial3.five`)
+            each = [R.reading(d, 1.0, k + 1.0) for k in range(int(total))]
+            by = [float(np.linalg.norm(q["force"])) for q in each]  # the force of every beat, and whether it had come to stand still (`trial3.told`): what is read over the last beats counts only if it had
+            T[d][part].update(by_beat=by, watt_by_beat=[float(q["muscle"]) for q in each], stood=t3.told(by))       # (not under ``told``: with that a part is read as the trial reads one it ran beat by beat, `trial3.five`)
         for d in seen:
             D = designs[d]
             J, Wf, _, _ = R.mean(d, last, total)
@@ -1184,12 +1253,12 @@ def observed(designs, b, cells, beats=None):
     return out, seen
 
 
-def grow(G, x0, b, cells=12.0, rounds=4, each=6, seed=0, beats=None, free=None, tally=None, sources=None, say=True, lots=0):
+def grow(G, x0, b, cells=12.0, rounds=4, each=6, seed=0, beats=None, free=None, tally=None, sources=None, say=True, lots=0, sure=SURE):
     """`growing` of one design: see there."""
-    return grow_many([G], [x0], b, cells, rounds, each, seed, beats, [free], tally, sources, say, lots)[0]
+    return grow_many([G], [x0], b, cells, rounds, each, seed, beats, [free], tally, sources, say, lots, sure=sure)[0]
 
 
-def grow_many(Gs, xs, b, cells=12.0, rounds=4, each=6, seed=0, beats=None, frees=None, tally=None, sources=None, say=True, lots=0, until=None):
+def grow_many(Gs, xs, b, cells=12.0, rounds=4, each=6, seed=0, beats=None, frees=None, tally=None, sources=None, say=True, lots=0, until=None, sure=SURE):
     """`growing` of several designs at once, one of a start each: what all of them ask of the flow in a round goes through it together
     (`observed`), so that a card is given as many machines at a time as it holds, and what is learned of the sources (``tally``) is all of
     theirs.  ``until``: a time (`time.time`) after which no new round is begun; each design then ends as it stands.  A list, a design each:
@@ -1197,7 +1266,7 @@ def grow_many(Gs, xs, b, cells=12.0, rounds=4, each=6, seed=0, beats=None, frees
     tally = {} if tally is None else tally
     frees = [None] * len(Gs) if frees is None else frees
     tell = lambda G: False if not say else True if len(Gs) == 1 else (lambda v, n=G.name: print(f"{n}: {v}", flush=True))
-    gens = [growing(G, x, cells, rounds, each, seed + i, beats, f, tally, sources, tell(G), lots) for i, (G, x, f) in enumerate(zip(Gs, xs, frees))]
+    gens = [growing(G, x, cells, rounds, each, seed + i, beats, f, tally, sources, tell(G), lots, sure) for i, (G, x, f) in enumerate(zip(Gs, xs, frees))]
     out, asks, took = [None] * len(Gs), [None] * len(Gs), 0.0
 
     def step(i, got):
@@ -1229,7 +1298,7 @@ def grow_many(Gs, xs, b, cells=12.0, rounds=4, each=6, seed=0, beats=None, frees
     return out
 
 
-def growing(G, x0, cells=12.0, rounds=4, each=6, seed=0, beats=None, free=None, tally=None, sources=None, say=True, lots=0):
+def growing(G, x0, cells=12.0, rounds=4, each=6, seed=0, beats=None, free=None, tally=None, sources=None, say=True, lots=0, sure=SURE):
     """A design's shape changed place by place by what its own run shows, each change tried in the flow and kept only if it reads better there.
     A generator: it yields the designs it wants watched (`observe`) and is sent what was read of them, (trials, what was seen); sent None,
     it ends as it stands (`grow` drives one, `grow_many` several through the flow together).
@@ -1242,6 +1311,10 @@ def growing(G, x0, cells=12.0, rounds=4, each=6, seed=0, beats=None, free=None, 
     of them watched, and the best change takes the design's place if it reads more than the design does of the three numbers a held
     machine has, together.  Only the shape is changed: the design's numbers stay as they are.
 
+    ``sure``: a change is taken only if it reads better by more than the beats of the two runs scatter (`gain`), at this chance for the round's
+    changes together (each is held to it over their number: Bonferroni); a change whose beats cannot tell (not settled, not read beat by beat)
+    is not taken.  None: any change that reads better may be taken, as until 2026-12-28, when 27 of 30 rounds at 48 cells took one and the
+    gains of four starts were of the size of their readings' own error.
     ``lots``: of a round's ``each`` changes, so many are a control: each stands beside one of the round's first changes by a reading (``beside``,
     its place among the round's moves), on the same sheet, the same way and begun at the same size, its places drawn by lot; the sources
     then have no arm by lot of their own.  What a reading knows of where to change a shape is what its changes read more than these do.
@@ -1304,12 +1377,16 @@ def growing(G, x0, cells=12.0, rounds=4, each=6, seed=0, beats=None, free=None, 
         got = [n[3] if n is not None else -1.0 for n in N]
         for c, g, n, q in zip(C, got[1:], N[1:], T[1:]):
             c.update(numbers=n, better=bool(N[0] is not None and g > got[0]), settled=settled(q))      # (beside a design that has no reading nothing reads better: not measured is not the least)
+            w = gain(T[0], q)                                       # and by how much more than its beats scatter: one of several changes tried at once, so held to `sure` over their number
+            c.update(gain=w, sure=None if sure is None else bool(w is not None and w["gain"] > 0 and w["chance"] * len(C) < sure))
             t = tally.setdefault((c["source"], c["way"]), [0, 0])
             t[0], t[1] = t[0] + int(c["better"]), t[1] + 1
             picks.append(np.packbits(c["pick"]))
-        best = int(np.argmax(got[1:])) + 1
-        kept = N[0] is not None and got[best] > got[0]              # the flow's word, and nothing else
-        rows.append(dict(round=r, share=share, now=N[0], settled=settled(T[0]), raw=[None if raw(q) is None else [float(v) for v in raw(q)] for q in T], moves=[{k: v for k, v in c.items() if k not in ("free", "pick")} for c in C],
+        may = [i + 1 for i, c in enumerate(C) if c["better"] and c["sure"] is not False]      # the flow's word, and nothing else: what reads better, and (``sure``) by more than its own beats scatter
+        best = max(may, key=lambda i: got[i]) if may else int(np.argmax(got[1:])) + 1
+        kept = bool(may)
+        series = lambda q: None if not isinstance(q, dict) else {part: dict(force=(q.get(part) or {}).get("by_beat"), watt=(q.get(part) or {}).get("watt_by_beat"), since=((q.get(part) or {}).get("stood") or {}).get("since")) for part in PARTS.values()}
+        rows.append(dict(round=r, share=share, now=N[0], settled=settled(T[0]), raw=[None if raw(q) is None else [float(v) for v in raw(q)] for q in T], beats=[series(q) for q in T], moves=[{k: v for k, v in c.items() if k not in ("free", "pick")} for c in C],
                          took=f"{C[best - 1]['source']} {C[best - 1]['way']}" if kept else None, runs=runs))
         if say:
             say(f"round {r}: stands at {got[0]:.4f}; " + ", ".join(f"{c['source']} {c['way']} {g:.4f}" for c, g in zip(C, got[1:])) + (f"; takes {rows[-1]['took']}" if kept else "; keeps what it has") + f"; share {share:.3f}, {runs} runs so far")
@@ -1581,6 +1658,11 @@ if __name__ == "__main__":
         tell([r for p in arg for r in (lambda v: v if isinstance(v, list) else [v])(json.loads(Path(p).read_text()))])
     elif what == "grown":
         grown(arg)
+    elif what == "rates":                                           # observe3.py rates OUT.json: what the rule that takes a change does on made-up beats (`rates`)
+        r = rates()
+        Path(arg[0]).write_text(json.dumps({str(sc): {str(g): v for g, v in w.items()} for sc, w in r.items()}))
+        for sc, w in r.items():
+            print(f"beats scatter {sc:.1%}: " + ", ".join(f"gain {g:.0%} taken in {v:.1%} of rounds" for g, v in w.items()))
     elif what == "made":
         Path(arg[0]).write_text(json.dumps(made_trial(range(int(k.get("seeds", 8))), int(k.get("rounds", 12)), share=float(k["share"]) if "share" in k else None)))
     elif what == "cost":

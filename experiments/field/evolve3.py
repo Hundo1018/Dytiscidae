@@ -870,7 +870,8 @@ def tell(S, full=True):
     for n, r in F.items():
         now = max(q.get("worth") or 0 for k in (S.kinds.values() if n == "all" else [S.kinds[n]]) for q in k.Q)
         two = lambda v: "none yet" if v is None else f"{v[0]:.3f}/{v[1]:.3f}"
-        print(f"  {n:10s} {r['n']:4d} each: control {two(r['control'])}, search {two(r['search'])};" + (f" start {base[n]['worth'] or 0:.3f}," if n != "all" else "") + f" best now {now:.3f}")
+        group = leading([q for k in (S.kinds.values() if n == "all" else [S.kinds[n]]) for q in k.Q])
+        print(f"  {n:10s} {r['n']:4d} each: control {two(r['control'])}, search {two(r['search'])};" + (f" start {base[n]['worth'] or 0:.3f}," if n != "all" else "") + f" best now {now:.3f}, {len(group)} not told from it by their beats' scatter")
     both = [r for n, r in F.items() if n != "all" and r["search"] is not None and r["control"] is not None]
     wins = [sum(r["search"][i] > r["control"][i] for r in both) for i in (0, 1)]
     print(f"  the search has the better median in {wins[0]} and the better best in {wins[1]} of {len(both)} starts that have both")
@@ -925,6 +926,19 @@ def again(S, b, cells=72.0, most=24, known=(), water=()):
         holes, lobes = g3.count(d)
         out.append(dict(name=n, start=c is None, index=i, g=k.X[i].round(4).tolist(), how=k.how[i], round=k.round[i], found={v: k.Q[i].get(v) for v in (*t3.FIVE, "worth")}, was=k.Q[i].get("cell"), holes=holes, lobes=lobes, glide=g, **dict(q, cell=s3.cell(q, d))))
     return out
+
+
+def leading(Q):
+    """Of trials, those that their own beats' scatter does not tell from the best: [(place in ``Q``, trial)], the highest worth first.  A
+    worth is read with each settled reading a standard error low (`trial3.five`); another design is with the best if its worth with the readings
+    a standard error high (``worth_high``, `trial3.high`) reaches the best's.  One with no band stands by its worth alone.  What is reported as
+    found is this group and not its first (CLAUDE.md, rules 11 and 13): at 48 cells a settled lift's error is 0.7 % at the median and up to
+    4 % (22 rows of 2026-12-28)."""
+    full = [(i, q) for i, q in enumerate(Q) if q.get("worth") is not None]
+    if not full:
+        return []
+    top = max(q["worth"] for _, q in full)
+    return sorted([(i, q) for i, q in full if (q["worth"] if q.get("worth_high") is None else q["worth_high"]) >= top], key=lambda v: -v[1]["worth"])
 
 
 def bests(R):

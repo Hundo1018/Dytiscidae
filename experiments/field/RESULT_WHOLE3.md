@@ -273,3 +273,25 @@ in `PREREG_CONTACT48.md`, written before any result of it). On the processor at 
 delfly's 3.2e-4 and 4.3e-4. So at 12 cells the two builds are as near each other as a build is to itself. The same control gives what the search
 needs anyway at 48 cells: by how much a half machine's reading moves when nothing but a millionth of the grid is changed, which every difference
 between two designs read there has to be held against.
+
+## W2 does not hold the search back (the user, 2026-12-28 18:12)
+
+The control was not run. Asked why it was still wanted (18:08), the answer was that it was not: both things it was to tell can be had without
+paying, and the bar it was to rescue was the wrong bar.
+
+- The search flies half machines. A whole machine is used only where its two sides are told apart (roll, yaw), which is later work. Whether the
+  whole parts from its half by sensitivity or by build does not bear on whether halves can be ranked against halves.
+- What a reading at 48 cells scatters by is in the 22 rows of noon (`results/check48/card/search/designs.jsonl`, each with its forces beat by
+  beat). Of the 19 whose lift settled: from beat to beat the settled lift scatters by 2.1 % at the median (1.0 to 13.5 %; butterfly 3.5 and 7.4 %,
+  delfly 2.1 and 3.8 %, hawkmoth 2.8 and 7.6 %), and the error of the mean that the search ranks by is 0.71 % at the median, 4.3 % at the most.
+  Over 36 settled series (air and held) the beats' lag-1 correlation, a line taken out, is -0.3 at the median, where independent beats would show
+  about -0.2: the beats are no more alike than chance, so a standard error from them is not too small.
+- So W2 asked two builds to agree in every beat within 0.5 % where one build's own neighbouring beats differ by 2 to 7 %. It could not have
+  passed at 48 cells, and its failing says nothing against the half.
+
+Still not known without the control: whether a whole machine's numbers at 48 cells can be trusted (to be read, with nudged runs, when roll and
+yaw are); and whether a half reads a clapping machine's force low. Over beats 2 to 4 the butterfly's half reads 3.9 % less force than its whole,
+over beats 3 and 4 the delfly's 0.3 % less: two starts, two or three beats, the low side.
+
+The user's word: the bar was wrong and does not block the search. What follows from the scatter for the search itself is in
+`RESULT_OBSERVE3.md` (the shape step takes a change only beyond its beats' scatter) and `PREREG_ROUND0.md`.
