@@ -503,8 +503,10 @@ Each rule below was paid for by a score that rewarded the wrong thing.
     does not turn on it (`experiments/field/sense3.py`: ranks held at 0.98
     under a 1.5× change of every weight, the single best of a start did not).
     One design on one grid is not a basis. Report the leading group, not one
-    winner. A check goes into the loop (each round, a few designs again at
-    twice the beats and half the step) rather than into a paid run of its own.
+    winner. A check goes into the loop rather than into a paid run of its own
+    (`evolve3`: every fourth round eight designs again at half the step;
+    every round each start's best once more among the round's machines,
+    which is what `scatter` and `leading` rest on).
 12. **Keep what a run saw.** Every evaluation writes its raw series (force,
     moment, power, body motion at every look), its solver's state and what it
     cost, beside the means. The same designs were computed five times in

@@ -21,6 +21,8 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "experiments" / "field"))
 
+import math
+
 import design3 as d3                                                # noqa: E402
 import evolve3 as v3                                                # noqa: E402
 import genome3 as g3                                                # noqa: E402
@@ -241,6 +243,15 @@ def test_the_search_reads_a_lift_that_has_settled():
           v3.stale(dict(read=dict(now, cells=24.0))) and v3.stale(dict(read=dict(now, tip=0.05))) and v3.stale(dict(read=dict(now, thin=0.0))) and v3.stale(dict(read={k: v for k, v in now.items() if k != "thin"})))
     check("nor one read while a mirror kept sheets off by a law of its own (until 2026-12-28): a half machine read otherwise than the same one built whole",
           v3.stale(dict(read={k: v for k, v in now.items() if k != "contact"})) and v3.stale(dict(read=dict(now, contact="a mirror pushes what stands within half the gap"))))
+    low = [0.9, 0.3, 0.12, 0.08, 0.05, 0.09, 0.06, 0.1, 0.04, 0.08, 0.07, 0.05]     # (a lift of a fourteenth of the weight that jumps about by half of itself, as the rotor start's did)
+    by_mean, by_weight = t3.told(low), t3.told(low, scale=1.0)
+    check("a force near nought that stands still within a twentieth of the weight is a reading when its own mean is a bar it cannot pass, and says what it was held to; a large one that drifts is none either way",
+          by_mean["settled"] is False and by_weight["settled"] is True and by_weight.get("held_to") == "the weight" and by_weight["value"] < 0.2
+          and t3.told((2 - 0.04 * np.arange(12)).tolist(), scale=1.0)["settled"] is False and not t3.enough(low), f"{by_weight['value']:.3f} +- {by_weight['error']:.3f}")
+    under = [0.1040, 0.0895, 0.0871, 0.0868, 0.0855, 0.0862, 0.0858, 0.0864, 0.0859, 0.0862]        # (a lift of 0.85 of a weight of 0.1016 N that takes three beats to come down to it)
+    own, both = t3.told(under), t3.told(under, scale=0.1016)
+    check("and one that settles by its own mean is read as it was, its start cut where its own mean says: the weight is asked only where the mean fails",
+          own["settled"] is True and own["since"] >= 1 and both == own and "held_to" not in both, f"since beat {own['since']}: {own['value']:.4f}")
     check("nor one whose flights were one flight sent one way and then the other (the second search, 2026-12-27), which read drifting as steering",
           v3.stale(dict(read=dict(now, steer=True))) and (not v3.STEER or v3.stale(dict(read=dict(now, steer=False)))))
     class Row(dict):
@@ -250,18 +261,20 @@ def test_the_search_reads_a_lift_that_has_settled():
 
     def twice(D, b, **k):                                           # every design a worth, by the order it stands in; the second call is the check
         calls.append(dict(k, n=len(D)))
-        return [dict(read=dict(beats={a: list(v) for a, v in v3.BEATS.items()}, settle={a: list(map(float, v)) for a, v in v3.SETTLE.items()}), weight=1.0, wings=1e-4,
+        return [dict(read=dict(now), weight=1.0, wings=1e-4,
                      air=dict(fine=True, force=[0.0, 0.0, 1.5]), **{f: 1.0 + 0.01 * j + (0.1 if k.get("tip", v3.TIP) != v3.TIP else 0.0) for f in t3.FIVE}, worth=0.5 + 0.001 * j, settled={}) for j in range(len(D))]
     v3.t3.trial, cell, count = twice, v3.s3.cell, v3.g3.count
     v3.s3.cell, v3.g3.count = (lambda q, d: (0, 0, 1)), (lambda d: (0, 2))
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             S2.step(None, 16)
+            first = len(calls)
+            S2.step(None, 16)
     finally:
         v3.t3.trial, v3.s3.cell, v3.g3.count = was, cell, count
     A = v3.halved(S2)
-    check(f"of every round {v3.AGAIN} designs are tried once more with half the step, and what they then read stands beside what they read first",
-          len(calls) == 2 and calls[1]["n"] == v3.AGAIN and calls[1]["tip"] == 0.5 * t3.TIP and calls[1]["settle"] == v3.SETTLE and A["designs"] == v3.AGAIN and A["lost"] == 0 and A["lift_weight"]["n"] == v3.AGAIN and 0.95 < A["lift_weight"]["median"] < 1.12 and A["lift_weight"]["median"] != 1.0,        # (the made-up second reading is a tenth above the first, of a design some places on)
+    check(f"in every fourth round, the first among them, {v3.AGAIN} designs are tried once more with half the step, and what they then read stands beside what they read first; the round after has no such batch, and reads the start's best once more among its own",
+          first == 2 and len(calls) == 3 and calls[2]["n"] == 16 + v3.TWICE and calls[2].get("tip", v3.TIP) == v3.TIP and calls[1]["n"] == v3.AGAIN and calls[1]["tip"] == 0.5 * t3.TIP and calls[1]["settle"] == v3.SETTLE and A["designs"] == v3.AGAIN and A["lost"] == 0 and A["lift_weight"]["n"] == v3.AGAIN and 0.95 < A["lift_weight"]["median"] < 1.12 and A["lift_weight"]["median"] != 1.0,        # (the made-up second reading is a tenth above the first, of a design some places on)
           f"{A.get('designs')} designs, lift again over first {A['lift_weight']['median']:.3f}")
     check("  a folder without any says nothing of it", v3.halved(v3.Search(tempfile.mkdtemp(), ["hawkmoth"], seed=3)) == {})
     import observe3 as o3
@@ -681,6 +694,50 @@ def test_a_worth_has_a_band_and_the_best_is_a_group():
     q = trial(0.110, 0.001)
     del q["held"]["told"]
     check("a part that was not read beat by beat gives no band: None", t3.five(q)["worth_high"] is None and t3.high(dict(worth=None)) is None)
+
+
+def test_a_starts_best_is_read_once_more_and_what_a_reading_scatters_by_is_measured():
+    """`Search.once_more`, `standing`, `scatter`, `leading(spread)`: a design is read a second time beside other machines, stands by the lower
+    reading, and the pairs say by how much one reading stands from another."""
+    S, made = _run(["alcid", "bat"], 1, seed=3)
+    none = sum("second" in q for k in S.kinds.values() for q in k.Q)
+    best0 = {n: max((i for i, q in enumerate(k.Q) if q.get("worth") is not None), key=lambda i: k.Q[i]["worth"]) for n, k in S.kinds.items()}
+    with contextlib.redirect_stdout(io.StringIO()):
+        S.step(None, 16, made)
+    twos = {n: [i for i, q in enumerate(k.Q) if "second" in q] for n, k in S.kinds.items()}
+    check("after the first round nothing was read twice; in the second each start's best of the first is, once, and no row is added for it",
+          none == 0 and all(twos[n] == [best0[n]] for n in twos) and all(len(k.Q) == 32 for k in S.kinds.values()) and all(S.kinds[n].Q[i]["second"]["round"] == 1 for n in twos for i in twos[n]), str(twos))
+    again = v3.Search(S.dir, ["alcid", "bat"], seed=3)
+    check("  the second reading is written into the design's own row and is there when the folder is opened again",
+          all("second" in again.kinds[n].Q[best0[n]] and sum("second" in q for q in again.kinds[n].Q) == 1 for n in twos) and len([v for v in (Path(S.dir) / "designs.jsonl").read_text().splitlines() if v]) == 64)
+    one = dict(worth=0.5)
+    check("a design stands by its worth, by the lower where it was read twice, and does not stand where the second reading had none",
+          v3.standing(one) == 0.5 and v3.standing(dict(one, second=dict(worth=0.4))) == 0.4 and v3.standing(dict(one, second=dict(worth=0.6))) == 0.5
+          and v3.standing(dict(one, second=dict(worth=None))) is None and v3.standing(dict(worth=None)) is None)
+    k = S.kinds["alcid"]
+    two = sorted((i for i, q in enumerate(k.Q) if q.get("worth") is not None and "second" not in q), key=lambda i: -k.Q[i]["worth"])[:2]
+    for i in two:
+        k.Q[i]["cell"] = [0, 0, 0]                                  # (two designs of one cell, the better first)
+    first = S.archive()[("alcid", (0, 0, 0))][0]
+    k.Q[two[0]]["second"] = dict(worth=0.5 * k.Q[two[1]]["worth"])
+    lower = S.archive()[("alcid", (0, 0, 0))][0]
+    k.Q[two[0]]["second"] = dict(worth=None)
+    gone = first == two[0] and lower == two[1] and S.archive()[("alcid", (0, 0, 0))][0] == two[1]
+    for i in two:
+        k.Q[i].pop("cell"), k.Q[i].pop("second", None)
+    check("  the better of a cell's two stands in it; read lower a second time, or with no worth then, the other does", gone)
+    pair = lambda w, r: dict(worth=w, lift_weight=1.0, second=dict(worth=w * r, lift_weight=1.02))
+    P = [pair(0.3 + 0.01 * j, math.exp(0.04 * (-1) ** j)) for j in range(8)]
+    full, few = v3.scatter(P), v3.scatter(P[:5])
+    check("eight designs read twice whose worths stand 4 % apart: one reading's scatter is that over the square root of two, measured; of each number too",
+          full["measured"] and full["pairs"] == 8 and abs(full["worth"] - 0.04 / math.sqrt(2)) < 1e-9 and abs(full["each"]["lift_weight"] - math.log(1.02) / math.sqrt(2)) < 1e-9, f"{full['worth']:.4f}")
+    check("  with fewer than eight the typed scatter stands, and it says so", few["worth"] == v3.SCATTER and not few["measured"] and few["pairs"] == 5 and v3.scatter([dict(worth=0.3)])["pairs"] == 0)
+    alike = v3.scatter([pair(0.3 + 0.01 * j, 1.0) for j in range(8)])
+    check("  and eight designs that read the same twice do not make it nought: the typed one is the least it is taken for, and what the pairs gave is kept beside it",
+          alike["measured"] and alike["worth"] == v3.SCATTER and alike["found"] == 0.0, f"{alike['worth']:.3f}, found {alike['found']:.3f}")
+    Q = [dict(worth=0.45), dict(worth=0.50), dict(worth=0.49), dict(worth=0.50, second=dict(worth=0.40))]
+    check("with a reading's scatter given, a design within twice of it under the best is not told from it; one that fell on its second reading counts by that",
+          [i for i, _ in v3.leading(Q, 0.02)] == [1, 2] and [i for i, _ in v3.leading(Q)] == [1] and [i for i, _ in v3.leading(Q, 0.06)] == [1, 2, 0], str([i for i, _ in v3.leading(Q, 0.02)]))
 
 
 def main() -> int:

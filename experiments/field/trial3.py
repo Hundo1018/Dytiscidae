@@ -336,7 +336,9 @@ def read(R, d, beats, end=None, since=0):
 def beat_by_beat(R, every, least, most, value, marks, since=None):
     """A run taken on a beat at a time, from ``least`` beats of every machine's own to ``most``, until what is read of each has settled
     (`enough`): (beats run, [what ``value(d, e)`` read of machine d over its beat e, for every beat]).  ``marks(d, e)``: the steps that beat
-    ends between; ``since``: the step the beats are counted from.  The batch stops together, so a machine that settled early is read over more."""
+    ends between; ``since``: the step the beats are counted from.  The batch stops together, so a machine that settled early is read over more.
+    (It stops by each reading's own mean, not by the weight `told` falls back on: a force near nought keeps its batch running to ``most``,
+    as it did, and no other machine of the batch is read over fewer beats than before.)"""
     k, since = int(least), since or 0
     while True:
         R.to(since + max(R.own(d, k) for d in every), [m for d in every for e in range(1, k + 1) for m in marks(d, e)])
@@ -728,9 +730,10 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=None, parts=("air", "water"), b
                                         gone=np.array([g[d] for g in R.gone], np.float32), stood=np.array([g[d] for g in R.stood], np.float32),
                                         **({f"one_{k}": v for k, v in ones[i].items()} if part == "air" and i in ones else {})))
             if medium == "air" and "air" in way:
+                heavy = [T[i]["weight"] for i in at]                # what a force near nought is held against where its own mean is a bar it cannot pass (`told`)
                 k, Y = beat_by_beat(R, every, *way["air"], lambda d, e: norm(R.reading(d, 1.0, float(e))["force"]), lambda d, e: R.span(d, 1.0, float(e)))
                 for d, i in enumerate(at):
-                    t = told(Y[d])
+                    t = told(Y[d], scale=heavy[d])
                     T[i]["air"] = dict(read(R, d, float(k - t["since"]), float(k)), told=t, each=kept(R, d, k), ledger=ledger(R, d, float(k - t["since"]), float(k)))
                 if steer:
                     for d, q in enumerate(flown(R, every, [W[i] for i in at], k, [T[i] for i in at], band=[getattr(designs[i], "band", None) or FLOWN["band"] for i in at])):
@@ -741,9 +744,10 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=None, parts=("air", "water"), b
                     raw(d, i, "air")
             elif medium == "water" and "held" in way:
                 wings = [T[i]["wings"] for i in at]
+                heavy = [T[i]["weight"] for i in at]                # what a force near nought is held against where its own mean is a bar it cannot pass (`told`)
                 k, Y = beat_by_beat(R, every, *way["held"], lambda d, e: norm(R.reading(d, 1.0, float(e))["force"]), lambda d, e: R.span(d, 1.0, float(e)))
                 for d, i in enumerate(at):
-                    t = told(Y[d])
+                    t = told(Y[d], scale=heavy[d])
                     T[i]["held"] = dict(read(R, d, float(k - t["since"]), float(k)), told=t, each=kept(R, d, k), ledger=ledger(R, d, float(k - t["since"]), float(k)))
                 go = int(R.B.fl.steps)                              # all let go here: the slowest has been held its beats, the others longer
                 if "swim" in way:
@@ -979,11 +983,18 @@ KEEP = 5                                                            # beats that
 REPEATS = 0.05                                                      # by how much the lift of the last beats may differ from that of the beats before and still be said to repeat
 
 
-def told(y, tol=REPEATS, keep=KEEP):
+def told(y, tol=REPEATS, keep=KEEP, scale=None):
     """What a reading that was taken beat by beat comes to, and whether it has settled: dict(value, error, since, beats, drift, settled, why).
     Its start is cut at the first beat from which all the rest stands still: the line through the rest moves no more than ``tol`` of their mean
     from its first beat to its last (``drift``), the rest is at least half the run, and the standard error of that mean (``error``; the beats taken as independent, which they
     are not quite, so a lower bound) is within ``tol`` of it as well, with at least ``keep`` beats left.  ``value`` is the mean of the rest.
+    ``scale``: what the reading is counted against (a force: the machine's weight).  Where no cut stands still within ``tol`` of its own
+    mean, the same is asked within ``tol`` of this, and the reading says so (``held_to``): a force of a twentieth of the weight that stands
+    still within a few hundredths of the weight is known as well as it needs to be, and a share of itself is a bar that nothing near nought
+    can pass (the rotor start in round 0, 2026-12-28: 0.07 of its weight, beat after beat, and no reading; RESULT_ROUND0.md).  Its own
+    mean comes first: with the larger of the two as one bar, a force under the weight was cut a beat or more earlier (24 of round 0's 296
+    settled forces, read 2.6 % lower to 2.8 % higher, 18 of them higher); this way all 296 are read as they were and 13 that had no
+    reading have one.
     Where no such cut is, it has not settled: the last ``keep`` beats are told with the reason, still drifting or not repeating.
     Too few beats to say is None, not False.  (Cutting where the standard error is least, as MSER does, puts the cut at the end of every
     smooth run of a dozen beats, settled or not: tried on a made-up exponential and on nine designs' lifts, 2026-12-26.)"""
@@ -996,12 +1007,14 @@ def told(y, tol=REPEATS, keep=KEEP):
         r = y[d:]
         k, mean = len(r), float(r.mean())
         return mean, float(r.std(ddof=1) / np.sqrt(k)), float(np.polyfit(np.arange(k), r, 1)[0] * (k - 1))
-    for d in range(min(n - keep, n // 2) + 1):                      # the rest is at least half of what was run: two late beats that happen to agree are no settling
-        mean, error, drift = rest(d)
-        if abs(drift) <= tol * abs(mean) and error <= tol * abs(mean):
-            return dict(value=mean, error=error, since=d, beats=n, drift=drift, settled=True, why=None)
+    for bar in (None, scale) if scale else (None,):
+        for d in range(min(n - keep, n // 2) + 1):                  # the rest is at least half of what was run: two late beats that happen to agree are no settling
+            mean, error, drift = rest(d)
+            by = tol * (abs(mean) if bar is None else bar)
+            if abs(drift) <= by and error <= by:
+                return dict(value=mean, error=error, since=d, beats=n, drift=drift, settled=True, why=None, **({} if bar is None else dict(held_to="the weight")))
     mean, error, drift = rest(n - keep)
-    return dict(value=mean, error=error, since=n - keep, beats=n, drift=drift, settled=False, why="it still drifts" if abs(drift) > tol * abs(mean) else "it does not repeat")
+    return dict(value=mean, error=error, since=n - keep, beats=n, drift=drift, settled=False, why="it still drifts" if abs(drift) > tol * max(abs(mean), scale or 0.0) else "it does not repeat")
 
 
 def enough(y, tol=REPEATS, keep=KEEP, least=None):

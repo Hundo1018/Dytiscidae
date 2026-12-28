@@ -56,10 +56,11 @@ STEER = True                                                        # whether a 
 SWUM = "four swims from one state"                                  # how a swimming design is told and read since 2026-12-28 (`trial3.swum`); its two numbers count in the worth, so rows without them are not ranked with rows that have them (`stale`)
 STEERED = "two flights from one state"                              # how the flight test reads what it tells since 2026-12-27 (`trial3.flown`, `sent`): rows read the older way (one flight, sent one way and then the other: True) are stale
 CELLS, TIP = t3.CELLS, t3.TIP                                       # the grid and the step of the search's trial: the trial's own; a run on the processor before a paid one sets a coarser grid (`cells=`), and its folder is not gone on with at another
-AGAIN = 2                                                           # designs of every round that are tried once more with half the step, drawn among those that have a worth: the check on the
-                                                                    # step that rides along with the search in place of a paid run of its own (CLAUDE.md, measurement rule 11).  It was 4
-                                                                    # until 2026-12-27 and thought to cost 2 %: in the second search (`results/run2`) the four took 211 s of a round's
-                                                                    # 1,217, 17 %, a batch of their own at twice the steps; 28 of them in 7 rounds were enough to see what they were for
+AGAIN, AGAIN_EVERY = 8, 4                                           # designs that are tried once more with half the step, drawn among those that have a worth, and every which round: the check on the
+                                                                    # step that rides along with the search in place of a paid run of its own (CLAUDE.md, measurement rule 11).  A batch of its own at
+                                                                    # twice the steps costs by its steps and hardly by its designs: four took 211 s of a round's 1,217 (`results/run2`, 2026-12-27), two
+                                                                    # took 230 s of 1,750 (round 0, 2026-12-28).  So as many a round as before (two), eight at a time in every fourth round: a quarter
+                                                                    # of the batches.  Typed: what eight cost has not been read
                                                                     # (the five numbers 0.99 .. 1.08 of the first reading at the median).  Two a round is half of that cost
 
 MEND = 12                                                           # tries to make a round's draws buildable (`Search.mend`).  Typed: with a halving a try, twelve bring any draw to a four-thousandth of its way from the start
@@ -84,6 +85,14 @@ def halts(S, seconds=None, price=None):
     return ""
 
 
+TWICE = 1                                                           # designs of every start that a round reads once more, in its own batches: the start's best that were read once.  Typed: one a start, 11 beside a round's 176
+# By how much one reading of a design's worth stands from another of the same design (the standard deviation of the logarithm, of one reading),
+# until the search has `PAIRS` designs of its own that were read twice, and the least it is taken for after (`scatter`).  Measured 2026-12-28: eight starts read at noon and in
+# round 0 at 48 cells, in batches that stopped after other numbers of beats (RESULT_ROUND0.md): their worths differ by 0.1 to 6.5 %, root mean square of the logarithm
+# 0.029, of one reading 0.020.  What differs is `steer`: the same machine let go after another number of beats drifts otherwise.
+SCATTER = 0.020
+PAIRS = 8                                                           # designs read twice before their own scatter is taken for the typed one.  Typed: as many as the typed one rests on
+SECOND = (*t3.FIVE, "aloft", "steer", "faster", "veer", "worth", "worth_high", "settled")      # what is kept of a design's second reading.  Typed: the numbers `standing`, `scatter` and the report read
 SHORED = "told and told nothing from one state"                     # how ``leave`` is read since 2026-12-28 (`trial3.ashore`, `cross3.by_itself`): until then it was how high the lowest point stood.  Typed: a name
 
 
@@ -638,9 +647,17 @@ class Search:
         bars = {n: k.bar() for n, k in self.kinds.items()}
         bar = [None if h.startswith("control") else bars[n] for n, h, _ in jobs]                   # (the control learns from nothing, so it pays for everything)
         shore = [bars[n][1] if bars[n] else None for n, _, _ in jobs] if surface else None
+        twice = [] if surface else self.once_more()                 # each start's best that were read once, read once more with this round's machines beside them
+        if not try_:
+            D, bar = D + [self.kinds[n].made(i) for n, i in twice], bar + [None] * len(twice)
         seen = {}                                                   # all that the round's runs counted, at every look: kept beside the rows (CLAUDE.md, measurement rule 12)
         Q = (try_(jobs, bar, shore, surface) if surface else try_(jobs, bar)) if try_ else t3.trial(D, b, cells=CELLS, tip=TIP, bar=bar, say=True, beats=BEATS, settle=SETTLE, steer=STEER, looks=lambda i, part, a: seen.update({f"{i}_{part}_{k}": v for k, v in a.items()}), **(dict(parts=("air", "water", "cross"), shore=shore, beach=surface) if surface else {}))
-        if not try_ and AGAIN:                                      # the same designs with half the step: the five numbers again, beside the first
+        Q, second = (Q[:len(jobs)], Q[len(jobs):]) if not try_ else (Q, try_([(n, "again", self.kinds[n].X[i]) for n, i in twice], [None] * len(twice)) if twice else [])
+        D = D[:len(jobs)]
+        known = {}
+        for (n, i), q in zip(twice, second):                        # what the second reading was, beside the first: the design stands by the lower (`standing`), and the pairs say what a reading scatters by (`scatter`)
+            self.kinds[n].Q[i]["second"] = known[n, i] = dict({f: q.get(f) for f in SECOND}, round=self.round)
+        if not try_ and AGAIN and self.round % AGAIN_EVERY == 0:    # the same designs with half the step: the five numbers again, beside the first
             full = [i for i, q in enumerate(Q) if q.get("worth") is not None]
             # half of them the designs whose books stand furthest from the round's (`trial3.ledger`: work spent over work handed to the fluid),
             # the rest by lot: what may have gone wrong is looked at first, and the lot says how the round's readings stand as a whole
@@ -659,6 +676,8 @@ class Search:
                 q["cell"], (q["holes"], q["lobes"]) = s3.cell(q, d), g3.count(d)
             q["shape"] = len(self.kinds[n].shapes) - 1              # which of the start's shapes it was made with (`Kind.made`)
             rows.append(dict(name=n, how=h, round=self.round, seed=self.seed, g=np.round(x, 4).tolist(), **q))
+        if known:
+            self.rewrite({k: dict(second=v) for k, v in known.items()})
         with self.log.open("a") as f:
             f.writelines(json.dumps(r, default=s3.plain) + "\n" for r in rows)
         if seen:                                                    # "<place in the round>_<part>_<what>": the rows of this round stand in the log in that order
@@ -697,8 +716,13 @@ class Search:
             q["read"] = dict(q.get("read") or {}, shore=SHORED)   # (how it was read: a row of before 2026-12-28 has a height there, and is not ranked with these)
             t3.six(q)
             new[n, i] = {k: q[k] for k in ("cross", "leave", "all", "read")}
+        self.rewrite(new)
+        return jobs
+
+    def rewrite(self, new):
+        """The log with what is now known of some of its rows: {(start, place among the start's rows): what to add}.  The same rows in the same order."""
         seen, out = {}, []
-        for v in self.log.read_text().splitlines():                 # the same rows in the same order, these with what is now known of them
+        for v in self.log.read_text().splitlines():
             if v:
                 r = json.loads(v)
                 i = seen[r["name"]] = seen.get(r["name"], -1) + 1
@@ -706,7 +730,14 @@ class Search:
         t = self.dir / "designs.tmp"
         t.write_text("".join(v + "\n" for v in out))
         t.replace(self.log)
-        return jobs
+
+    def once_more(self):
+        """[(start, place)]: of every start the `TWICE` designs that count most and were read once, to be read once more."""
+        out = []
+        for n, k in self.kinds.items():
+            once = [i for i, q in enumerate(k.Q) if q.get("worth") is not None and "second" not in q]
+            out += [(n, i) for i in sorted(once, key=lambda i: -k.Q[i]["worth"])[:TWICE]]
+        return out
 
     def say(self, s, thought=0.0):
         w = lambda how: [value(q) for k in self.kinds.values() for q, h, r in zip(k.Q, k.how, k.round) if h.startswith(how) and r == self.round - 1]
@@ -720,9 +751,9 @@ class Search:
         out = {}
         for n, k in self.kinds.items():
             for i, q in enumerate(k.Q):
-                if q.get("worth") is not None and q.get("cell") is not None:
+                if standing(q) is not None and q.get("cell") is not None:       # (a design read twice stands by the lower reading; one that had no worth the second time does not stand)
                     c = (n, tuple(q["cell"]))
-                    if c not in out or q["worth"] > out[c][1]["worth"]:
+                    if c not in out or standing(q) > standing(out[c][1]):
                         out[c] = (i, q)
         return out
 
@@ -865,13 +896,16 @@ def tell(S, full=True):
         print(f"  tried once more with half the step: {A['designs']} designs, {A['lost']} without a worth the second time" + (f", rank correlation of the two worths {A['rank']:.3f}" if "rank" in A else ""))
         print("    second reading over the first (median, lowest .. highest): " + "; ".join(f"{f} {v['median']:.3f} ({v['low']:.3f} .. {v['high']:.3f})" for f, v in A.items() if isinstance(v, dict)))
     F = fair(S)
+    spread = scatter([q for k in S.kinds.values() for q in k.Q])
+    print(f"  one reading of a design's worth stands from another by {spread['worth']:.1%} ({'measured on ' + str(spread['pairs']) + ' designs read twice' + ('' if spread['found'] >= SCATTER else f", which gave {spread['found']:.1%}: the typed one stands as the least") if spread['measured'] else 'typed: ' + str(spread['pairs']) + ' designs read twice so far'})"
+          + ("; of each number: " + ", ".join(f"{k} {v:.1%}" for k, v in spread["each"].items() if v is not None and k != "worth") if spread["pairs"] else ""))
     base = {m: next(q for q, h in zip(k.Q, k.how) if h == "start") for m, k in S.kinds.items()}
     print("at the same number of designs (median/best), and the best of all:")
     for n, r in F.items():
         now = max(q.get("worth") or 0 for k in (S.kinds.values() if n == "all" else [S.kinds[n]]) for q in k.Q)
         two = lambda v: "none yet" if v is None else f"{v[0]:.3f}/{v[1]:.3f}"
-        group = leading([q for k in (S.kinds.values() if n == "all" else [S.kinds[n]]) for q in k.Q])
-        print(f"  {n:10s} {r['n']:4d} each: control {two(r['control'])}, search {two(r['search'])};" + (f" start {base[n]['worth'] or 0:.3f}," if n != "all" else "") + f" best now {now:.3f}, {len(group)} not told from it by their beats' scatter")
+        group = leading([q for k in (S.kinds.values() if n == "all" else [S.kinds[n]]) for q in k.Q], spread["worth"])
+        print(f"  {n:10s} {r['n']:4d} each: control {two(r['control'])}, search {two(r['search'])};" + (f" start {base[n]['worth'] or 0:.3f}," if n != "all" else "") + f" best now {now:.3f}, {len(group)} not told from the best")
     both = [r for n, r in F.items() if n != "all" and r["search"] is not None and r["control"] is not None]
     wins = [sum(r["search"][i] > r["control"][i] for r in both) for i in (0, 1)]
     print(f"  the search has the better median in {wins[0]} and the better best in {wins[1]} of {len(both)} starts that have both")
@@ -928,17 +962,45 @@ def again(S, b, cells=72.0, most=24, known=(), water=()):
     return out
 
 
-def leading(Q):
-    """Of trials, those that their own beats' scatter does not tell from the best: [(place in ``Q``, trial)], the highest worth first.  A
-    worth is read with each settled reading a standard error low (`trial3.five`); another design is with the best if its worth with the readings
-    a standard error high (``worth_high``, `trial3.high`) reaches the best's.  One with no band stands by its worth alone.  What is reported as
-    found is this group and not its first (CLAUDE.md, rules 11 and 13): at 48 cells a settled lift's error is 0.7 % at the median and up to
-    4 % (22 rows of 2026-12-28)."""
-    full = [(i, q) for i, q in enumerate(Q) if q.get("worth") is not None]
+def standing(q):
+    """What a design counts by among its start's: its worth, or the lower of its two where it was read twice (`Search.step`, `TWICE`); None
+    where it has none, or was read twice and had none the second time (a reading that does not come again is not one to stand on)."""
+    if q.get("worth") is None:
+        return None
+    two = q.get("second")
+    return q["worth"] if two is None else None if two.get("worth") is None else min(q["worth"], two["worth"])
+
+
+def scatter(Q, least=PAIRS):
+    """How far one reading of a design stands from another of the same design, from the designs that were read twice: dict(worth: the standard
+    deviation of the logarithm of one reading; each: the same for every number both readings have; pairs; measured).  With fewer than
+    ``least`` pairs the worth's is the typed `SCATTER` and ``measured`` is False.  Two readings differ by the scatter of both, so one
+    reading's is their root mean square difference over the square root of two.  The worth's is never taken below `SCATTER` (``found`` is
+    what the pairs gave): a design read again in a batch that stops after as many beats reads the same to the last digit (two rounds on the
+    processor at 12 cells, 2026-12-28: every number's difference 0.0), so pairs can say less than what two runs at 48 cells showed, and
+    a group that is too wide costs less than one that is too narrow."""
+    P = [(q, q["second"]) for q in Q if q.get("worth") is not None and isinstance(q.get("second"), dict) and q["second"].get("worth") is not None]
+    of = lambda k: [math.log(b[k] / a[k]) for a, b in P if isinstance(a.get(k), (int, float)) and isinstance(b.get(k), (int, float)) and a[k] > 0 and b[k] > 0]
+    one = lambda v: float(np.sqrt(np.mean(np.square(v)) / 2.0)) if v else None
+    each = {k: one(of(k)) for k in SECOND if k not in ("settled", "worth_high")}
+    measured = len(P) >= least
+    return dict(worth=max(each["worth"], SCATTER) if measured else SCATTER, found=each["worth"], each=each, pairs=len(P), measured=measured)
+
+
+def leading(Q, spread=None):
+    """Of trials, those that are not told from the best: [(place in ``Q``, trial)], the highest first.  A design counts by its standing
+    (`standing`: the lower of two readings where there are two).  Another is with the best if the top of its band reaches the best's standing:
+    the band of its own beats (``worth_high``, `trial3.high`), or, where ``spread`` is given (`scatter`: what one reading of a design stands
+    from another by), twice that above its standing, whichever is higher.  The beats' band alone is too narrow: it knows nothing of what a
+    machine does when it is let go, and the same starts read twice at 48 cells differed in worth by up to 6.5 % (RESULT_ROUND0.md).  What is
+    reported as found is this group and not its first (CLAUDE.md, rules 11 and 13)."""
+    full = [(i, q, standing(q)) for i, q in enumerate(Q)]
+    full = [(i, q, w) for i, q, w in full if w is not None]
     if not full:
         return []
-    top = max(q["worth"] for _, q in full)
-    return sorted([(i, q) for i, q in full if (q["worth"] if q.get("worth_high") is None else q["worth_high"]) >= top], key=lambda v: -v[1]["worth"])
+    top = max(w for _, _, w in full)
+    high = lambda q, w: max(w if q.get("worth_high") is None else q["worth_high"] * w / q["worth"], w * math.exp(2.0 * spread) if spread else w)
+    return [(i, q) for i, q, w in sorted(full, key=lambda v: -v[2]) if high(q, w) >= top]
 
 
 def bests(R):
