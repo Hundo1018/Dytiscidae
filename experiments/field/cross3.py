@@ -10,7 +10,8 @@ water by how much of its machine's sheets stands in water (`follow`); with what 
 own (`genome3`: the search sets it).
 
 `leave` is the part of the search's trial at the water's surface (`trial3.ashore` calls it): designs from rest under the water into the
-air, and of each the number it is judged by there (`summed`).  Surface tension is not in the water's surface; what it would do against a
+air, from rest half under into the air, or from rest over the water into it, and of each the number it is judged by there (`summed`,
+`by_itself`).  Surface tension is not in the water's surface; what it would do against a
 machine on its way out is put in at its most (`crossing`).
 
 Bars and what is not in it (wetting, what air does to water, a way into the water as a part of the trial): PREREG_CROSS3.md.
@@ -160,7 +161,7 @@ class Sea:
         self.pcol = f3.Shell.push.offset // 4
         self.push = self._dev(np.ascontiguousarray(b.get(self.Hf)[:, self.pcol], np.float32))
         # the drives' swing (all of a drive but its mean) comes on by itself where a machine has been settled (`settle`): by the clock, over ``swing``
-        self.swing, self.amp = None, dev(np.ones(D), np.float32)
+        self.swing, self.amp, self.heed = None, dev(np.ones(D), np.float32), dev(np.ones(D), np.float32)      # (heed: `tell`)
         self.h15, self.h11 = dev(np.tile([0.0, 1.0, 1.0, 1.0, 1.0], 3), np.float32), dev([0.0, 1.0, 1.0, 1.0, 1.0] * 2 + [0.0], np.float32)
         Pa, Fa = P[:, list(ROWS)].copy(), b.get(self.Hf)[:, self.cols].copy()
         Pw, Fw = Pa.copy(), Fa.copy()
@@ -202,6 +203,12 @@ class Sea:
         self.b.put(self.s, np.broadcast_to(np.asarray(s, np.float32), (self.D,)))
         self._drives()
 
+    def tell(self, heed):
+        """What the machines are told from now on: ``heed`` 1 to beat, 0 nothing: the swing of their drives stays off, and the means of their
+        drives stand where they stand (one number, or one a machine; for machines that have been settled, whose swing the box brings on)."""
+        assert self.swing is not None, "only of a machine that has been settled is the swing of its drives apart from their means"
+        self.b.put(self.heed, np.broadcast_to(np.asarray(heed, np.float32), (self.D,)))
+
     def _drives(self):
         w = (self.wet * self.one).reshape(self.D, self.K, 2).sum(1)      # (in 64 bits on the processor and on the card alike: times 1.0 a card's tensor would go to 32)
         w = w[:, 0] / w[:, 1].clip(min=1.0)
@@ -218,7 +225,7 @@ class Sea:
                 self.Hf[:, self.cols] = self.Fa + q[:, None] * self.dF
             else:                                                   # where the swing stands at this step's end (the sheets' step takes the drives there)
                 x = ((A.t + self.rate) / self.swing).clip(0.0, 1.0)
-                self.amp[...] = x * x * (3.0 - 2.0 * x)
+                self.amp[...] = x * x * (3.0 - 2.0 * x) * self.heed
                 a = self.amp[self.of] - 1.0
                 A.P[:, m3.ACT:m3.ACT + 15] = (self.Pa[:, :15] + q[:, None, None] * self.dP[:, :15]) * (1.0 + self.h15[None, :, None] * a[:, None, None])
                 self.Hf[:, self.cols] = (self.Fa + q[:, None] * self.dF) * (1.0 + self.h11[None, :] * a[:, None])
@@ -505,7 +512,8 @@ UNDER, AIR = 0.5, 8.0                                               # a way out:
 
 
 def lay(E, cells, b, way):
-    """Where a turned design stands at the start and in what box: (nodes (NX, NY, NZ), its origin, how deep the water is, in nodes).  ``way``: "out" or "in"."""
+    """Where a turned design stands at the start and in what box: (nodes (NX, NY, NZ), its origin, how deep the water is, in nodes).  ``way``: "out"
+    or "in"; "off": half under, its body's middle at the water's surface; "into": as "in", for one that is let go at rest."""
     lo, hi = swept(E, cells, b)
     R, tall = cells, hi[2] - lo[2]
     mirror = "mirror-y" in E.kind                                   # the mirror stands in the plane of nodes y = 0
@@ -514,6 +522,9 @@ def lay(E, cells, b, way):
     if way == "out":
         top = np.ceil(ROOM * R + START * R + tall) - 0.5            # the water's surface, in nodes (the floor is at -0.5)
         z0 = top - START * R - hi[2]
+        NZ = int(np.ceil(top + CLEAR * R + tall + RISE * R + ROOM * R))
+    elif way == "off":
+        top = z0 = np.ceil(ROOM * R - lo[2]) - 0.5
         NZ = int(np.ceil(top + CLEAR * R + tall + RISE * R + ROOM * R))
     else:
         top = np.ceil(DEEP * R - lo[2] + DIVE * R) - 0.5
@@ -545,7 +556,7 @@ class Cross:
         M, U, fill, depth = [], [], [], []
         k = np.arange(N[2])[:, None, None] + np.zeros((1, N[1], N[0]))
         for d, ((E, way), (_, at, deep, _)) in enumerate(zip(jobs, lays)):
-            m, u = crossing(E, cells, at, tip, ramp=HELD if way == "out" and held else 0.125, harsh=None if harsh is None else harsh[d])
+            m, u = crossing(E, cells, at, tip, ramp=HELD if way != "in" and held else 0.125, harsh=None if harsh is None else harsh[d])
             M.append(m); U.append(u); fill.append(deep - k); depth.append(deep - (k + 0.5))
         self.M, self.U, self.lays, self.N = M, U, lays, N
         self.top = np.array([l[2] - 0.5 for l in lays])              # where the water stands, in nodes
@@ -559,8 +570,8 @@ class Cross:
             if way == "in" or not held:
                 S.free(d, u["mass"], axes=(1, 0, 1))
                 self.let[d] = 0
-        S.set_drive([1.0 if way == "out" else 0.0 for _, way in jobs])
-        self.settled = bool(held and settled and all(way == "out" for _, way in jobs))
+        S.set_drive([1.0 if way == "out" else self._begins(d) if way == "off" else 0.0 for d, (_, way) in enumerate(jobs)])
+        self.settled = bool(held and settled and all(way == "out" for _, way in jobs)) or bool(held and settled and all(way in ("off", "into") for _, way in jobs))
         if self.settled:                                            # so many beats in air of the slowest of them: half for the means to come on, half to come to rest
             S.settle(int(round(SETTLE * self.T.max())), [u["ramp"] * t for u, t in zip(U, self.T)])
         S.follow = True
@@ -577,6 +588,12 @@ class Cross:
                 w[0] = 0.5                                          # (a node on the mirror is half in the box)
             high[d, int(np.ceil(self.top[d] + CLEAR * cells)):] = w[None, :, None]
         self.high = S._dev(np.stack([s3.to_nodes(h, S.L) for h in high]))
+
+    def _begins(self, d):
+        """Where between its two sets a machine's drives begin that begins half under: where its rule has them for the share of its sheets that is under."""
+        z = np.concatenate([sh.X0.reshape(-1, 3)[sh.near.reshape(-1) > 0.05][:, 2] for sh in self.M[d]["sheets"]])
+        lo, wide = (float(self.b.get(v)[d]) for v in (self.S.lo, self.S.wide))
+        return float(np.clip((np.mean(z < self.top[d]) - lo) / wide, 0.0, 1.0))
 
     def _see(self):
         """One look: [machine] dicts of numbers, and for the film the water in the two planes [machine, 2, NZ, NX] (0 .. 255)."""
@@ -666,7 +683,12 @@ def through(jobs, cells, b, say=None, works=None, **k):
     beat of its hardest steady work, J, or None) its muscles have done more than they can (`gate`: it counts up to the look before).
     A way in: until a beat in water after it touched, or it is a wing length over the floor."""
     C = Cross(jobs, cells, b, **k)
-    R, N = cells, C.N
+    return C, *_go(C, works, say)
+
+
+def _go(C, works=None, say=None):
+    """The run of `through`, of machines that stand at their start: (why each stopped, the look at which it did)."""
+    jobs, R, N = C.jobs, C.cells, C.N
     mark, why, end = {}, {}, {}
     steps = lambda d: (C.U[d]["beat_air"] / C.U[d]["dt"], C.U[d]["beat_water"] / C.U[d]["dt"])
 
@@ -674,20 +696,28 @@ def through(jobs, cells, b, say=None, works=None, **k):
         if d in why:
             return True
         (Ta, Tw), way = steps(d), jobs[d][1]
+        gone = 0.0 if C.let[d] is None else (q["step"] - C.let[d]) * C.U[d]["dt"]
+        g = gate([look[d] for look in C.log], C.U[d], f3.copies(jobs[d][0].kind), works[d]) if way != "in" and q["fine"] and works is not None and works[d] else None
+        if way == "out" and q["fine"] and q["s"] < 0.5:
+            mark.setdefault(d, q["step"])
         if not q["fine"]:
             why[d] = "not finite"
-        elif way == "out":
-            if q["s"] < 0.5:
-                mark.setdefault(d, q["step"])
-            g = gate([look[d] for look in C.log], C.U[d], f3.copies(jobs[d][0].kind), works[d]) if works is not None and works[d] else None
-            if g is not None:
-                why[d], end[d] = GATED, max(g - 1, 0)
-            elif q["highest"] + C.top[d] >= N[2] - 1 - 0.5 * R:
+        elif g is not None:
+            why[d], end[d] = GATED, max(g - 1, 0)
+        elif way == "into":
+            if depth([C.log[0][d], q], R)[-1] >= 1.0:
+                why[d] = UNDERNEATH
+            elif q["lowest"] + C.top[d] <= 0.5 * R - 0.5:
+                why[d] = "half a wing length over the floor"
+            elif gone >= UNDER:
+                why[d] = "its time was up"
+        elif way in ("out", "off"):
+            if q["highest"] + C.top[d] >= N[2] - 1 - 0.5 * R:
                 why[d] = "under the box's top"
             elif d in mark and q["step"] >= mark[d] + AIR * Ta:
                 why[d] = "its beats in air were run"
-            elif d not in mark and C.let[d] is not None and (q["step"] - C.let[d]) * C.U[d]["dt"] >= UNDER:
-                why[d] = "its drives never got half way to their air set"
+            elif d not in mark and gone >= UNDER:
+                why[d] = "its drives never got half way to their air set" if way == "out" else "its time was up"
         else:
             if q["wet"] > 0.01:
                 mark.setdefault(d, q["step"])
@@ -698,10 +728,71 @@ def through(jobs, cells, b, say=None, works=None, **k):
         if d in why:
             end.setdefault(d, len(C.log) - 1)
         return d in why
-    most = max(int(HELD * Tw + UNDER / C.U[d]["dt"] + AIR * Ta) + C.look + 1 if way == "out" else int(0.1 / C.U[d]["dt"] + Tw) + 1 for d, (_, way) in enumerate(jobs) for Ta, Tw in [steps(d)])
+    most = max(int(HELD * Tw + UNDER / C.U[d]["dt"] + AIR * Ta) + C.look + 1 if way != "in" else int(0.1 / C.U[d]["dt"] + Tw) + 1 for d, (_, way) in enumerate(jobs) for Ta, Tw in [steps(d)])
     C.run(most, stop, say)
     last = len(C.log) - 1
-    return C, [why.get(d, "the time was up") for d in range(len(jobs))], [end.get(d, last) for d in range(len(jobs))]
+    return [why.get(d, "the time was up") for d in range(len(jobs))], [end.get(d, last) for d in range(len(jobs))]
+
+
+def mark(run):
+    """All that a `Sea`, or a `Cross` with the box it runs and its log, stands in now: ``.back()`` puts it there again, and what is then run goes
+    as it went the first time, to the last bit (`evaluate3.Kept`)."""
+    from evaluate3 import Kept
+    return Kept(run)
+
+
+UNDERNEATH = "it is wholly under, and clear of the surface"          # Typed: a name for why a run stopped
+
+
+def depth(L, R):
+    """How far a machine let go over the water has gone in at each of its looks ``L``: 0 where it began, 1 where its highest point stands `CLEAR`
+    under the water if it holds the posture it began in.  By its body's middle: a wing on its upstroke is no step back."""
+    z = np.array([q["z"] for q in L]) / R
+    return (z[0] - z) / (L[0]["highest"] / R + CLEAR)
+
+
+def by_itself(L, L0, u, R, way, cap=False):
+    """What a machine did at the surface by its own beating: the same way gone in two runs from one state, told to beat (``L``: its looks up to
+    where it stopped) and told nothing (``L0``), the second taken off the first.  dict, or None where either was not finite or not let go.
+
+    The way gone, a run: how far it came (up, by its lowest point, from where it began to `CLEAR` over the water; into the water: `depth`), and
+    no further than the share of its sheets that is out (or has gone in) lets it: its top at the surface is so much of the way (``near``), and the
+    rest of the way counts as the sheets' cover does that is out (or in).  A height alone paid a DelFly 0.55 of the way out with 0.85 of
+    its sheets still in the water (2026-12-24).  Up, how far its sheets are out and how high it stands are the
+    least of its last two beats in air; into the water, how far they are in is the mean of its drives' last beat, so that a stroke is no gain,
+    and all of them where all are in; ``cap``: one that came down over those
+    beats, or was stopped by its muscles, counts 1 at the most.
+    Up, neither run counts less than nothing: a machine is not paid for sinking less than it would.  Into the water the difference has its
+    sign: one whose beating kept it out reads below zero.  Both are read as long after each was let go: into the water, when the first of them
+    was wholly under."""
+    let = lambda V: max(next((i for i, q in enumerate(V) if q["free"]), len(V)) - 1, 0)
+    a, b = let(L), let(L0)
+    n = min(len(L) - a, len(L0) - b)
+    if n < 2 or not all(q["fine"] for q in (*L[:a + n], *L0[:b + n])):
+        return None
+    if way == "into":
+        under = [next((i for i, v in enumerate(depth(V, R)[k:k + n]) if v >= 1.0), n - 1) for V, k in ((L, a), (L0, b))]
+        n = min(under) + 1
+
+    def gone(V, k):
+        W, first, top = V[:k + n], V[0]["lowest"] / R, V[0]["highest"] / R
+        wet0 = V[1]["wet"]                                      # (at its first look no step has told how wet it is)
+        t = np.array([q["step"] for q in W]) * u["dt"]
+        last = [q for q, on in zip(W, t >= max(t[-1] - 2.0 * u["beat_air"], t[k])) if on]
+        if way == "into":
+            x, near = float(depth(W, R)[-1]), (V[0]["lowest"] / R) / (top + CLEAR)
+            beat = [q["wet"] for q in W if q["clock"] >= max(W[-1]["clock"] - u["beats"][0], V[k]["clock"])]
+            side = 1.0 if wet0 >= 1.0 or W[-1]["wet"] > 1.0 - 1e-6 else (float(np.mean(beat)) - wet0) / (1.0 - wet0)
+        else:
+            x, near = (min(q["lowest"] for q in last) / R - first) / (CLEAR - first), max(-top, 0.0) / (CLEAR - first)
+            side = 1.0 - max(q["wet"] for q in last)
+        most = near + (1.0 - near) * min(max(side, 0.0), 1.0)
+        return x if side >= 1.0 else min(x, most), min(max(side, 0.0), 1.0), x
+    (x, side, far), (x0, side0, far0) = gone(L, a), gone(L0, b)
+    if cap:
+        x = min(x, 1.0)
+    own = x - x0 if way == "into" else max(x, 0.0) - max(x0, 0.0)
+    return dict(own=float(own), told=float(x), untold=float(x0), side=float(side), side_untold=float(side0), way=float(far), way_untold=float(far0), after=float((L[a + n - 1]["step"] - L[a]["step"]) * u["dt"]), beats=float((L[a + n - 1]["clock"] - L[a]["clock"]) / u["beats"][0]))
 
 
 def _over(v, t, span):
@@ -758,7 +849,7 @@ def summed(C, why, ends=None, hover=None, swim=None, works=None):
                  rate_most=float(rate.max() / (BURST * hard)) if hard else None, let_go=float(t[let]), force_most=float(np.linalg.norm(force, axis=1).max() / u["weight"]) if len(force) else 0.0,
                  g_most=float(np.abs(acc).max()) if len(acc) else 0.0, carried_most=float(max(q["carried"] for q in L)), carried_end=L[-1]["carried"], solver_most=float(max(q["solver"] for q in L[1:])) if len(L) > 1 else 0.0,
                  outside=float(sum(q["outside"] for q in L)), fine=bool(all(q["fine"] for q in L)), hover_watt=hov, swim=swm)
-        if way == "out":
+        if way in ("out", "off"):
             q["out"] = bool(q["fine"] and q["lowest_end"] >= CLEAR and q["w_end"] >= 0.0)
             first, low = L[0]["lowest"] / R, min(v["lowest"] for v, on in zip(L, last) if on) / R
             x = (low - first) / (CLEAR - first)
@@ -772,17 +863,39 @@ def summed(C, why, ends=None, hover=None, swim=None, works=None):
     return out
 
 
-def leave(designs, ups, b, cells=32.0, tip=0.1, speeds=None, harsh=True, say=None, works=None, **k):
+def leave(designs, ups, b, cells=32.0, tip=0.1, speeds=None, harsh=True, say=None, works=None, way="out", null=False, **k):
     """The part of `trial3.trial` at the water's surface: every design from rest under the water into the air, side by side; (a dict each
     (`summed`), the run).  ``ups``: for each the way it pushes when held in air, in its own axes: it is set to push up.  ``speeds``: how fast
     each swims, m/s, for the film its sheets carry out (0.3 where it is not known); ``harsh``: with what holds a machine back at the surface at
     its most; ``works``: the work a beat of each one's hardest steady work, J: a machine counts as far as it gets before its muscles have
-    done more than `BURST` times that over a beat (`gate`); None: nothing stops it."""
+    done more than `BURST` times that over a beat (`gate`); None: nothing stops it.
+    ``way``: "out"; "off", from rest with the body's middle at the surface, into the air; "into", from rest over the water into it, set to push
+    down (nothing holds it back at the surface then: what does would pull it in).  ``null``: the run is brought back to its start and run once more, as long,
+    with the machines told nothing, and ``by`` of each row is what `by_itself` makes of the two (None: could not be read).  For "off" and "into" always."""
     turn = lambda D: shifted(D, D.switch[3]) if getattr(D, "switch", None) is not None and D.switch[3] else D
-    jobs = [(turned(turn(D), up), "out") for D, up in zip(designs, ups)]
+    jobs = [(turned(turn(D), up, down=way == "into"), way) for D, up in zip(designs, ups)]
     speeds = [None] * len(jobs) if speeds is None else speeds
-    C, why, ends = through(jobs, cells, b, say=say, harsh=[v or 0.3 for v in speeds] if harsh else None, works=works, **k)
-    return summed(C, why, ends, swim=speeds, works=works), C
+    k = dict(k, tip=tip, harsh=[v or 0.3 for v in speeds] if harsh and way != "into" else None)
+    if way == "out" and not null:
+        C, why, ends = through(jobs, cells, b, say=say, works=works, **k)
+        return summed(C, why, ends, swim=speeds, works=works), C
+    C = Cross(jobs, cells, b, **k)
+    start = mark(C)
+    why, ends = _go(C, works, say)
+    log, frames, steps = list(C.log), list(C.frames), C.S.steps
+    start.back()
+    C.S.tell(0.0)
+    C.run(steps + C.look, None, say)                                # (nothing stops it but its own numbers: it is read as long as the other)
+    C.still, C.log, C.frames = C.log, log, frames                     # (the run that is kept, summed and filmed is the one that was told)
+    rows = summed(C, why, ends, swim=speeds, works=works)
+    for d, q in enumerate(rows):
+        L = [look[d] for look in log[:ends[d] + 1]]
+        dry = way == "into" and why[d] == GATED and min(v["lowest"] for v in L) > 0.0      # stopped over the water, which it never met: nothing was read of its going in
+        q["by"] = None if dry else by_itself(L, [look[d] for look in C.still], C.U[d], C.cells, way, cap=q["w_end"] < 0.0 or why[d] == GATED)
+        u = C.U[d]
+        q["read"] = dict(cells=float(cells), tip=float(tip), steps=int(q["steps"]), let_go=q["let_go"], whole=why[d] != GATED, **({} if q["by"] is None else dict(
+            seconds=q["by"]["after"], beats_air=q["by"]["after"] / u["beat_air"], beats_water=q["by"]["after"] / u["beat_water"], beats_own=q["by"]["beats"])))
+    return rows, C
 
 
 def tell(rows):
@@ -1093,7 +1206,7 @@ def keep(C, rows, out, name):
     import json
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    (out / f"{name}.json").write_text(json.dumps(dict(rows=rows, log=C.log, N=C.N, top=C.top.tolist(), cells=C.cells, at=[l[1].tolist() for l in C.lays], units=C.U, body=[(np.array(E.body) * C.cells).tolist() for E, _ in C.jobs],
+    (out / f"{name}.json").write_text(json.dumps(dict(rows=rows, log=C.log, still=getattr(C, "still", None), N=C.N, top=C.top.tolist(), cells=C.cells, at=[l[1].tolist() for l in C.lays], units=C.U, body=[(np.array(E.body) * C.cells).tolist() for E, _ in C.jobs],
                                                       lean=[E.lean for E, _ in C.jobs], points=[[(sh.n1, sh.n2) for sh in m["sheets"]] for m in C.M],
                                                       near=[[np.asarray(sh.near, float).round(3).tolist() for sh in m["sheets"]] for m in C.M], kind=[E.kind for E, _ in C.jobs], way=[w for _, w in C.jobs],
                                                       planes=list(C.filmed)), default=float))

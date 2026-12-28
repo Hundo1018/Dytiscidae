@@ -460,7 +460,7 @@ def test_the_bars_of_the_surface_say_no_when_they_should():
                 return [row(q["leave"] + 0.1, burst=plain) for q in T]
             if cells != t3.SURFACE:
                 return [row(finer(q["leave"], j), burst=burst, why=GATED if j < 3 else "made up") for j, q in enumerate(T)]
-            return [row(still, z_end=-0.8 + rise) for q in T]
+            return [row(0.0, height=still, z_end=-0.8 + rise) for q in T]             # (of a still machine the paired reading is nothing whatever it did: the bar is held against how high it came)
         real, t3.ashore = t3.ashore, ashore
         try:
             return v3.shore_bars(S, None, **more)
@@ -473,7 +473,7 @@ def test_the_bars_of_the_surface_say_no_when_they_should():
           f"S1 {r['s1']}, S2 {r['s2']} (rank correlation {r['rank']:.2f}), S6 {r['s6']}")
     check("  and how many of the designs their muscles stopped is told for each run: three on the fine grid here, none elsewhere", r["stopped"] == dict(coarse=0, finer=3, plain=0), str(r["stopped"]))
     check("  and what holds a machine back at the surface is told as what it takes from each design's number", all(abs(v - 0.1) < 1e-12 for v in r["held_back_by"]), str(r["held_back_by"][:3]))
-    check("a still machine that is read to leave the water by 0.05 fails the first bar", not bars(still=0.05)["s1"])
+    check("a still machine whose lowest point came 0.05 of the way up fails the first bar, though against itself told nothing it reads nothing", not bars(still=0.05)["s1"])
     check("  and so does one that is read 0 but whose body rose 0.03 wing lengths", not bars(still=0.0, rise=0.03)["s1"])
     check("  and one whose number could not be read: not measured is not still", not bars(still=None)["s1"])
     r = bars(finer=lambda v, j: 0.5 - v)
@@ -648,6 +648,8 @@ def test_a_swimmer_that_takes_no_notice_reads_nothing_and_one_that_is_told_does(
     check("one that took no notice counts the least there, and is worth less than one that was never told; one that could not be read is not counted", w(faster=0.0, veer=0.0) < w(faster=t3.HALF["faster"]) < 1 and w(faster=0.0) < w() and w(faster=None, veer=None) == w())
     now = dict(beats={k: list(map(float, v)) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False)
     check("rows of designs that were not told while they swam are not ranked with rows of ones that were", not v3.stale(dict(read=now)) and (not v3.STEER or v3.stale(dict(read={k: v for k, v in now.items() if k != "swum"}))))
+    check("nor is a row whose way out of the water was read as a height alone ranked with rows of ones read against themselves told nothing",
+          v3.stale(dict(read=now, leave=0.5)) and not v3.stale(dict(read=dict(now, shore=v3.SHORED), leave=0.5)) and not v3.stale(dict(read=now, leave=None)))
 
 
 def main() -> int:

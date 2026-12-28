@@ -10,12 +10,14 @@ that leans lies where Archimedes has it, with air over it too; the drives stand 
 is turned to push up or down; what counts as out of the water and as in it, and the number a way out is judged by; what holds a machine back
 at the surface is put in at its most; a slow clock is a slow beat, in what its drives spend too; a machine counts as far as its muscles can take it; a machine that holds its drives still does not leave the water;
 a body that may turn is turned by still water as Archimedes has it, lies level, tumbles as Euler has it, gives the water what it loses, and is held back as Stokes has it;
+a run brought back goes on as it went; a machine that falls in, floats up or is told nothing has done nothing at the surface;
 the card's compiler takes the kernels.
 """
 from __future__ import annotations
 
 import ctypes as ct
 import glob
+import json
 import math
 import re
 import sys
@@ -549,6 +551,102 @@ def test_the_boxs_own_arithmetic_runs_on_arrays_as_the_card_holds_them():
           f"places that differ: {off}")
 
 
+def test_a_run_brought_back_goes_on_as_it_went():
+    """A machine is judged at the surface by two runs from one state (`cross3.by_itself`).  What is not brought back would be read as its doing."""
+    import trial3 as t3
+    C = c3.Cross([(c3.turned(t3.begin("beetle"), (-0.9, 0.0, -0.4)), "off")], 6.0, None)
+    S = C.S
+
+    def stands():
+        A = S.A
+        return dict(**{k: np.array(S.field(k)) for k in ("kind", "m")}, water=S.water(), air=S.air(), sheets=np.array(A.S[A.cur]), before=np.array(A.S[1 - A.cur]), body=np.array(A.bodies), clock=np.array(A.t), drives=np.array(S.s), told=np.array(S.told),
+                    kept=np.array(S.kept), rest=np.array(S.rest), counted=A.read(False), looks=json.dumps(C.log))
+    C.run(400)                                                      # (held, let go, and some steps free)
+    at, here = c3.mark(C), stands()
+    C.run(520)
+    first = stands()
+    at.back()
+    back = stands()
+    C.run(520)
+    second = stands()
+    off = lambda a, b: [k for k in a if not np.array_equal(a[k], b[k])]
+    check("a machine half in the water, let go and 120 steps on, is brought back to where it stood: water, air, sheets, body, drives, their clock and what was counted, to the last bit", C.let[0] is not None and C.let[0] < 400 and len(off(here, first)) >= 10 and not off(here, back),
+          f"let go at step {C.let[0]}; the 120 steps changed {len(off(here, first))} of {len(here)}; not brought back: {off(here, back)}")
+    check("  and goes on from there as it went the first time, to the last bit", not off(first, second), f"differ: {off(first, second)}")
+
+
+def test_what_a_machine_does_at_the_surface_is_what_it_does_beyond_falling_and_floating():
+    """`cross3.by_itself` on runs made up: looks 1 ms apart, two beats in air are 40 of them, let go at look 10."""
+    n, R = 100, 64.0
+    i, free = np.arange(n), np.arange(n) > 10
+    up = lambda to, at=-0.7: at + (to - at) * np.clip((i - 10) / 40.0, 0.0, 1.0)
+
+    def run(low, wet, way="off", tall=1.4, **k):
+        C = _fake(way, z=low + 0.5 * tall, lowest=low, highest=low + tall, w=np.full(n, 0.1), s=np.full(n, 0.5), wet=wet, clock=100.0 * i, free=free, **k)
+        return [look[0] for look in C.log], C.U[0]
+    dry, half, stay = 0.5 * (1.0 - np.clip((i - 10) / 40.0, 0.0, 1.0)), np.full(n, 0.5), np.full(n, -0.7)
+    by = lambda a, b, way="off", **k: c3.by_itself(a[0], b[0], a[1], R, way, **k)
+    r = by(run(up(0.25), dry), run(stay, half))
+    check("one that beats itself from half under to a quarter of a wing length clear, its still twin staying, has gone all of the way by itself", abs(r["own"] - 1.0) < 1e-9 and r["side"] == 1.0, f"{r['own']:.3f}")
+    r = by(run(up(0.25), dry), run(up(0.25), dry))
+    check("one that the water lifts out as far with its drives still has done nothing", r["own"] == 0.0 and r["told"] > 0.99, f"{r['own']:.3f} of {r['told']:.2f}")
+    r = by(run(up(-0.8), half), run(up(-1.2), np.ones(n)))
+    check("one that sinks, but less than it would, has not taken off: nothing, and not above it", r["own"] == 0.0 and r["way"] > r["way_untold"], f"{r['way']:+.2f} against {r['way_untold']:+.2f}")
+    r = by(run(up(-0.1), np.where(i > 10, 0.45, 0.5)), run(stay, half))
+    check("one whose lowest point has come up two thirds of the way with 0.45 of its sheets still wet has gone 0.55 of it", abs(r["own"] - 0.55) < 1e-6 and abs(r["way"] - 0.6 / 0.95) < 1e-6, f"{r['own']:.3f}, by its height {r['way']:.2f}")
+    bob = np.where((i > 70) & (i < 74), -0.7, up(0.25))
+    check("one that is clear but dips back within its last two beats is read where it was lowest", by(run(bob, dry), run(stay, half))["own"] == 0.0)
+    check("one whose numbers are not finite, or that was never let go, has no reading: not measured is not 0", by(run(up(0.25), dry, fine=False), run(stay, half)) is None and by(run(up(0.25), dry), run(stay, half, fine=False)) is None
+          and c3.by_itself([dict(q, free=False) for q in run(stay, half)[0]], run(stay, half)[0], run(stay, half)[1], R, "off") is None)
+    # out from wholly under: its top begins 0.25 under, its lowest point 1.65
+    wet, deep = np.ones(n), np.full(n, -1.65)
+    r = by(run(up(-1.4, -1.65), wet, "out"), run(deep, wet, "out"), "out")
+    check("on a way out one that has come up to the surface and no further has its height's share, 0.25 of 1.9", abs(r["own"] - 0.25 / 1.9) < 1e-6, f"{r['own']:.3f}")
+    r = by(run(up(-0.7, -1.65), wet, "out"), run(deep, wet, "out"), "out")
+    check("  and no more than that while all its sheets are in the water, however high it stands", abs(r["own"] - 0.25 / 1.9) < 1e-6 and r["way"] > 0.49, f"{r['own']:.3f}, by its height {r['way']:.2f}")
+    # into the water: its lowest point begins 0.25 over it, its top 1.65; it is under and clear when its middle has gone down 1.9
+    goes = lambda v: 0.25 - np.minimum(v * np.clip(i - 10, 0, None), 2.2)
+    side = lambda low: np.clip(-low / 0.4, 0.0, 1.0)                # (its sheets low on it: they are in before its middle is far down)
+    fast, slow = goes(0.04), goes(0.02)
+    a, b = run(fast, side(fast), "into"), run(slow, side(slow), "into")
+    r = by(a, b, "into")
+    check("into the water: one that goes in twice as fast as it falls in is half of the way ahead when it is under", abs(r["own"] - 0.5) < 0.02 and r["told"] >= 0.99, f"{r['own']:+.3f}")
+    check("  one that only falls in has gone nowhere by itself", by(a, a, "into")["own"] == 0.0 and by(a, a, "into")["told"] >= 0.99)
+    c = by(run(goes(0.025), np.zeros(n), "into"), run(goes(0.001), np.zeros(n), "into"), "into")
+    check("  one whose middle has gone down past the surface with all its sheets still dry has gone no further than to the surface, 0.25 of 1.9", abs(c["told"] - 0.25 / 1.9) < 1e-6 and c["way"] > 0.9, f"{c['told']:.3f}, by its depth {c['way']:.2f}")
+    check("  and one whose beating holds it back reads below nothing", abs(by(b, a, "into")["own"] + 0.5) < 0.02, f"{by(b, a, 'into')['own']:+.3f}")
+
+
+def test_a_machine_that_is_told_nothing_neither_takes_off_nor_goes_in():
+    """The readings as `trial3` gives them, small (6 cells, a twenty-fifth of a second): of a machine, of the same with its drives held still,
+    and of one so light that the water throws it up."""
+    import trial3 as t3
+    D, T = t3.begin("beetle"), dict(air=dict(force=[-0.9, 0.0, -0.4], watt=5.0), held=dict(watt=5.0), swim=dict(watt=1.0), speed=0.3)
+    half, c3.UNDER, real = c3.UNDER, 0.04, c3.crossing
+
+    def light(*a, **k):
+        M, u = real(*a, **k)
+        return M, dict(u, mass=0.15 * u["mass"])
+    try:
+        for f, name in ((t3.takes_off, "takes_off"), (t3.goes_in, "goes_in")):
+            a, q = f([D, c3.quiet(D)], [T, T], None, cells=6.0)
+            check(f"{name}: a machine whose drives are held still reads 0, exactly: it goes the same way told and not told", q[name] == 0.0 and q["by"]["way"] == q["by"]["way_untold"] and q["by"]["way"] != 0.0, f"{q[name]}, both runs {q['by']['way']:+.4f} of the way")
+            check("  the one that beats goes another way than it does told nothing", abs(a["by"]["way"] - a["by"]["way_untold"]) > 1e-3 and a[name] is not None, f"{a['by']['way']:+.4f} and {a['by']['way_untold']:+.4f}: {a[name]:+.4f}")
+            check("  the row says how it was read", a["read"]["cells"] == 6.0 and abs(a["read"]["seconds"] - 0.04) < 0.002 and a["read"]["whole"] is True and a["read"]["beats_own"] > 0, str({k: round(v, 3) for k, v in a["read"].items()}))
+        q = t3.goes_in([D], [dict(T, air=dict(T["air"], watt=1e-6), held=dict(watt=1e-6), swim=dict(watt=1e-6))], None, cells=6.0)[0]
+        check("goes_in: one whose muscles stop it before it has met the water has no reading: not measured is not 0", q["goes_in"] is None and q["why"] == c3.GATED and q["read"]["whole"] is False, f"{q['goes_in']}: {q['why']}")
+        rows, C = c3.leave([D], [(-0.9, 0.0, -0.4)], None, cells=6.0, speeds=[0.3], way="off", shots=0)
+        told, not_ = (sum(q[0]["muscle"] for q in v[:len(C.still)]) for v in (C.log, C.still))
+        check("told nothing its drives do under a hundredth of the work they do told to beat", len(C.still) >= len(C.log) and told > 0.0 and not_ < 0.01 * told, f"{not_:.1e} against {told:.1e}")
+        c3.crossing, c3.UNDER = light, 0.25                         # (longer than its last two beats in air, over which it is read where it was lowest)
+        q = t3.takes_off([c3.quiet(D)], [T], None, cells=6.0, harsh=False)[0]
+        check("a still machine of 0.15 of its weight, held half under and let go, is lifted by the water, and has not taken off", q["by"]["way"] > 0.01 and q["takes_off"] == 0.0, f"up {q['by']['way']:+.3f} of the way, reads {q['takes_off']}")
+    finally:
+        c3.UNDER, c3.crossing = half, real
+    r = [f([t3.begin("rotor")], [T], None)[0] for f in (t3.ashore, t3.takes_off, t3.goes_in)]
+    check("a machine that turns about its axis has none of the three: not measured", [q[k] for q, k in zip(r, ("leave", "takes_off", "goes_in"))] == [None] * 3 and "goes_in" not in r[0])
+
+
 def test_the_cards_compiler_takes_the_kernels():
     here = ROOT / "experiments" / "field"
     libs = [f for pat in ("/tmp/nvrtc/x/nvidia/cuda_nvrtc/lib/libnvrtc.so*", str(Path(np.__file__).resolve().parents[1] / "nvidia" / "cuda_nvrtc" / "lib" / "libnvrtc.so*")) for f in sorted(glob.glob(pat)) if "builtins" not in f and "alt" not in f]
@@ -705,7 +803,8 @@ def main() -> int:
              test_a_slow_clock_is_a_slow_beat, test_a_machine_counts_as_far_as_its_muscles_can_take_it, test_a_machine_that_holds_its_drives_still_does_not_leave_the_water, test_a_machine_begins_where_the_means_of_its_drives_have_it,
              test_the_trials_part_at_the_surface_reads_the_burst_and_keeps_what_a_film_needs, test_the_boxs_own_arithmetic_runs_on_arrays_as_the_card_holds_them,
              test_still_water_turns_a_body_that_leans_as_archimedes_has_it, test_a_long_body_let_go_leaning_comes_to_lie_level, test_a_body_that_tumbles_goes_as_euler_has_it,
-             test_what_a_spinning_body_loses_the_water_has, test_a_ball_that_spins_is_held_back_as_stokes_has_it, test_the_cards_compiler_takes_the_kernels]
+             test_what_a_spinning_body_loses_the_water_has, test_a_ball_that_spins_is_held_back_as_stokes_has_it, test_a_run_brought_back_goes_on_as_it_went,
+             test_what_a_machine_does_at_the_surface_is_what_it_does_beyond_falling_and_floating, test_a_machine_that_is_told_nothing_neither_takes_off_nor_goes_in, test_the_cards_compiler_takes_the_kernels]
     only = sys.argv[1:]
     for t in tests:
         if only and not any(o in t.__name__ for o in only):

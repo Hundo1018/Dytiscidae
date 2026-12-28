@@ -84,13 +84,16 @@ def halts(S, seconds=None, price=None):
     return ""
 
 
+SHORED = "told and told nothing from one state"                     # how ``leave`` is read since 2026-12-28 (`trial3.ashore`, `cross3.by_itself`): until then it was how high the lowest point stood.  Typed: a name
+
+
 def stale(q):
     """Whether a design's numbers were read over other beats than the search's own are now, on another grid or with another step, or of a
     genome that ties the stiffness to the mass otherwise (`genome3.THIN`: the same numbers were another machine), or do not say
-    (`trial3.trial` stamps them since 2026-12-26): such a row is not ranked with ones that were, nor taken to the water's surface by what it
-    says of the air."""
+    (`trial3.trial` stamps them since 2026-12-26), or has a way out of the water that was read as a height alone (until 2026-12-28; `SHORED`): such
+    a row is not ranked with ones that were, nor taken to the water's surface by what it says of the air."""
     r = q.get("read") or {}
-    return r.get("beats") != {k: list(map(float, v)) for k, v in BEATS.items()} or r.get("settle") != {k: list(map(float, v)) for k, v in SETTLE.items()} or r.get("cells") != float(CELLS) or r.get("tip") != float(TIP) or r.get("thin") != g3.THIN or r.get("steer", False) != (STEERED if STEER else False) or r.get("swum", False) != (SWUM if STEER else False)
+    return r.get("beats") != {k: list(map(float, v)) for k, v in BEATS.items()} or r.get("settle") != {k: list(map(float, v)) for k, v in SETTLE.items()} or r.get("cells") != float(CELLS) or r.get("tip") != float(TIP) or r.get("thin") != g3.THIN or r.get("steer", False) != (STEERED if STEER else False) or r.get("swum", False) != (SWUM if STEER else False) or (q.get("leave") is not None and r.get("shore") != SHORED)
 
 
 GUIDED = 0.15                                                       # of a guided draw's squared length, the share along the way it was given (RESULT_OBSERVE3.md: of 0.5, 0.3, 0.15 the one that cost nothing with a useless way)
@@ -690,8 +693,9 @@ class Search:
         new = {}
         for (n, i), q, r in zip(jobs, Q, rows):
             q["cross"], q["leave"] = r, r["leave"]
+            q["read"] = dict(q.get("read") or {}, shore=SHORED)   # (how it was read: a row of before 2026-12-28 has a height there, and is not ranked with these)
             t3.six(q)
-            new[n, i] = {k: q[k] for k in ("cross", "leave", "all")}
+            new[n, i] = {k: q[k] for k in ("cross", "leave", "all", "read")}
         seen, out = {}, []
         for v in self.log.read_text().splitlines():                 # the same rows in the same order, these with what is now known of them
             if v:
@@ -738,7 +742,7 @@ def shore_bars(S, b, coarse=t3.SURFACE, fine=48.0, most=8, keep=None, free=False
     first = [next(v for v in been if v[0] == n) for n in S.kinds if any(v[0] == n for v in been)]
     some = first + [v for v in been if v not in first][:max(0, most - len(first))]
     D, Q = (lambda v: S.kinds[v[0]].made(v[1])), (lambda v: S.kinds[v[0]].Q[v[1]])
-    pick = lambda r: {k: r.get(k) for k in ("leave", "why", "seconds", "let_go", "z_start", "z_end", "s_end", "w_end", "fine", "steps", "watt_beat", "watt_under", "watt_air", "work_beat", "hard_work", "burst", "held_work", "rate_most")}
+    pick = lambda r: {k: r.get(k) for k in ("leave", "height", "why", "seconds", "let_go", "z_start", "z_end", "s_end", "w_end", "fine", "steps", "watt_beat", "watt_under", "watt_air", "work_beat", "hard_work", "burst", "held_work", "rate_most")}
     over = lambda a, b_: None if a is None or not b_ else a / b_
     part = json.loads(Path(keep).read_text()) if keep and Path(keep).exists() else {}
     if part and (part.get("first"), part.get("some")) != ([list(v) for v in first], [list(v) for v in some]):
@@ -765,7 +769,8 @@ def shore_bars(S, b, coarse=t3.SURFACE, fine=48.0, most=8, keep=None, free=False
     b6 = [q[k]["burst"] for q in r["designs"] for k in arms]
     r["s6"] = bool(b6 and all(v is not None and v <= c3.BURST for v in b6))                 # in nothing that counted did a design's muscles do more over a beat than they can, on either grid, with or without what holds it back
     r["stopped"] = {k: sum(q[k]["why"] == c3.GATED for q in r["designs"]) for k in arms}
-    r["s1"] = bool(all(q["leave"] is not None and q["leave"] <= 0.02 and q["z_end"] - q["z_start"] < 0.02 for q in r["still"]))      # (it may sink: its wings make it heavier than water)
+    r["s1"] = bool(all(q["height"] is not None and q["height"] <= 0.02 and q["z_end"] - q["z_start"] < 0.02 for q in r["still"]))      # (``height``: since 2026-12-28 ``leave`` is what a machine did beyond what it does with its drives still, which of a still one is nothing whatever it did)
+    #      # (it may sink: its wings make it heavier than water)
     both = [(q["leave"], q["finer"]["leave"]) for q in r["designs"] if q["leave"] is not None and q["finer"]["leave"] is not None]
     r["rank"] = float(spearmanr(*np.array(both).T).statistic) if len(both) > 2 else None
     r["same_side"] = float(np.mean([(a >= 1.0) == (c >= 1.0) for a, c in both])) if both else None
@@ -777,7 +782,7 @@ def shore_bars(S, b, coarse=t3.SURFACE, fine=48.0, most=8, keep=None, free=False
 def tell_shore(r):
     import cross3 as c3
     show = lambda v: "none" if v is None else f"{v:+.2f}"
-    print(f"S1, drives held still at {r['coarse']:.0f} cells: " + ("every one stays" if r["s1"] else "NOT every one stays") + "; " + ", ".join(f"{q['name']} #{q['index']} {show(q['leave'])} (body {q['z_end'] - q['z_start']:+.3f})" for q in r["still"]))
+    print(f"S1, drives held still at {r['coarse']:.0f} cells: " + ("every one stays" if r["s1"] else "NOT every one stays") + "; " + ", ".join(f"{q['name']} #{q['index']} {show(q['height'])} (body {q['z_end'] - q['z_start']:+.3f})" for q in r["still"]))
     fine = bool(r["fine"])
     print(f"S2, {r['coarse']:.0f} against {r['fine']:.0f} cells, {len(r['designs'])} designs: rank correlation {show(r['rank'])}, the same side of 1 in {show(r['same_side'])}: " + ("the coarse grid will do" if r["s2"] else "the coarse grid will NOT do") if fine else "S2: no finer grid was run: not judged")
     for q, d in zip(r["designs"], r["held_back_by"]):

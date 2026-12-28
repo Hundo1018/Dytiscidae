@@ -826,7 +826,7 @@ def taken(names, worths, shore=None, beach=None):
     return some
 
 
-def ashore(designs, T, b, cells=SURFACE, tip=TIP, most=12, say=False, ceiling=True, film=None, **k):
+def ashore(designs, T, b, cells=SURFACE, tip=TIP, most=12, say=False, ceiling=True, film=None, way="out", **k):
     """Designs that have been through air and water (``T``: what `trial` has of each), from under the water's surface into the air: what
     `cross3.summed` reads of each.  Each is set so that what it pushed with when held in air points up, is held under the surface until
     its drives are on and let go from rest, and carries out the film of a plate pulled out at its own swimming speed.  It counts as far as
@@ -839,12 +839,16 @@ def ashore(designs, T, b, cells=SURFACE, tip=TIP, most=12, say=False, ceiling=Tr
     flow3.h's kernels; the surface has its own: `cross3.backend`.)  ``k``: for `cross3.leave` (``harsh``).  A design that turns about its
     axis is not run and has no sixth number: not measured, which is not 0.  ``film``: a folder; what a film of every run needs is kept there
     (`cross3.keep`: the water in two upright planes, the sheets' points and the body, every third look), each row saying in which file and
-    as which machine of it (``film``)."""
+    as which machine of it (``film``).
+    Every machine is run twice from one state, told to beat and told nothing, and ``leave`` is what it did of itself (`cross3.by_itself`: the
+    way it came out of the water no further than its sheets are out of it, less what it does with its drives still).  ``height`` is what
+    ``leave`` was until 2026-12-28, how high its lowest point stood, whatever put it there and however much of it was still in the water.
+    ``read``: how it was read; ``whole`` there is False where its muscles ended the run.  ``way``: `takes_off`, `goes_in`."""
     import cross3 as c3
     out, kinds = [None] * len(designs), {}
     for i, D in enumerate(designs):
         if getattr(D, "turn", 0.0):                                # (the rotor: the box with a surface in it does not turn a machine, and run there it would be another machine)
-            out[i] = dict(leave=None, why="it turns about its axis, which the box with a surface does not do: not measured", fine=False)
+            out[i] = dict({WAYS[way]: None}, why="it turns about its axis, which the box with a surface does not do: not measured", fine=False)
             continue
         kinds.setdefault((D.kind, len(D.skins)), []).append(i)
     for at in (v[k:k + most] for v in kinds.values() for k in range(0, len(v), most)):
@@ -852,9 +856,11 @@ def ashore(designs, T, b, cells=SURFACE, tip=TIP, most=12, say=False, ceiling=Tr
         ups = [np.asarray(T[i]["air"]["force"], float) / np.linalg.norm(T[i]["air"]["force"]) for i in at]
         watts = [(T[i]["air"].get("watt") or 0.0, max((T[i].get(k) or {}).get("watt") or 0.0 for k in ("held", "swim"))) for i in at]      # what its muscles spend held in air; and in water, held or swimming, whichever is more
         hard = [max(a / d3.rate(designs[i], "air"), w / d3.rate(designs[i], "water")) or None for i, (a, w) in zip(at, watts)]      # J a beat: its hardest steady work
-        rows, C = c3.leave([designs[i] for i in at], ups, None, cells, tip, speeds=[T[i].get("speed") for i in at], works=hard if ceiling else None, shots=3 if film else 0, **k)
+        rows, C = c3.leave([designs[i] for i in at], ups, None, cells, tip, speeds=[T[i].get("speed") for i in at], works=hard if ceiling else None, shots=3 if film else 0, way=way, null=True, **k)
         for r, (a, w) in zip(rows, watts):                         # (what the trial read of its steady work, W, beside what the surface reads)
             r["hover_watt"], r["water_watt"] = a or None, w or None
+            r["height"] = r.pop("leave", None)
+            r[WAYS[way]] = r["by"]["own"] if r["by"] else None
         if film:
             name = f"{designs[at[0]].kind}_{cells:.0f}_{len(list(Path(film).glob('*.npz'))) if Path(film).exists() else 0}"
             for d, r in enumerate(rows):
@@ -864,9 +870,30 @@ def ashore(designs, T, b, cells=SURFACE, tip=TIP, most=12, say=False, ceiling=Tr
             out[i] = r
         if say:
             n = int(np.prod(C.N)) * len(at) * C.S.steps
-            print(f"surface: {len(at)} {designs[at[0]].kind}, {int(np.prod(C.N)) / 1e3:.0f} k nodes a step each, {C.S.steps} steps, {time.time() - t0:.1f} s, {n / (time.time() - t0) / 1e9:.2f} G/s; leave " + " ".join("none" if r["leave"] is None else f"{r['leave']:.2f}" for r in rows), flush=True)
+            print(f"surface: {len(at)} {designs[at[0]].kind}, {int(np.prod(C.N)) / 1e3:.0f} k nodes a step each, {C.S.steps} steps, {time.time() - t0:.1f} s, {n / (time.time() - t0) / 1e9:.2f} G/s; {WAYS[way]} " + " ".join("none" if r[WAYS[way]] is None else f"{r[WAYS[way]]:.2f}" for r in rows), flush=True)
         del C
     return out
+
+
+WAYS = dict(out="leave", off="takes_off", into="goes_in")           # Typed: names, what a way through the surface (`cross3.leave`) is called in a design's row
+
+
+def takes_off(designs, T, b, **k):
+    """From rest at the water's surface into the air: as `ashore` (which see for the arguments), each held with its body's middle at the surface
+    until its drives are on and let go.  None of the starts floats (each is 3 to 10 % heavier than the water its body pushes aside), so
+    it is a machine that is at the surface, not one that lies there.  ``takes_off`` of each row: 0 where it began, or where it would have been with its
+    drives still; 1 where its lowest point stands `cross3.CLEAR` over the water and all its sheets are out, held through its last two beats in air of
+    the half second it is given.  None: not measured."""
+    return ashore(designs, T, b, way="off", **k)
+
+
+def goes_in(designs, T, b, **k):
+    """From rest over the water into it: as `ashore`, each set so that what it pushed with when held in air points down, held until its drives are on
+    and let go with its lowest point `cross3.START` over the water.  Every one of them falls in.  ``goes_in`` of each row is by how much
+    further its beating took it than it comes with its drives still, read when the first of the two is wholly under and `cross3.CLEAR` below the
+    surface (that is 1 of the way), or after half a second: 0 for one that only falls, below 0 for one whose beating keeps it out.
+    None for one whose muscles stopped it before it met the water."""
+    return ashore(designs, T, b, way="into", **k)
 
 
 def six(q):

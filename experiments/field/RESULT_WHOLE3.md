@@ -134,7 +134,24 @@ start is bit for bit what it was): `tests/test_turn3.py`, `test_flow3.py`, `test
 mutations proposed, each once: caught, each by the check that names the fault. Not run again: the table of the nine starts and the half-against-whole
 table (`results/whole12/starts.json` was written with `design3.py` of fb11b08). Nothing was on a card.
 
-The gap between half and whole with contact on is a fault of the contact and stays open: the mirror's push (`H.wall`) is that of one point of equal mass,
-the push between sheets is summed over every point of the other sheet within `gap`, and both act on points that stand nearer than `gap` to each
-other at rest, where nothing has collided. What is to be tried: no push between two points nearer than they stand at rest, and the mirror's push taken as
-that of the sheet's own image.
+The gap between half and whole with contact on stays open. What differs: built as a half, a point is pushed when it stands nearer than half of
+`gap` to the mirror's plane, by what one point of its own mass there would push with; built whole, it is pushed by every point of the other side within
+`gap`, the held ones at the other root among them. Where the sheets stand at rest (`python experiments/field/near_rest.py`, air, the starts as they
+are; the share of a start's free points within reach):
+
+| start | 12 cells: of the mirror's plane, of another of its sheets | 24 cells | 48 cells |
+|---|---|---|---|
+| jellyfish | 0, 0.25 | 0, 0.12 | 0, 0.06 |
+| dragonfly | 0, 0.83 | 0, 0 | 0, 0 |
+| beetle | 0, 0.10 | 0, 0 | 0, 0 |
+| the other eight | 0, 0 | 0, 0 | 0, 0 |
+
+- No start has a free point within the mirror's reach at rest, on any grid: built as halves, their roots are pushed only while they move.
+- Built whole at 12 cells, the butterfly's and the delfly's free points nearest the root stand 1.9 cells from the held points of the other side (1.6 and
+  0.3 cells from the plane), inside the 2.5: pushed at rest, as the half is not. At 48 cells they stand 7.5 cells apart and are not. The hawkmoth's stand
+  3.1 cells apart at 12: its gap comes while it beats.
+- At 12 cells 83 % of the dragonfly's free points stand within reach of its other wing at rest, and a quarter of the jellyfish's, built either way: on
+  that grid their numbers are of sheets that push each other all the time. At 24 and 48 cells only the jellyfish has any (12 %, 6 %).
+
+So the doubt is of the 12-cell grid, which is used for rehearsing the drivers and for nothing that is ranked; at 48 cells no start but the jellyfish is within
+reach at rest. Not known: what the two ways of pushing differ by at 48 cells while the wings beat (a half against a whole there needs a card).
