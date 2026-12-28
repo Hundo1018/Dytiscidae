@@ -897,7 +897,8 @@ def tell(S, full=True):
         print("    second reading over the first (median, lowest .. highest): " + "; ".join(f"{f} {v['median']:.3f} ({v['low']:.3f} .. {v['high']:.3f})" for f, v in A.items() if isinstance(v, dict)))
     F = fair(S)
     spread = scatter([q for k in S.kinds.values() for q in k.Q])
-    print(f"  one reading of a design's worth stands from another by {spread['worth']:.1%} ({'measured on ' + str(spread['pairs']) + ' designs read twice' + ('' if spread['found'] >= SCATTER else f", which gave {spread['found']:.1%}: the typed one stands as the least") if spread['measured'] else 'typed: ' + str(spread['pairs']) + ' designs read twice so far'})"
+    least = "" if not spread["measured"] or spread["found"] >= SCATTER else f", which gave {spread['found']:.1%}: the typed one stands as the least"
+    print(f"  one reading of a design's worth stands from another by {spread['worth']:.1%} ({'measured on ' + str(spread['pairs']) + ' designs read twice' + least if spread['measured'] else 'typed: ' + str(spread['pairs']) + ' designs read twice so far'})"
           + ("; of each number: " + ", ".join(f"{k} {v:.1%}" for k, v in spread["each"].items() if v is not None and k != "worth") if spread["pairs"] else ""))
     base = {m: next(q for q, h in zip(k.Q, k.how) if h == "start") for m, k in S.kinds.items()}
     print("at the same number of designs (median/best), and the best of all:")

@@ -11,12 +11,17 @@ read (docs/AUDIT_READINGS_2612.md).  Each constant is put in one class by its ow
   none       no comment gives a reason
 
 The count of ``none`` may only go down: `check` fails when it is above the count written in the table's first lines.
+
+`check` also fails where the field code or its suites hold an f-string that only Python 3.12 and later read (`older`): the hosted runner
+has 3.11, and such a line passed every suite on a newer Python and stopped the 3D job at its first step (2026-12-28).
 """
 from __future__ import annotations
 
 import ast
+import io
 import re
 import sys
+import tokenize
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,6 +53,30 @@ def constants(path):
     return out
 
 
+def older(text):
+    """[(line, column)] of the strings that stand inside an f-string in the quote that f-string is written in: f"{d["k"]}", or an f-string
+    within one.  Python 3.12 reads these, 3.11 stops with a syntax error.  Told only on a Python that has the tokens of an f-string (3.12 on);
+    on an older one the file does not parse at all, which `constants` says loudly."""
+    if not hasattr(tokenize, "FSTRING_START"):
+        return []
+    out, open_ = [], []
+    for t in tokenize.generate_tokens(io.StringIO(text).readline):
+        if t.type in (tokenize.FSTRING_START, tokenize.STRING):
+            quote = t.string.lstrip("rRbBuUfF")[0]
+            if quote in open_:
+                out.append(t.start)
+            if t.type == tokenize.FSTRING_START:
+                open_.append(quote)
+        elif t.type == tokenize.FSTRING_END:
+            open_.pop()
+    return out
+
+
+def read_by_the_runner():
+    """The files the hosted runner's 3D job reads: the field code and its suites."""
+    return sorted(FIELD.glob("*.py")) + sorted((ROOT / "tests").glob("test_*3.py")) + [ROOT / "tests" / "test_field_constants.py", Path(__file__)]
+
+
 def basis(comment):
     strong = re.search(r"20\d\d-\d\d-\d\d|RESULT_|PREREG_|et al\.", comment)          # a dated measurement, a record of one, or a source: a pointer to a rule or a document alone is not one
     return "measured" if strong and not (TYPED.search(comment) and not re.search(r"RESULT_|PREREG_|et al\.", comment) and "typed until" in comment.lower()) else "typed" if TYPED.search(comment) else "measured" if MEASURED.search(comment) else "none"
@@ -72,6 +101,9 @@ if __name__ == "__main__":
         OUT.write_text(text)
         print(f"{OUT.relative_to(ROOT)}: {text.count(chr(10)) - 8} constants, {none} with no reason")
     elif sys.argv[1:] == ["check"]:
+        late = [f"{p.relative_to(ROOT)}:{line}" for p in read_by_the_runner() for line, _ in older(p.read_text())]
+        if late:
+            sys.exit("an f-string holds a string in its own quote, which Python 3.11 on the hosted runner does not read: " + ", ".join(late))
         old = OUT.read_text() if OUT.exists() else ""
         was = re.search(r"none (\d+)", old)
         if was and none > int(was.group(1)):

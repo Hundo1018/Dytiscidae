@@ -1177,6 +1177,13 @@ MUTATIONS: tuple = (
         defect='designs read again in batches that stop after as many beats read the same, the scatter comes out nought, and every leading group is its first design alone',
         suites=('test_evolve3::test_a_starts_best_is_read_once_more_and_what_a_reading_scatters_by_is_measured',), item="3D search"),
     Mutation(
+        id='field-constants-an-f-string-only-a-newer-python-reads-is-let-through',
+        path='tools/field_constants.py',
+        find='            if quote in open_:',
+        replace='            if False:',
+        defect='a line that Python 3.11 on the hosted runner cannot read passes every local check: the 3D job stops at its first step after the push',
+        suites=('test_field_constants',), item="3D search"),
+    Mutation(
         id='trial3-a-force-near-nought-is-held-to-itself',
         path='experiments/field/trial3.py',
         find='    for bar in (None, scale) if scale else (None,):',

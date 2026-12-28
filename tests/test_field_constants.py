@@ -24,6 +24,12 @@ def main() -> int:
     if not ok:
         print("1 FAILED")
         return 1
+    seen = fc.older('a = f"{d["k"]} and {x}"\nb = f"{x!r} {d[\'k\']}"\nc = f"{f"{x}"}"\n')
+    ok = seen == [(1, 9), (3, 7)] if sys.version_info >= (3, 12) else seen == []
+    print("  [ok] an f-string that holds a string in its own quote is told (Python 3.11 on the hosted runner stops at it); one that holds the other quote is not" if ok else f"  [FAIL] f-strings an older Python does not read: {seen}")
+    if not ok:
+        print("1 FAILED")
+        return 1
     print("all field-constant checks passed")
     return 0
 
