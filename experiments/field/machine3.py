@@ -20,7 +20,7 @@ SKIN = 1.4                                                        # times the fr
 EDGE = 1.3                                                        # cells by which the fluid sees a sheet reach past its last markers' area (see `drawn_in`)
 _INVERSES, INVERSES_KEPT = {}, 1.0e9                                # `Sheet.inverse` of the sheets last asked for, and how many bytes of them are kept
 ENDS = 2.0 / 3.0                                                    # the share of the solver's steps within which a point's own part has to end for a sheet to be given no more (`Sheet.choose`)
-OUT, BN, QN, SNN, LN = 20, 98, 34, 39, 15                           # as flow3.h has them (the three after: numbers a design, a sheet and a body have in `q`, `sn` and `last`)
+OUT, BN, QN, SNN, LN = 20, 100, 34, 39, 15                           # as flow3.h has them (the three after: numbers a design, a sheet and a body have in `q`, `sn` and `last`)
 
 
 
@@ -554,10 +554,12 @@ class Batch:
         B = self.b.get(self.bodies)
         return np.concatenate([1.0 + B[:, 19:20], B[:, 16:19], B[:, 20:23], B[:, 27:29]], 1)
 
-    def ask(self, design, shift=0.0, more=0.0):
-        """Set what a held machine's drives do beside their beat, by hand (a free one that steers sets them itself)."""
+    def ask(self, design, shift=0.0, more=0.0, apart=(0.0, 0.0)):
+        """Set what a held machine's drives do beside their beat, by hand (a free one that steers sets them itself).  ``apart``: a shift and
+        a widening that the two sides of a whole machine (`whole3`) take opposite ways, over what both are told: the sheets of side +1 so
+        much more, those of side -1 so much less; a sheet with no side (every sheet of a machine that is half one) takes no notice."""
         B = np.array(self.b.get(self.bodies))
-        B[design, 27:29] = shift, more
+        B[design, 27:29], B[design, 98:100] = (shift, more), apart
         self.b.put(self.bodies, B)
 
     def drive(self, shell, table):

@@ -16,9 +16,14 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "experiments" / "field"))
+import attitude3 as a3                                              # noqa: E402
+import design3 as d3                                                # noqa: E402
 import evaluate3 as e3                                              # noqa: E402
+import flow3 as f3                                                  # noqa: E402
 import flow3_bench as fb                                            # noqa: E402
 import machine3 as m3                                               # noqa: E402
+import trial3 as t3                                                 # noqa: E402
+import whole3 as w3                                                 # noqa: E402
 
 FAILURES: list[str] = []
 
@@ -150,6 +155,106 @@ def test_a_batch_brought_back_to_where_it_stood_goes_as_it_went():
     check("brought back, the body stands and goes as it did and the step count is what it was", all(np.array_equal(u, v) for u, v in zip(there[:2], back[:2])) and there[2] == back[2], f"step {back[2]}")
     check("and run on again it does to the last bit what it did the first time, having moved meanwhile",
           moved > 1e-3 and all(np.array_equal(u, v) for u, v in zip(one[:3], two[:3])) and one[3] == two[3], f"moved {moved:.3f} cells; greatest difference {max(float(np.abs(u - v).max()) for u, v in zip(one[:3], two[:3])):.2e}")
+
+
+def both_ways(name, medium="air", cells=12.0):
+    """(the half machine across its mirror, the same machine built whole), in boxes that are each other's half."""
+    D = w3.halved(t3.begin(name, best=True))
+    b = f3.Cpu(1, sheets=4)
+    box = t3.reach([D], medium, b, cells)[0]
+    L, o, ax = e3.nest(box[0] - 1, box[1] + 1, D.kind, grow=((4, 4), (18, 18)))
+    return e3.Run([(D, medium)], cells, L, o, ax, backend=b), w3.Run(D, medium, cells, L, o, b)
+
+
+def off_the_image(R, a=0, b=1):
+    """How far sheet ``b`` stands from the image of sheet ``a`` in the machine's middle plane, cells, at the most."""
+    X = R.B.places(0)
+    y = R.M[0]["at"][1]
+    return float(np.abs((X[a] - [0, y, 0]) * w3.S - (X[b][:, ::-1] - [0, y, 0])).max())
+
+
+def test_a_machine_built_whole_is_its_own_mirror_image():
+    """With no fluid: every sign of `whole3.image` is in how the two sides move.  The manta swims by its muscles, in twist too; the hawkmoth by
+    the flap and the lead of its root."""
+    for name in ("manta", "hawkmoth"):
+        _, R = both_ways(name)
+        T = R.M[0]["period"]
+        for s in range(len(R.M[0]["sheets"])):
+            R.B.H[s].push = 0.0                                     # (else the roots push each other off, and one side feels where the other stands: 0.003 cells)
+        out = {}
+        for what, (shift, more, apart) in dict(nothing=(0.0, 0.0, (0.0, 0.0)), alike=(0.1, 0.1, (0.0, 0.0)), apart=(0.0, 0.0, (0.1, 0.1)), opposite=(0.0, 0.0, (-0.1, -0.1))).items():
+            R.B.ask(0, shift, more, apart)
+            start = [np.array(q) for q in R.B.places(0)] if what == "nothing" else start
+            for S in R.B.S:                                         # each from rest at its first place
+                S[...] = 0.0
+                for s, x in enumerate(start):
+                    S[s, :3, :x.shape[0] * x.shape[1]] = x.reshape(-1, 3).T
+            R.B.t[...] = 0.75 * T                                   # (in mid ramp: every drive is at work)
+            R.B.dry(T // 4)
+            out[what] = (off_the_image(R), [np.array(q) for q in R.B.places(0)])
+        moved = float(np.abs(out["nothing"][1][0] - start[0]).max())
+        check(f"{name}: told nothing, and told the same on both sides, one side is the image of the other within a thousandth of a cell", out["nothing"][0] < 1e-3 and out["alike"][0] < 1e-3 and moved > 1.0,
+              f"off by {out['nothing'][0]:.1e} and {out['alike'][0]:.1e} cells, moved {moved:.1f}")
+        y = np.array([0, R.M[0]["at"][1], 0])
+        cross = float(np.abs((out["apart"][1][0] - y) * w3.S - (out["opposite"][1][1][:, ::-1] - y)).max())
+        check("  told apart they are not; and one side told one thing is the image of the other told the opposite", out["apart"][0] > 0.5 and cross < 1e-3, f"apart by {out['apart'][0]:.2f} cells; off by {cross:.1e}")
+        same = float(np.abs(out["alike"][1][0] - out["apart"][1][0]).max())
+        check("  and the side of +1 told 0.1 apart does what it does told 0.1 with the other", same == 0.0, f"{same:.1e}")
+
+
+def test_a_whole_machine_pushes_as_its_half_and_its_image_do():
+    half, R = both_ways("hawkmoth")
+    half.B.ask(0, apart=(0.3, 0.3))                                 # (a half machine has no sides to tell apart: it must take no notice)
+    for q in (half, R):
+        q.to(q.own(0, 0.5))
+    h, w = half.reading(0, 0.5), R.reading(0, 0.5)
+    lift, M, one = np.linalg.norm(h["force"]), t3.twist(R, 0, 0.5), t3.twist(half, 0, 0.5)[1]
+    side = np.abs(-half.sums(0, 0.5)[:, 6:9].sum(0)) * (lambda u: u[2] * u[0] ** 5 / u[1] ** 2)(d3.units(half.jobs[0][0], "air", 12.0, half.T[0]))
+    check("force, and the power the fluid gets, are the half machine's with its image within a hundred-thousandth", np.abs(np.array(w["force"]) - h["force"]).max() < 1e-5 * lift and abs(w["flow"] / h["flow"] - 1) < 1e-5,
+          f"force off by {np.abs(np.array(w['force']) - h['force']).max() / lift:.1e}, power by {w['flow'] / h['flow'] - 1:+.1e}")
+    check("what the drives spend within 2 % (the roots' rows, nearer than a contact's reach, are pushed off each other and not off a mirror)", abs(w["muscle"] / h["muscle"] - 1) < 0.02, f"{w['muscle'] / h['muscle'] - 1:+.1e}")
+    check("it does not roll or yaw, within a ten-thousandth of what one side alone would make it, and pitches as the half does", abs(M[0]) < 1e-4 * side[0] and abs(M[2]) < 1e-4 * side[2] and abs(M[1] / one - 1) < 1e-4,
+          f"roll {M[0] / side[0]:+.1e}, yaw {M[2] / side[2]:+.1e} of one side's; pitch off by {M[1] / one - 1:+.1e}")
+    check("a box and its image: the whole box has the half's nodes twice", abs(R.B.fl.cells() / half.B.fl.cells() - 2) < 0.2 and all(v["nodes"][1] % 2 == 1 for v in R.B.fl.lev), f"{R.B.fl.cells():.0f} and {half.B.fl.cells():.0f}")
+
+
+def test_a_tail_is_taken_once_and_what_has_no_sides_is_not_built():
+    D = t3.begin("flyingfish", best=True)
+    m = w3.whole(d3.machine(D, "water", 12.0, (0, 0, 0)), 0.0)
+    check("the flying fish has two wings and one tail, the tail with all of its share and on neither side", [(s.H.side, s.H.share) for s in m["sheets"]] == [(1.0, 1.0), (0.0, 1.0), (-1.0, 1.0)], str([(s.H.side, s.H.share) for s in m["sheets"]]))
+    got = t3.apart([t3.begin(n, best=True) for n in ("rotor", "jellyfish")], None)
+    check("a rotor and a jellyfish, whose images stand round an axis, have no reading, which is None", all(q["wider"] is None and q["shifted"] is None and "half-turn" in q["why"] for q in got))
+    I, (m0, c0, pitch) = w3.inertia(D), a3.mass(D)
+    check("mass, centre and the inertia in pitch are `attitude3.mass`'s", abs(I[0] / m0 - 1) < 1e-9 and np.allclose(I[1], c0, atol=1e-12) and abs(I[2][1, 1] / pitch - 1) < 1e-9 and np.abs(I[2][1, [0, 2]]).max() < 1e-9 * pitch, f"{I[2][1, 1]:.4e} and {pitch:.4e} kg m2")
+
+
+def test_roll_and_yaw_count_only_as_far_as_the_telling_made_them():
+    k = np.arange(8)
+    answer, about = np.stack([2.0 + 0.5 * 0.2 ** k, 0.5 + 0.0 * k], 1), (4.0, 0.5)
+    q = t3.parted(answer, -answer, 0 * answer, about)
+    check("told opposite things and rolling opposite ways, it answers: its moment, and that over its inertia", q["answers"] is True and abs(q["moment"][0] - 2.0) < 0.05 and abs(q["turn"][0] - q["moment"][0] / 4.0) < 1e-12 and abs(q["turn"][1] - 1.0) < 1e-12, str(q["turn"]))
+    lean = np.array([[5.0, 0.0]])
+    q = t3.parted(lean + 0 * answer, lean + 0 * answer, lean + 0 * answer, about)
+    check("one that rolls whatever it is told reads nothing and does not answer", q["moment"] in (None, [0.0, 0.0]) and not q["answers"], f"{q['moment']}, {q['answers']}")
+    q = t3.parted(lean + answer, lean - answer, lean + 0 * answer, about)
+    check("one that rolls more by itself than by what it is told is read, but not as answering", q["answers"] is False and abs(q["moment"][0] - 2.0) < 0.05, f"{q['moment']}, {q['answers']}")
+    grows = np.stack([1.0 + k, 0.0 * k], 1)
+    q = t3.parted(grows, -grows, 0 * grows, about)
+    check("one that has not settled has no moment: None, not nought", q["moment"] is None and q["turn"] is None and q["answers"] is None and q["unsettled"] is not None)
+
+
+def test_a_machine_told_nothing_apart_reads_nothing_to_the_last_bit():
+    keep = dict(t3.APART)
+    try:
+        t3.APART.update(hover=1.0, least=1, most=1, heed=0.0)       # one beat an arm: enough for this, and too few to say that anything stands still
+        q = t3.apart([t3.begin("alcid", best=True)], f3.Cpu(1, sheets=4), cells=12.0)[0]
+    finally:
+        t3.APART.update(keep)
+    alike = all(q["each"][a] == q["each"]["null"] for a in q["each"])
+    beat = d3.period(t3.begin("alcid", best=True), "air", 12.0)     # (every arm is flown, and not the first one read again)
+    check("with the telling left out all five arms, each from the one state, read the same to the last bit, and their differences are nought", alike and q["cost"]["steps"] == 6 * beat and q["wider"]["unsettled"] == [0.0, 0.0] and q["shifted"]["unsettled"] == [0.0, 0.0] and np.abs(q["each"]["null"]["force"]).max() > 0.01,
+          f"{len(q['each'])} arms; {q['cost']['steps']} steps")
+    check("  and one beat is no reading: None", q["wider"]["moment"] is None and q["wider"]["answers"] is None and q["shifted"]["moment"] is None)
 
 
 def main() -> int:

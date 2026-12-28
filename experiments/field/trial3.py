@@ -548,6 +548,106 @@ def swum(R, every, go, k):
     return out
 
 
+APART = dict(more=0.1, shift=0.1,                                    # by what share one side is widened and the other narrowed, and by how many radians one side's middle is shifted and the other's shifted back.  Typed: `FLOWN`'s own two
+             hover=2.0,                                              # beats it is held before it is told anything: past the start-up, which is in every arm alike and falls out of a pair's difference.  Typed
+             least=6, most=8,                                        # beats each arm is read over: the fewest `told` can judge (`KEEP` + 1), and a cap set by what the processor allows (a whole machine, 12 cells: 20 to 40 s a beat, 2026-12-28)
+             heed=1.0)                                               # how much of what it is told it takes.  1; 0 is the same run with the telling left out, whose readings must be nothing to the last bit
+
+
+def parted(plus, minus, null, about):
+    """What the two sides told apart come to (`apart`, which says what each number is): from the (roll, yaw) of every beat [beat, 2] with the sides
+    told one thing, the opposite, and nothing; ``about``: the moments of inertia about the two lines."""
+    plus, minus, null = (np.asarray(v, float) for v in (plus, minus, null))
+    odd, both = 0.5 * (plus - minus), 0.5 * (plus + minus)
+    t = told(odd[:, int(np.argmax(np.abs(odd[-KEEP:].mean(0))))])
+    since, stands = t["since"] or 0, t["settled"] is True
+    of = lambda y: y[since:].mean(0)
+    value, other = of(odd), float(max(np.abs(of(null)).max(), np.abs(of(both)).max()))
+    return dict(moment=value.tolist() if stands else None, turn=(value / np.asarray(about, float)).tolist() if stands else None, unsettled=None if stands else value.tolist(),
+                error=(odd[since:].std(0, ddof=1) / np.sqrt(len(odd) - since)).tolist() if len(odd) - since > 1 else None, null=of(null).tolist(), both=of(both).tolist(), told=t,
+                answers=bool(np.abs(value).max() > 0 and np.abs(value).max() >= FLOWN["sure"] * other) if stands else None)
+
+
+def apart(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72, 72)), say=False):
+    """Machines built whole (`whole3`), held fast in air, their two sides told different things: the roll and the yaw that gives.  A list of dicts, a
+    design each, run one at a time.  ``b`` needs room for both sides' sheets (``sheets=4`` does for every start).
+
+    After `APART`'s ``hover`` the run is brought back to one state (`evaluate3.Kept`) for each of five arms: told nothing (the null); the side
+    y > 0 widened by ``more`` and the other narrowed as much, and the opposite; the middle of the side y > 0 shifted by ``shift`` and the
+    other's back, and the opposite.  A pair is read beat by beat until its answer stands still (`told`).
+    ``wider``, ``shifted``: dict(
+      moment    (roll, yaw) N m about the centre of mass: half the difference of the pair, so what the machine does whatever it is told is in
+                both and falls out.  Yaw is about the machine's up (the way the hover's force points), roll about the way ahead of that as
+                `flown` has it, both by the right hand.  None while it has not settled; ``unsettled`` then holds what the last beats read
+      turn      the same over the machine's inertia about that line (`whole3.inertia`), rad/s2
+      error     the standard error of the two over the beats read, N m
+      null      the two for the machine told nothing, over the same beats;  ``both`` half the sum of the pair: what the opposite telling did not turn round
+      told      `told` of the greater of the two, by which the pair is judged to have settled
+      answers   whether it answers: settled, and the greater of the two at least `FLOWN`'s ``sure`` times what the null and ``both`` have of either; None if not settled)
+    ``each``: every arm's moment about the body's centre (N m) and force (N) [beat, 3], what the drives spend and what the fluid is given (W) [beat];  ``cost``: nodes a step of the finest level, steps, seconds.
+    A design that cannot be built whole has None for both and says ``why``.  Nothing of this enters `worth`."""
+    import whole3 as w3
+    A, out = APART, []
+    for D0 in designs:
+        why = w3.why_not(D0)
+        if why:
+            out.append(dict(wider=None, shifted=None, why=why))
+            continue
+        D, t0 = w3.halved(D0), time.time()
+        box = reach([D], "air", b, cells)[0]
+        L, o, _ = e3.nest(box[0] - room * cells, box[1] + room * cells, D.kind, grow=[tuple(np.asarray(v) * cells / 48.0 for v in g) for g in grow])
+        R = w3.Run(D, "air", cells, L, o, b, tip=tip)
+        start, spent_steps = R.own(0, A["hover"]), 0
+        R.to(start, R.span(0, 1.0, A["hover"]))
+        spent_steps += start
+        up = np.asarray(R.reading(0, 1.0, A["hover"])["force"], float) * (1.0, 0.0, 1.0)
+        up /= np.linalg.norm(up)
+        lines = np.array([[up[2], 0.0, -up[0]], up])                # ahead (roll) and up (yaw)
+        _, centre, inertia = w3.inertia(D)
+        about = np.einsum("ai,ij,aj->a", lines, inertia, lines)
+        here = R.mark()
+        arms = dict(null=(0.0, 0.0, 0.0), **{f"{w}{s:+d}": (s, *v) for w, v in (("wider", (0.0, A["more"])), ("shifted", (A["shift"], 0.0))) for s in (1, -1)})
+        left, each = {a: here for a in arms}, {a: dict(moment=[], force=[], watt=[], flow=[]) for a in arms}
+
+        def on(arm, k):
+            """That arm to its beat ``k``, from where it was left."""
+            nonlocal spent_steps
+            have = len(each[arm]["moment"])
+            if have >= k:
+                return
+            left[arm].back()
+            sign, shift, more = arms[arm]
+            then = {} if have else {start + R.own(0, 0.5 * j / 8): [lambda f=sign * A["heed"] * j / 8: R.B.ask(0, apart=(f * shift, f * more))] for j in range(1, 9)}      # over half a beat, in eight parts, so that nothing jumps
+            now = int(R.B.fl.steps)
+            R.to(start + R.own(0, k), sorted({m for e in range(have + 1, k + 1) for m in R.span(0, 1.0, float(e), start)} | set(then)), then, shapes=False)
+            spent_steps += int(R.B.fl.steps) - now
+            for e in range(have + 1, k + 1):
+                each[arm]["moment"].append(twist(R, 0, 1.0, float(e), start).tolist())
+                r = R.reading(0, 1.0, float(e), start)
+                for key, v in (("force", np.asarray(r["force"], float).tolist()), ("watt", float(r["muscle"])), ("flow", float(r["flow"]))):
+                    each[arm][key].append(v)
+            left[arm] = R.mark()
+
+        def turning(arm):
+            """[beat, 2]: roll and yaw about the centre of mass."""
+            return (np.array(each[arm]["moment"]) - np.cross(centre, np.array(each[arm]["force"]))) @ lines.T
+        q = dict(up=up.tolist(), centre=centre.tolist(), inertia=about.tolist(), each=each, made=made(), read=dict(cells=float(cells), tip=float(tip), **A))
+        for w in ("wider", "shifted"):
+            k = int(A["least"])
+            while True:
+                for a in (f"{w}+1", f"{w}-1", "null"):
+                    on(a, k)
+                q[w] = parted(*(turning(a)[:k] for a in (f"{w}+1", f"{w}-1", "null")), about)
+                if q[w]["told"]["settled"] or k >= A["most"]:
+                    break
+                k += 1
+        q["cost"] = dict(nodes=float(R.B.fl.cells()), steps=int(spent_steps), seconds=time.time() - t0)
+        if say:
+            print(f"{D0.name}: {q['cost']}", flush=True)
+        out.append(q)
+    return out
+
+
 def kept(R, d, k, since=0, pace=False):
     """What machine ``d`` did in each of its ``k`` beats, to be read again another way without being run again (CLAUDE.md, measurement rule 12):
     dict(force N [k, 3], moment N m [k, 3] (`twist`), watt [k], and with ``pace`` its velocity m/s [k, 3])."""

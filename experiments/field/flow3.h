@@ -529,6 +529,7 @@ struct Shell {
     float share;                                               // of what its markers give, how much is given: 1/2 for a sheet that stands on both sides of a mirror and so is there twice
     float root[3], e1[3], e2[3];                               // the held rows move as one piece about this point: out along the span, back along the chord
     float flap[5], lead[5];                                    // by so much (radians: steady, cos, sin, cos 2, sin 2): the tip towards the normal, e2 x e1; and, about the span as it then lies, the leading edge
+    float side;                                                // which side of its machine it is on, +1 or -1 (whole3.py): how it takes what the two sides are told apart (B[98], B[99]); 0: it is told nothing of its own
 };
 
 struct V3 { float x, y, z; };
@@ -550,9 +551,13 @@ HD float beat(const float* q, int by, const Shell& H, float t) {
 }
 // the muscles: change of the rest curvature (times a^2, the spacing) in component c = 0 (along i), 1 (along j), 2 (twist)
 HD float muscle(const float* P, int n, int c, const Shell& H, float t) { return beat(P + (ACT + 5 * c) * SN + n, SN, H, t); }
+// what the drives of sheet H are asked for beside their beat: what the whole machine is told and, one way on one side and the other way on the
+// other, what its two sides are told apart.  By how many radians the middle of its flap is shifted; by what share it beats wider
+HD float shifted(const Shell& H, const float* B) { return B[27] + H.side * B[98]; }
+HD float wider(const Shell& H, const float* B) { return B[28] + H.side * B[99]; }
 // the same as its body is asked to beat wider or narrower (B[28], as `held` takes it for a flap at the root): what a machine is told reaches
 // every drive a sheet has, not the root's alone (2026-12-28: told to beat wider in water, a sheet that swims by its muscles took no notice)
-HD float flexed(const float* P, int n, int c, const Shell& H, float t, const float* B) { return (1.0f + B[28]) * muscle(P, n, c, H, t); }
+HD float flexed(const float* P, int n, int c, const Shell& H, float t, const float* B) { return (1.0f + wider(H, B)) * muscle(P, n, c, H, t); }
 HD V3 about(V3 q, V3 a, float w) { float c = cosf(w), s = sinf(w); return c * q + s * cross(a, q) + ((1 - c) * dot(a, q)) * a; }
 // numbers of a body: its place (3) and its velocity (3) in its box, its rate of turn about z and its angle; how far it stands from where it was at rest in its box (3),
 // the momentum that is owed it (3), steps since it was let go, 1 if it went too fast to be followed (`body_step`);
@@ -563,7 +568,9 @@ HD V3 about(V3 q, V3 a, float w) { float c = cosf(w), s = sinf(w); return c * q 
 // and the flap is [28] more than one times what its table has
 // [29 ..]: what `steer` keeps: of the part of a beat it is in (how far in, and the sums of its pitch, its speed ahead and upward; [97] the steps
 // summed), where it writes next in its ring, what it asks for (shift, widening), how many parts it has read; [37 ..]: the ring, 20 parts' means of the three
-enum { BN = 98, QN = 34, SNN = 39, LN = 15, AN = 27 };
+// [98], [99]: what the two sides of a whole machine are told apart (2026-12-28; whole3.py): a sheet's shift is [27] + side x [98], its widening [28] + side x [99]
+// (`Shell.side`: +1, -1, or 0 for a sheet that is on neither side; nothing here writes them, `machine3.Batch.ask` does)
+enum { BN = 100, QN = 34, SNN = 39, LN = 15, AN = 27 };
 HD float slope(const float* sn, int s, int k) { return sn[SNN * s + 6 * (k / 3) + k % 3]; }          // of sheet s, what it takes along row k % 3 for the body's going along k / 3
 HD int turns(const float* B) { return B[26] > 0.5f; }
 HD V3 attitude(const float* B, V3 x) { V3 u = v3(B[16], B[17], B[18]), t = 2.0f * cross(u, x); return x + (1.0f + B[19]) * t + cross(u, t); }
@@ -572,7 +579,8 @@ HD V3 spun(V3 x, V3 w) { float a = sqrtf(dot(w, w)); return a > 0.0f ? about(x, 
 HD V3 held(const Shell& H, const float* P, int n, const float* B, float t) {
     V3 o = v3(H.root[0], H.root[1], H.root[2]), q = at(P + X00 * SN, n), x = q - o;
     float f = beat(H.flap, 1, H, t), l = beat(H.lead, 1, H, t);
-    if (B[27] != 0.0f || B[28] != 0.0f) f = (1.0f + B[28]) * f + B[27];
+    const float more = wider(H, B), shift = shifted(H, B);
+    if (shift != 0.0f || more != 0.0f) f = (1.0f + more) * f + shift;
     if (f != 0.0f || l != 0.0f) q = o + about(about(x, v3(H.e1[0], H.e1[1], H.e1[2]), l), v3(H.e2[0], H.e2[1], H.e2[2]), f);
     if (B[6] != 0.0f) { V3 b = v3(B[0] - B[8], B[1] - B[9], B[2] - B[10]); q = b + about(q - b, v3(0, 0, 1), B[6] * t); }
     if (turns(B)) { V3 b = v3(B[0] - B[8], B[1] - B[9], B[2] - B[10]); q = b + spun(attitude(B, q - b), v3(B[20], B[21], B[22])); }      // as the body will stand at the step's end
@@ -1111,7 +1119,7 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
                 for (int c = 0; c < 3; c++) {
                     if (c == 0 ? (i == 0 || i == H.n1 - 1) : c == 1 ? (j == 0 || j == H.n2 - 1) : (i == H.n1 - 1 || j == H.n2 - 1)) continue;
                     if (c == 2) { V3 x = at(X, n), xu = at(X, n + H.n2), xr = at(X, n + 1), xx = at(X, n + H.n2 + 1); nn = unit(cross(xr + xx - x - xu, xu + xx - x - xr)); }
-                    float a1 = U[c * SN + n], a0 = flexed(P, n, c, H, t, B), before = t >= tick ? flexed(P, n, c, H, t - tick, B) : a0;
+                    float a1 = U[c * SN + n], a0 = flexed(P, n, c, H, t, B), before = t >= tick ? flexed(P, n, c, H, t - tick, B) : a0;       // (with what it is asked now: while that changes, the work booked is off by the change of a step)
                     D[c * SN + n] = -0.5f * (dot(at(M + 3 * c * SN, n), nn) + P[(K11 + c) * SN + n] * (a1 - a0)) * (a1 - before);
                 }
             }
@@ -1204,7 +1212,7 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
             W.T[n] = dot(a, cross(at(X, n < N ? n : 0) - o, f));
         }
         SYNC
-        float flap = gather(W.T, W.T) * (1.0f + B[28]) * (beat(H.flap, 1, H, t + tick) - beat(H.flap, 1, H, t));
+        float flap = gather(W.T, W.T) * (1.0f + wider(H, B)) * (beat(H.flap, 1, H, t + tick) - beat(H.flap, 1, H, t));
         float carry = gather(Z + 2 * SN, W.T), all = gather(Z, W.T) - carry, spin = gather(Z + SN, W.T) * B[6] * tick, lead = all - flap - spin, net = all, pos = (flap > 0 ? flap : 0) + (lead > 0 ? lead : 0) + (spin > 0 ? spin : 0);
         PAR(n, 1) { addl(out, (i64)(pos * QF)); addl(out + 1, (i64)(net * QF)); }
         SYNC
