@@ -701,6 +701,8 @@ def test_a_swimmer_that_takes_no_notice_reads_nothing_and_one_that_is_told_does(
     got = t3.five(dict(row, weight=1.0, sided=True))
     check("a design that fell built whole is aloft only as long as that, whatever its half did against its mirror; its side and its turn are what the whole machine read",
           got["aloft"] == 0.4 and got["side"] is None and got["turn"] == 0.003 and t3.five(dict(row, weight=1.0, whole=dict(aloft=1.0, veer=0.07), sided=True))["side"] == 0.07, f"aloft {got['aloft']}, side {got['side']}, turn {got['turn']}")
+    check("the machines of a batch that are run once more built whole come half at a time, one alone by itself, and where there is none nothing is built",
+          t3.in_two([]) == [] and t3.in_two([3]) == [[3]] and t3.in_two([0, 2, 5]) == [[0, 2], [5]] and t3.in_two(range(4)) == [[0, 1], [2, 3]])
     import deaf3
     rows = [dict(name="a", aloft=1.0, steer=0.0, speed=0.2, faster=0.0, veer=0.0), dict(name="b", aloft=0.3, steer=None, speed=None, faster=None, veer=None)]
     whole = [dict(rows[0], side=0.0, turn=0.0), dict(rows[1], side=None, turn=None)]

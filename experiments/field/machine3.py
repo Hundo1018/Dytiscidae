@@ -20,7 +20,7 @@ SKIN = 1.4                                                        # times the fr
 EDGE = 1.3                                                        # cells by which the fluid sees a sheet reach past its last markers' area (see `drawn_in`)
 _INVERSES, INVERSES_KEPT = {}, 1.0e9                                # `Sheet.inverse` of the sheets last asked for, and how many bytes of them are kept
 ENDS = 2.0 / 3.0                                                    # the share of the solver's steps within which a point's own part has to end for a sheet to be given no more (`Sheet.choose`)
-OUT, BN, QN, SNN, LN = 20, 145, 41, 39, 15                           # as flow3.h has them (the three after: numbers a design, a sheet and a body have in `q`, `sn` and `last`)
+OUT, BN, QN, SNN, LN = 20, 146, 46, 39, 15                           # as flow3.h has them (the three after: numbers a design, a sheet and a body have in `q`, `sn` and `last`)
 
 
 
@@ -460,7 +460,7 @@ class Batch:
 
     def __init__(self, levels, machines, nu, smag=0.02, backend=None, axis=None, sponge=6, spongek=0.3, stride=None):
         self.D = len(machines)
-        self.fl = f3.Fluid(levels, designs=self.D, nu=nu, smag=smag, kinds=[m.get("kind", "open") for m in machines], backend=backend, axis=axis, sponge=sponge, spongek=spongek)
+        self.fl = f3.Fluid(levels, designs=self.D, nu=nu, smag=smag, kinds=[m.get("fluid", m.get("kind", "open")) for m in machines], backend=backend, axis=axis, sponge=sponge, spongek=spongek)      # (``fluid``: the fluid's own images where they are not the machine's: over a floor it has a mirror the machine has not)
         self.b, self.machines = self.fl.b, machines
         self.K = self.b.sheets                                  # room for sheets, a machine
         assert max(len(m["sheets"]) for m in machines) <= self.K, "a machine has more sheets than the solver was built for"
@@ -510,7 +510,7 @@ class Batch:
         self.q, self.sn = z(self.loose.shape, np.float32), z((self.K * self.D, SNN), np.float32)
         self.loose[:, 1], self.loose[:, 10] = 1.0, 2 ** (len(levels) - 1)
 
-    def free(self, design, mass, held=0.0, axes=(1, 0, 1), pull=(0.0, 0.0, 0.0), turn=(0, 0, 0), inertia=(0.0, 0.0, 0.0), weight=(0.0, 0.0, 0.0), shape=None, owed=True, lean=0.0):
+    def free(self, design, mass, held=0.0, axes=(1, 0, 1), pull=(0.0, 0.0, 0.0), turn=(0, 0, 0), inertia=(0.0, 0.0, 0.0), weight=(0.0, 0.0, 0.0), shape=None, owed=True, lean=0.0, ground=None):
         """Let a machine go along ``axes`` from now on: ``mass`` of the whole machine with its images, ``held``: by how much
         `body_step` of flow3.h takes what the sheets ask of the body to grow with its velocity, over what `shell_step` finds (1: as found),
         ``pull``: a steady force on it.  Its attitude is held unless ``turn`` names axes it may turn about (of those its images leave it:
@@ -520,6 +520,9 @@ class Batch:
         ``inertia``: that inertia for a unit of the body's own mass (of an ellipsoid a fifth of the two other half axes' squares, summed).
         ``lean``: by how many radians the body's own axes lean about y from the box's as it is built (`design3.turn_y`'s way); a body that
         leans has a product of inertia between x and z in the box, which a turn about y alone never meets.
+        ``ground``: (grip, the body's three half axes, cells) for a machine over a floor at z = 0 of its box (its fluid then has a mirror
+        there: ``fluid`` "mirror-z" of the machine): neither the body's ellipsoid nor a point of its sheets passes the floor, each is held
+        along it by ``grip`` times what the floor bears of it, and the box follows the body along the floor and not off it (`flow3.h`).
         ``owed``: the body starts owing what its sheets have of momentum, and of moment of momentum about its middle, at this moment, so
         that the machine as a whole has none, as one that had been flying would not (`body_step` of flow3.h); False: it starts owing
         nothing, as a hand that lets go of it in mid stroke leaves it (until 2026-12-29)."""
@@ -536,6 +539,9 @@ class Batch:
         may = np.prod([about.get(w, (1, 1, 1)) for w in kind.split("+")], axis=0)
         self.loose[design, 12:21] = [*(may * np.asarray(turn)), *(inertia if shape is None else own * np.asarray(shape, float)), *weight]
         self.loose[design, 40] = lean
+        self.loose[design, 41:46] = 0.0 if ground is None else [1.0, ground[0], *ground[1]]
+        for s in range(len(self.machines[design]["sheets"])):
+            self.H[self.K * design + s].ground, self.H[self.K * design + s].grip = (0.0, 0.0) if ground is None else (1.0, float(ground[0]))
         self.b.put(self.q, self.loose)
         B = np.array(self.b.get(self.bodies))
         B[design, 11:14], B[design, 23:26] = 0.0, 0.0
@@ -572,11 +578,11 @@ class Batch:
         return np.concatenate([B[:, 3:6] - self.b.get(self.fl.far)[:, :3], self.b.get(self.way)[:, :3] + B[:, 8:11] + B[:, 3:6]], 1) if self.loose[:, 0].any() else np.concatenate([-self.b.get(self.fl.far)[:, :3], self.b.get(self.way)[:, :3]], 1)
 
     def stands(self):
-        """[design, 11]: how the bodies stand, a unit quaternion (scalar first), their rates of turn, radians a step, and what their drives are
+        """[design, 12]: how the bodies stand, a unit quaternion (scalar first), their rates of turn, radians a step, and what their drives are
         asked for beside their beat (the shift of the flaps' middle, radians, and how much wider they flap; and the same two as the two
-        sides of a machine built whole are told apart: nought for any other)."""
+        sides of a machine built whole are told apart: nought for any other); and what a floor has borne of the body, summed over its steps."""
         B = self.b.get(self.bodies)
-        return np.concatenate([1.0 + B[:, 19:20], B[:, 16:19], B[:, 20:23], B[:, 27:29], B[:, 98:100]], 1)
+        return np.concatenate([1.0 + B[:, 19:20], B[:, 16:19], B[:, 20:23], B[:, 27:29], B[:, 98:100], B[:, 104:105]], 1)
 
     def ask(self, design, shift=0.0, more=0.0, apart=(0.0, 0.0)):
         """Set what a held machine's drives do beside their beat, by hand (a free one that steers sets them itself).  ``apart``: a shift and
@@ -584,6 +590,14 @@ class Batch:
         much more, those of side -1 so much less; a sheet with no side (every sheet of a machine that is half one) takes no notice."""
         B = np.array(self.b.get(self.bodies))
         B[design, 27:29], B[design, 98:100] = (shift, more), apart
+        self.b.put(self.bodies, B)
+
+    def wake(self, design, at=0.0):
+        """The step at which a machine's drives wake: they take the time since then for theirs, so until then they stand as it is built and
+        from then they come on over their ramp, as from a run's first step.  One far off (1e30) leaves them asleep.  A whole number of the
+        machine's beats keeps the beat in step with what counts beats from the run's start (`evaluate3.Run.own`)."""
+        B = np.array(self.b.get(self.bodies))
+        B[design, 145] = at
         self.b.put(self.bodies, B)
 
     def drive(self, shell, table):
@@ -619,6 +633,17 @@ class Batch:
             if self.loose[:, 0].any():
                 self.b.call("free", self.D, self.q, self.bodies, self.fl.far, self.way)
 
+    def halt(self, design):
+        """Stop a machine where it stands: its body's velocity, rate of turn and what it is owed, and its sheets' points' velocities, all
+        nought (the fluid is left as it is).  For finding where a machine comes to rest (kinetic damping, `trial3.landed`): it takes the
+        machine's momentum away, so nothing is read across it.  Its held points go as the body takes them at the next step."""
+        B = np.array(self.b.get(self.bodies))
+        B[design, 3:6], B[design, 11:14], B[design, 20:26] = 0.0, 0.0, 0.0
+        self.b.put(self.bodies, B)
+        S = np.array(self.b.get(self.S[self.cur]))
+        S[self.K * design:self.K * (design + 1), 3:6] = 0.0
+        self.b.put(self.S[self.cur], S)
+
     def dry(self, n=1):
         """``n`` steps with no fluid at all."""
         for _ in range(n):
@@ -632,10 +657,10 @@ class Batch:
     def read(self, reset=True):
         """[design, part, `OUT`] with parts the shells and, last, the rigid body, since the last reset, of what stands in the box: muscle work (positive parts, net), markers
         outside the box, impulse on the fluid (3), its moment about the body's place (3), its work on the fluid, solver steps, momentum gained by
-        the sheet (3), its moment about the body's middle (3; of a body that may turn), three that are free."""
+        the sheet (3) by all but a floor, its moment about the body's middle (3; of a body that may turn), momentum a floor gave the sheet (3)."""
         now = np.concatenate([self.b.get(self.out).reshape(self.D, self.K, OUT), self.b.get(self.bout)[:, None]], 1)
         o = (now - self.seen).astype(np.float64)
-        o[..., [0, 1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16]] /= 1099511627776.0
+        o[..., [0, 1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19]] /= 1099511627776.0
         o[:, :-1, :2] *= np.array([h.share for h in self.H]).reshape(self.D, self.K, 1)                   # (the rest is counted with its share already)
         if reset:
             self.seen = now

@@ -530,6 +530,7 @@ struct Shell {
     float root[3], e1[3], e2[3];                               // the held rows move as one piece about this point: out along the span, back along the chord
     float flap[5], lead[5];                                    // by so much (radians: steady, cos, sin, cos 2, sin 2): the tip towards the normal, e2 x e1; and, about the span as it then lies, the leading edge
     float side;                                                // which side of its machine it is on, +1 or -1 (whole3.py): how it takes what the two sides are told apart (B[98], B[99]); 0: it is told nothing of its own
+    float ground, grip;                                        // 1: a floor stands at z = 0 of the box and no point of the sheet passes it (2026-12-29); what the floor holds a point by along itself, a share of what it bears (Coulomb)
 };
 
 struct V3 { float x, y, z; };
@@ -557,7 +558,7 @@ HD float shifted(const Shell& H, const float* B) { return B[27] + H.side * B[98]
 HD float wider(const Shell& H, const float* B) { return B[28] + H.side * B[99]; }
 // the same as its body is asked to beat wider or narrower (B[28], as `held` takes it for a flap at the root): what a machine is told reaches
 // every drive a sheet has, not the root's alone (2026-12-28: told to beat wider in water, a sheet that swims by its muscles took no notice)
-HD float flexed(const float* P, int n, int c, const Shell& H, float t, const float* B) { return (1.0f + wider(H, B)) * muscle(P, n, c, H, t); }
+HD float flexed(const float* P, int n, int c, const Shell& H, float t, const float* B) { return (1.0f + wider(H, B)) * muscle(P, n, c, H, t - B[145]); }
 HD V3 about(V3 q, V3 a, float w) { float c = cosf(w), s = sinf(w); return c * q + s * cross(a, q) + ((1 - c) * dot(a, q)) * a; }
 // numbers of a body: its place (3) and its velocity (3) in its box, its rate of turn about z and its angle; how far it stands from where it was at rest in its box (3),
 // the momentum that is owed it (3), steps since it was let go, 1 if it went too fast to be followed (`body_step`);
@@ -572,8 +573,13 @@ HD V3 about(V3 q, V3 a, float w) { float c = cosf(w), s = sinf(w); return c * q 
 // (`Shell.side`: +1, -1, or 0 for a sheet that is on neither side; `machine3.Batch.ask` writes them, and `steer` the widening [99] of a machine that
 // is given a hold on its roll)
 // [100], [101]: `steer`'s sums of its roll and of its speed to the side in the part of a beat it is in; [102]: the widening apart it asks for;
+// [103]: what a floor bore of the body in its last step (`body_step`), [104]: in all its steps;
 // [105 ..]: its ring of those two, 20 parts' means (2026-12-29)
-enum { BN = 145, QN = 41, SNN = 39, LN = 15, AN = 27 };
+// [145]: the step its drives wake at (2026-12-29): they take the time since then for theirs, so until then they stand as the machine is built
+// (flap, lead and muscles nought) and come on from there over their ramp, as they do from a run's first step.  Nought: from the first step.
+// `machine3.Batch.wake` writes it: a machine set on a floor lies there asleep before it is told anything (`trial3.landed`)
+enum { BN = 146, QN = 46, SNN = 39, LN = 15, AN = 27 };
+HD float since(const float* B, float t) { return t - B[145]; }
 HD float slope(const float* sn, int s, int k) { return sn[SNN * s + 6 * (k / 3) + k % 3]; }          // of sheet s, what it takes along row k % 3 for the body's going along k / 3
 HD int turns(const float* B) { return B[26] > 0.5f; }
 HD V3 leant(const float* q, V3 x) { float c = cosf(q[40]), s = sinf(q[40]); return v3(c * x.x - s * x.z, x.y, s * x.x + c * x.z); }      // an axis of the body's own, in the box as the body is built
@@ -582,7 +588,7 @@ HD V3 spun(V3 x, V3 w) { float a = sqrtf(dot(w, w)); return a > 0.0f ? about(x, 
 // where a held point stands at the end of the step to time t, by its place at rest.  B: the body (it may turn about z, from time 0 on)
 HD V3 held(const Shell& H, const float* P, int n, const float* B, float t) {
     V3 o = v3(H.root[0], H.root[1], H.root[2]), q = at(P + X00 * SN, n), x = q - o;
-    float f = beat(H.flap, 1, H, t), l = beat(H.lead, 1, H, t);
+    float f = beat(H.flap, 1, H, since(B, t)), l = beat(H.lead, 1, H, since(B, t));
     const float more = wider(H, B), shift = shifted(H, B);
     if (shift != 0.0f || more != 0.0f) f = (1.0f + more) * f + shift;
     if (f != 0.0f || l != 0.0f) q = o + about(about(x, v3(H.e1[0], H.e1[1], H.e1[2]), l), v3(H.e2[0], H.e2[1], H.e2[2]), f);
@@ -1045,7 +1051,7 @@ HD void tally(i64* out, const float* B, V3 x, V3 J, V3 v) {
 //   far: of the design's far field; its frame's acceleration pulls at the sheet as it does at the fluid
 //   out [NO]: work put in (positive parts of each drive: the bend, the camber and the twist of the sheet, the flap and the lead of its held
 //   rows, the turn of the body; and net), markers outside the box, impulse on the fluid (3), its moment (3), its work, solver steps,
-//   momentum gained by the sheet itself (3), its moment about the body's middle (3; of a body that may turn), three that are free
+//   momentum gained by the sheet itself (3), its moment about the body's middle (3; of a body that may turn), and what a floor gave it (3)
 //   pre: the inverse of its step's matrix at rest, if it has one (`rested`)
 enum { NO = 20 };
 struct Room { float X[3 * SN], V[3 * SN], F[3 * SN], M[9 * SN], A[6 * SN], C[3 * SN], Q[3 * SN], R[3 * SN], D[3 * SN], U[3 * SN], T[272]; int G[3 * SN]; };
@@ -1227,7 +1233,7 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
             W.T[n] = dot(a, cross(at(X, n < N ? n : 0) - o, f));
         }
         SYNC
-        float flap = gather(W.T, W.T) * (1.0f + wider(H, B)) * (beat(H.flap, 1, H, t + tick) - beat(H.flap, 1, H, t));
+        float flap = gather(W.T, W.T) * (1.0f + wider(H, B)) * (beat(H.flap, 1, H, since(B, t + tick)) - beat(H.flap, 1, H, since(B, t)));
         float carry = gather(Z + 2 * SN, W.T), all = gather(Z, W.T) - carry, spin = gather(Z + SN, W.T) * B[6] * tick, lead = all - flap - spin, net = all, pos = (flap > 0 ? flap : 0) + (lead > 0 ? lead : 0) + (spin > 0 ? spin : 0);
         PAR(n, 1) { addl(out, (i64)(pos * QF)); addl(out + 1, (i64)(net * QF)); }
         SYNC
@@ -1328,11 +1334,27 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
             v = v3(y.x == x.x ? 0.0f : v.x, y.y == x.y ? 0.0f : v.y, y.z == x.z ? 0.0f : v.z);
             x = y;
         }
+        // A floor at z = 0 (H.ground): a point that the step has taken through it is set on it, and what that takes of its speed down
+        // is what the floor bore of it in this step; along the floor it is slowed by H.grip times that and no more than stops there
+        // (Coulomb: Bridson, Fedkiw & Anderson 2002 treat cloth so, after the step and not by a spring).  The floor stands still in
+        // the world, so in the box it goes as the far field does.  What the floor gives is from without: the body is not owed it, so
+        // what the sheet is counted to have gained (out[11 ..]) is by what the forces made of it, `was`, and the floor's own share is
+        // told beside it (out[17 ..]).  A held point goes where its body takes it.
+        V3 was = v;
+        if (H.ground > 0.5f && P[FIX * SN + n] < 0.5f && x.z < 0.0f) {
+            float up = -x.z, ux = v.x - far[0], uy = v.y - far[1], slip = sqrtf(ux * ux + uy * uy), lose = H.grip * up, keep = slip > lose ? (slip - lose) / slip : 0.0f;
+            v = v3(far[0] + keep * ux, far[1] + keep * uy, v.z + up);
+            x = x + (v - was);
+            if (out) {
+                float m = H.share * (P[MS * SN + n] + P[ME * SN + n]);
+                addl(out + 17, (i64)(m * (v.x - was.x) * QF)); addl(out + 18, (i64)(m * (v.y - was.y) * QF)); addl(out + 19, (i64)(m * (v.z - was.z) * QF));
+            }
+        }
         if (out) {
             float m = H.share * (P[MS * SN + n] + P[ME * SN + n]);
-            addl(out + 11, (i64)(m * (v.x - S0[3 * SN + n]) * QF)); addl(out + 12, (i64)(m * (v.y - S0[4 * SN + n]) * QF)); addl(out + 13, (i64)(m * (v.z - S0[5 * SN + n]) * QF));
+            addl(out + 11, (i64)(m * (was.x - S0[3 * SN + n]) * QF)); addl(out + 12, (i64)(m * (was.y - S0[4 * SN + n]) * QF)); addl(out + 13, (i64)(m * (was.z - S0[5 * SN + n]) * QF));
             if (turns(B)) {                                    // and what it gained in moment of momentum about the body's middle
-                V3 l = m * cross(v3(x.x - B[0], x.y - B[1], x.z - B[2]), v3(v.x - S0[3 * SN + n], v.y - S0[4 * SN + n], v.z - S0[5 * SN + n]));
+                V3 l = m * cross(v3(x.x - B[0], x.y - B[1], x.z - B[2]), v3(was.x - S0[3 * SN + n], was.y - S0[4 * SN + n], was.z - S0[5 * SN + n]));
                 addl(out + 14, (i64)(l.x * QF)); addl(out + 15, (i64)(l.y * QF)); addl(out + 16, (i64)(l.z * QF));
             }
         }
@@ -1373,6 +1395,8 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
 //   and of a body that may turn: which axes it may turn about (3, 0 or 1), its own moments of inertia about its axes (3), the acceleration of the pull
 //   that is its weight (3); [21 .. 39] what `steer` goes by; [40] by how far the body's own axes, about which q[15 ..] are its moments, lean about y
 //   from the box's as it is built (radians, as `design3.turn_y` turns it: a body that leans has a product of inertia between x and z in the box)
+//   [41] 1 if a floor stands at z = 0 of the box (2026-12-29): the box then follows the body along the floor and not off it, and the body, an
+//   ellipsoid of half axes q[43 ..] about its own axes, does not pass it and is held along it by q[42] of what the floor bears (Coulomb)
 //   sn [SHEETS][SNN]: what `shell_step` found of each sheet
 //   last [6]: what the sums were: the sheets' (3), the body's (3)
 // What a machine that is free to pitch asks of its drives, a step: the plainest rule that holds an attitude and goes where it is told.
@@ -1538,23 +1562,92 @@ HD void body_step(const Level& L, const Sym& Y, i64 base, const char* buf, const
                 g[c] += B[11 + c] + (double)acc[6 + c] / QF - r[c];
                 g[3 + c] += B[23 + c] + (double)acc[24 + c] / QF - ra[c];
             }
+            // A floor at z = 0 (q[41]): where the body's ellipsoid stands lowest, and what a unit push there along each axis would be to
+            // the six numbers, so that the push that keeps it off the floor can be found in the same solve.
+            double U[3][6];
+            V3 arm = v3(0, 0, 0);
+            const int grounded = q[41] > 0.5f;
+            if (grounded) {
+                V3 sum = v3(0, 0, 0);
+                float n2 = 0.0f;
+                for (int k = 0; k < 3; k++) {
+                    V3 e = attitude(B, leant(q, v3(k == 0 ? 1.0f : 0.0f, k == 1 ? 1.0f : 0.0f, k == 2 ? 1.0f : 0.0f)));
+                    float w = q[43 + k] * q[43 + k] * e.z;
+                    sum = sum + w * e; n2 += w * e.z;
+                }
+                arm = n2 > 0.0f ? (-1.0f / sqrtf(n2)) * sum : v3(0, 0, 0);
+            }
+            for (int k = 0; k < 3; k++) {
+                V3 e = v3(k == 0 ? 1.0f : 0.0f, k == 1 ? 1.0f : 0.0f, k == 2 ? 1.0f : 0.0f), m = cross(arm, e);
+                U[k][0] = e.x; U[k][1] = e.y; U[k][2] = e.z; U[k][3] = m.x; U[k][4] = m.y; U[k][5] = m.z;
+            }
             for (int i = 0; i < 6; i++) {                      // what is held stays: its row and its column are taken out
                 if (f[i] > 0.5f) continue;
                 for (int j = 0; j < 6; j++) A[i][j] = A[j][i] = 0.0;
                 A[i][i] = 1.0; g[i] = 0.0;
+                for (int k = 0; k < 3; k++) U[k][i] = 0.0;
             }
             for (int i = 0; i < 6; i++) {                      // Gauss, the greatest of a column first
                 int best = i;
                 for (int k = i + 1; k < 6; k++) if (fabs(A[k][i]) > fabs(A[best][i])) best = k;
                 for (int j = 0; j < 6; j++) { double t = A[i][j]; A[i][j] = A[best][j]; A[best][j] = t; }
                 double t = g[i]; g[i] = g[best]; g[best] = t;
+                for (int c = 0; c < 3; c++) { t = U[c][i]; U[c][i] = U[c][best]; U[c][best] = t; }
                 for (int k = i + 1; k < 6; k++) {
                     double m = A[k][i] / A[i][i];
                     for (int j = i; j < 6; j++) A[k][j] -= m * A[i][j];
                     g[k] -= m * g[i];
+                    for (int c = 0; c < 3; c++) U[c][k] -= m * U[c][i];
                 }
             }
-            for (int i = 5; i >= 0; i--) { for (int j = i + 1; j < 6; j++) g[i] -= A[i][j] * g[j]; g[i] /= A[i][i]; }
+            for (int i = 5; i >= 0; i--) {
+                for (int j = i + 1; j < 6; j++) { g[i] -= A[i][j] * g[j]; for (int c = 0; c < 3; c++) U[c][i] -= A[i][j] * U[c][j]; }
+                g[i] /= A[i][i];
+                for (int c = 0; c < 3; c++) U[c][i] /= A[i][i];
+            }
+            if (grounded) {
+                // How its lowest point would go against the floor (which goes as the far field does) with no push: u; and by a unit
+                // push along k: K[.][k].  It may not be under the floor after this step.  First the push that leaves it no slip at all;
+                // if that pulls down there is none, and if it asks for more along the floor than q[42] times what the floor bears, the
+                // floor bears what keeps the point on it and holds along itself by q[42] of that, against the slip (Coulomb).  One that
+                // is under the floor already is stopped there, and is moved a fifth of the way out a step, by its place and not by a speed:
+                // a speed given to bring it out stays with it once it is out (until 2026-12-29 it did, and a body set a cell into a floor
+                // with nothing pulling it down went up off it for good).
+                double K[3][3], u[3], J[3] = {0.0, 0.0, 0.0};
+                const double ar[3] = {arm.x, arm.y, arm.z};
+                for (int k = 0; k < 3; k++) {
+                    K[0][k] = U[k][0] + U[k][4] * ar[2] - U[k][5] * ar[1];
+                    K[1][k] = U[k][1] + U[k][5] * ar[0] - U[k][3] * ar[2];
+                    K[2][k] = U[k][2] + U[k][3] * ar[1] - U[k][4] * ar[0];
+                }
+                u[0] = g[0] + g[4] * ar[2] - g[5] * ar[1] - far[0];
+                u[1] = g[1] + g[5] * ar[0] - g[3] * ar[2] - far[1];
+                u[2] = g[2] + g[3] * ar[1] - g[4] * ar[0];
+                const double low = (double)B[2] + ar[2], want = low < 0.0 ? 0.0 : -low;
+                if (low + u[2] < 0.0 && K[2][2] > 0.0) {
+                    const double d[3] = {-u[0], -u[1], want - u[2]};
+                    const double det = K[0][0] * (K[1][1] * K[2][2] - K[1][2] * K[2][1]) - K[0][1] * (K[1][0] * K[2][2] - K[1][2] * K[2][0]) + K[0][2] * (K[1][0] * K[2][1] - K[1][1] * K[2][0]);
+                    int sticks = 0;
+                    if (fabs(det) > 1e-30) {
+                        J[0] = (d[0] * (K[1][1] * K[2][2] - K[1][2] * K[2][1]) - K[0][1] * (d[1] * K[2][2] - K[1][2] * d[2]) + K[0][2] * (d[1] * K[2][1] - K[1][1] * d[2])) / det;
+                        J[1] = (K[0][0] * (d[1] * K[2][2] - K[1][2] * d[2]) - d[0] * (K[1][0] * K[2][2] - K[1][2] * K[2][0]) + K[0][2] * (K[1][0] * d[2] - d[1] * K[2][0])) / det;
+                        J[2] = (K[0][0] * (K[1][1] * d[2] - d[1] * K[2][1]) - K[0][1] * (K[1][0] * d[2] - d[1] * K[2][0]) + d[0] * (K[1][0] * K[2][1] - K[1][1] * K[2][0])) / det;
+                        sticks = J[2] > 0.0 && J[0] * J[0] + J[1] * J[1] <= (double)q[42] * q[42] * J[2] * J[2];
+                    }
+                    if (!sticks) {
+                        double sl = sqrt(u[0] * u[0] + u[1] * u[1]), tx = 0.0, ty = 0.0;
+                        if (sl > 1e-12) { tx = -u[0] / sl; ty = -u[1] / sl; }
+                        else { double jl = sqrt(J[0] * J[0] + J[1] * J[1]); if (jl > 1e-30) { tx = J[0] / jl; ty = J[1] / jl; } }
+                        const double along = K[2][2] + (double)q[42] * (K[2][0] * tx + K[2][1] * ty), bears = along > 0.0 ? (want - u[2]) / along : 0.0;
+                        J[2] = bears > 0.0 ? bears : 0.0; J[0] = q[42] * J[2] * tx; J[1] = q[42] * J[2] * ty;
+                    }
+                    for (int i = 0; i < 6; i++) g[i] += J[0] * U[0][i] + J[1] * U[1][i] + J[2] * U[2][i];
+                    B[11] += (float)J[0]; B[12] += (float)J[1]; B[13] += (float)J[2];
+                    B[23] += (float)(ar[1] * J[2] - ar[2] * J[1]); B[24] += (float)(ar[2] * J[0] - ar[0] * J[2]); B[25] += (float)(ar[0] * J[1] - ar[1] * J[0]);
+                    B[103] = (float)J[2]; B[104] += (float)J[2];  // what the floor bore of the body in this step, and in all: told, nothing goes by it
+                } else B[103] = 0.0f;
+                if (low < 0.0) { B[2] -= (float)(0.2 * low); B[10] -= (float)(0.2 * low); }
+            }
             if (B[15] > 0.5f) for (int i = 0; i < 6; i++) { g[i] = 0.0; B[11 + i % 3] = 0.0f; B[23 + i % 3] = 0.0f; }
             B[3] = (float)g[0]; B[4] = (float)g[1]; B[5] = (float)g[2]; B[20] = (float)g[3]; B[21] = (float)g[4]; B[22] = (float)g[5];
         }
@@ -1587,7 +1680,7 @@ HD void let_go(const float* q, float* B, float* far, float* way) {
     float n = q[10], h = 1.0f / (CHASE * n), was[3] = {far[0], far[1], far[2]};
     for (int c = 0; c < 3; c++) {
         way[c] -= n * far[c];
-        float a = q[4 + c] * h * (2.0f * B[3 + c] + h * (B[8 + c] + B[3 + c]));
+        float a = (c == 2 && q[41] > 0.5f ? 0.0f : q[4 + c]) * h * (2.0f * B[3 + c] + h * (B[8 + c] + B[3 + c]));      // (over a floor the box goes along it with the body, and not off it)
         far[3 + c] = -a; far[c] -= n * a;
     }
     if (far[0] * far[0] + far[1] * far[1] + far[2] * far[2] > TOP * TOP) { for (int c = 0; c < 3; c++) { far[c] = was[c]; far[3 + c] = 0.0f; } B[15] = 1.0f; }

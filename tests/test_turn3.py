@@ -286,7 +286,7 @@ def test_a_machine_free_about_every_axis_is_held_by_which_way_its_up_points():
         B.b.put(B.bodies, Bd)
         B.steer(0, follow=1.0, most=(0.3, 0.3, 0.2), beat=32.0, **steer)
         B.advance(64)
-        return B.stands()[0, 7:].astype(float)
+        return B.stands()[0, 7:11].astype(float)
     hold = dict(pitch=2.0, roll=1.5, apart=0.3)
     rolled, pitched, none = asked((1, 0, 0), 0.1, **hold), asked((0, 1, 0), 0.1, **hold), asked((1, 0, 0), 0.1, by_hand=0.07, **dict(hold, apart=0.0))
     check("rolled a tenth of a radian about the way ahead it asks one side's flaps wider and the other's narrower, by its gain, and nothing of their middle; pitched as far, their middle and nothing of its sides",

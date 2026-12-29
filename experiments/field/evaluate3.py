@@ -218,12 +218,14 @@ class Run:
         look = max(1, int(round(self.T.min() / self.looks / self.every))) * self.every
         return self.to(int(self.B.fl.steps) + int(np.ceil(beats * self.T.max() / look)) * look, shapes=shapes)
 
-    def free(self, mass, held=None, axes=(1, 0, 1), pull=None, only=None, turn=(0, 0, 0), weight=None, owed=True):
+    def free(self, mass, held=None, axes=(1, 0, 1), pull=None, only=None, turn=(0, 0, 0), weight=None, owed=True, grip=None):
         """Let every machine go where its strokes take it (``only``: these).  ``mass``: of each whole machine, kg, over that
         of the fluid its body pushes aside; the fluid inside the body's skin goes along by itself.  ``held``: see `machine3.Batch.free`, one for
         all or one each; `HOLD` if not given.  ``pull``: a steady force on each, N.  Its attitude is held unless ``turn`` names axes it may
         turn about; then ``weight`` is the acceleration of the pull that is its weight, m/s2 [3] each (the sheets' share of the weight
-        turns the machine from where they are), and the body's own mass is taken to lie evenly in its ellipsoid.  ``owed``: as `machine3.Batch.free`."""
+        turns the machine from where they are), and the body's own mass is taken to lie evenly in its ellipsoid.  ``owed``: as `machine3.Batch.free`.
+        ``grip``: the machines stand over a floor at z = 0 of their box, which holds what touches it along itself by so much of what it bears
+        (`machine3.Batch.free`, ``ground``)."""
         held = np.broadcast_to(HOLD if held is None else held, len(self.jobs))
         for d, (D, medium) in enumerate(self.jobs):
             if only is not None and d not in only:
@@ -235,7 +237,7 @@ class Run:
             # (until 2026-12-29 the moments about the box's x and z were made here with the lean taken for radians, and with no product between
             # the two; nothing had yet been let turn about any axis but y, whose moment the lean leaves as it is)
             shape = np.array([b * b + c * c, a * a + c * c, a * a + b * b]) / 5.0
-            self.B.free(d, max(mass[d], 0.0) / (rho * dx ** 3), held[d], axes, f, turn=turn, shape=shape, weight=w, owed=owed, lean=float(np.radians(D.lean)))
+            self.B.free(d, max(mass[d], 0.0) / (rho * dx ** 3), held[d], axes, f, turn=turn, shape=shape, weight=w, owed=owed, lean=float(np.radians(D.lean)), ground=None if grip is None else (float(grip), (a, b, c)))
         return self
 
     def pitch(self, d):
