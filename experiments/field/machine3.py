@@ -20,7 +20,7 @@ SKIN = 1.4                                                        # times the fr
 EDGE = 1.3                                                        # cells by which the fluid sees a sheet reach past its last markers' area (see `drawn_in`)
 _INVERSES, INVERSES_KEPT = {}, 1.0e9                                # `Sheet.inverse` of the sheets last asked for, and how many bytes of them are kept
 ENDS = 2.0 / 3.0                                                    # the share of the solver's steps within which a point's own part has to end for a sheet to be given no more (`Sheet.choose`)
-OUT, BN, QN, SNN, LN = 20, 146, 46, 39, 15                           # as flow3.h has them (the three after: numbers a design, a sheet and a body have in `q`, `sn` and `last`)
+OUT, BN, QN, SNN, LN = 20, 148, 47, 39, 15                           # as flow3.h has them (the three after: numbers a design, a sheet and a body have in `q`, `sn` and `last`)
 
 
 
@@ -556,7 +556,7 @@ class Batch:
             B[design, 11:14], B[design, 23:26] = -p * can * np.asarray(axes), -l * may * np.asarray(turn)
         self.b.put(self.bodies, B)
 
-    def steer(self, design, pitch=0.0, rate=0.0, lean=0.0, lift=0.0, ahead=0.0, upward=0.0, follow=0.0, most=(0.0, 0.0, 0.0), trim=(0.0, 0.0), beat=1.0, least=None, roll=0.0, rolls=0.0, over=0.0, aside=0.0, apart=0.0):
+    def steer(self, design, pitch=0.0, rate=0.0, lean=0.0, lift=0.0, ahead=0.0, upward=0.0, follow=0.0, most=(0.0, 0.0, 0.0), trim=(0.0, 0.0), beat=1.0, least=None, roll=0.0, rolls=0.0, over=0.0, aside=0.0, apart=0.0, fore=0.0):
         """What a machine that is free to pitch asks of its drives from now on (`steer` of flow3.h): the shift of its flaps' middle is ``pitch``
         times how far its pitch is from the one it wants plus ``rate`` times its rate of pitch; the pitch it wants ``lean`` times how much
         faster it goes ahead than ``ahead``; its flaps are ``lift`` times how much faster it rises than ``upward`` wider; the drives go
@@ -570,6 +570,7 @@ class Batch:
         All in cells, steps and radians;
         ``follow`` 0 leaves the drives as their tables have them."""
         self.loose[design, 21:40] = [pitch, rate, lean, lift, ahead, upward, follow, *most, trim[1], trim[0], beat, -most[1] if least is None else least, roll, rolls, over, aside, apart]
+        self.loose[design, 46] = fore                              # (above nought: its pitch is held by its fore and aft told apart, no further than this, in the place of the shift)
         self.b.put(self.q, self.loose)
 
     def going(self):
@@ -580,16 +581,16 @@ class Batch:
     def stands(self):
         """[design, 12]: how the bodies stand, a unit quaternion (scalar first), their rates of turn, radians a step, and what their drives are
         asked for beside their beat (the shift of the flaps' middle, radians, and how much wider they flap; and the same two as the two
-        sides of a machine built whole are told apart: nought for any other); and what a floor has borne of the body, summed over its steps."""
+        sides of a machine built whole are told apart: nought for any other); what a floor has borne of the body, summed over its steps; and by how much what stands ahead of its middle flaps wider and what stands behind narrower."""
         B = self.b.get(self.bodies)
-        return np.concatenate([1.0 + B[:, 19:20], B[:, 16:19], B[:, 20:23], B[:, 27:29], B[:, 98:100], B[:, 104:105]], 1)
+        return np.concatenate([1.0 + B[:, 19:20], B[:, 16:19], B[:, 20:23], B[:, 27:29], B[:, 98:100], B[:, 104:105], B[:, 146:147]], 1)
 
-    def ask(self, design, shift=0.0, more=0.0, apart=(0.0, 0.0)):
+    def ask(self, design, shift=0.0, more=0.0, apart=(0.0, 0.0), fore=0.0):
         """Set what a held machine's drives do beside their beat, by hand (a free one that steers sets them itself).  ``apart``: a shift and
         a widening that the two sides of a whole machine (`whole3`) take opposite ways, over what both are told: the sheets of side +1 so
         much more, those of side -1 so much less; a sheet with no side (every sheet of a machine that is half one) takes no notice."""
         B = np.array(self.b.get(self.bodies))
-        B[design, 27:29], B[design, 98:100] = (shift, more), apart
+        B[design, 27:29], B[design, 98:100], B[design, 146] = (shift, more), apart, fore       # (``fore``: what stands ahead of the body's middle so much wider, what stands behind so much narrower: `Shell.fore`)
         self.b.put(self.bodies, B)
 
     def wake(self, design, at=0.0):

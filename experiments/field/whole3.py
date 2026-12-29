@@ -44,15 +44,22 @@ S = np.array([1.0, -1.0, 1.0])
 
 def why_not(D):
     """"" if the design can be built whole, or why not."""
-    words = D.kind.split("+")
-    if "half-turn" in words or "quarter-turn" in words:
-        return f"{D.kind}: its images stand round an axis, not across a mirror; it has no left and right side to tell apart"
-    return "" if "mirror-y" in words else f"{D.kind}: no mirror across y"
+    if around(D):
+        return f"{D.kind}, turning: its sheets go round its axis as it flies, and what stands ahead of it does not stay ahead" if getattr(D, "turn", 0.0) else ""
+    return "" if "mirror-y" in D.kind.split("+") else f"{D.kind}: no mirror across y"
+
+
+def around(D):
+    """Whether the design's images stand round an axis (its up), not across a mirror: it has no left and right side, but it has sheets
+    ahead of its middle and behind it and to either side, and told apart those lean it any way (2026-12-29, the user: a machine that
+    can only push upward still goes where it is sent, by leaning)."""
+    return any(w in D.kind.split("+") for w in ("half-turn", "quarter-turn"))
 
 
 def halved(D):
-    """The design with its mirror across y alone, every other image a sheet of its own (as `trial3.trial` flies it)."""
-    return D if D.kind == "mirror-y" else d3.unfold(D, keep=("mirror-y",))
+    """The design with its mirror across y alone, every other image a sheet of its own (as `trial3.trial` flies it); one whose images
+    stand round an axis with every image a sheet of its own, and nothing kept."""
+    return d3.unfold(D) if around(D) else D if D.kind == "mirror-y" else d3.unfold(D, keep=("mirror-y",))
 
 
 def image(sh):
@@ -85,8 +92,17 @@ def image(sh):
 def whole(half, y):
     """What `machine3.Batch` takes, from what `design3.machine` gave for the side y > 0 of a machine across the mirror y = 0; ``y``: where that
     plane stands in the whole box, or three numbers: by how far the half is moved as a whole to where it stands in that box."""
-    assert half["kind"] == "mirror-y", "one mirror, across y (`halved`)"
     to, own, other = (np.array([0.0, y, 0.0]) if np.ndim(y) == 0 else np.asarray(y, float)), [], []
+    if half["kind"] == "open":                                      # every sheet its own already (`halved` of a machine whose sheets stand round its up): each is told by where its root stands from the middle, level
+        for sh in half["sheets"]:
+            a = copy.deepcopy(sh)
+            v = (np.asarray(sh.hinge()[0], float) - np.asarray(half["at"], float))[:2]
+            n = float(np.linalg.norm(v))
+            a.H.fore, a.H.side = (float(v[0] / n), float(v[1] / n)) if n > 1e-6 else (0.0, 0.0)
+            a.X0 = a.X0 + to
+            own.append(a)
+        return dict(half, sheets=own, at=half["at"] + to)
+    assert half["kind"] == "mirror-y", "one mirror, across y (`halved`)"
     for sh in half["sheets"]:
         a = copy.deepcopy(sh)
         a.H.wall[1] = 0                                             # no mirror stands there: the other side does, and is pushed off as any sheet is
@@ -124,10 +140,12 @@ class Run(e3.Run):
     same; ``levels``, ``origin``: the boxes of the half machine.  Only what it is built from differs, so its readings are `evaluate3.Run`'s,
     of machines with no images."""
 
-    def __init__(self, D, medium, cells, levels, origin, backend, tip=0.1, smag=0.02, sponge=6, spongek=0.3, looks=24, fluid=None, halves=None, **k):
-        L, o = boxes(levels, origin)
+    def __init__(self, D, medium, cells, levels, origin, backend, tip=0.1, smag=0.02, sponge=6, spongek=0.3, looks=24, fluid=None, halves=None, as_is=False, **k):
+        L, o = (levels, np.asarray(origin, float)) if as_is else boxes(levels, origin)
         Ds = list(D) if isinstance(D, (list, tuple)) else [D]
-        to = o[1]
+        to = np.zeros(3) if as_is else o[1]
+        if as_is:                                                   # (`about`: the boxes are the whole machine's own, and it is built where it stands)
+            origin = o
         if halves is None:
             halves = d3.machines([((d, medium, cells, origin), dict(k, tip=tip)) for d in Ds])
         else:                                                       # built already, about nought (`over_floor`): moved as they are to where the origin stands in the whole box
@@ -142,6 +160,17 @@ class Run(e3.Run):
         self.T = np.array([h["period"] for h in halves])
         self.every = 2 ** (len(L) - 1)
         self.log, self.shape, self.at, self.gone, self.stood = [], [], [], [], []
+
+    @classmethod
+    def about(cls, D, medium, cells, backend, box, room=0.08, grow=((16, 16), (72, 72)), tip=0.1, **k):
+        """Machines whose sheets stand round their up (`around`), each sheet its own (``D``: `halved` of each), in a box with no mirror.
+        ``box``: [design, 2, 3], what they sweep (`trial3.reach` of the same).  (`evaluate3.nest` for "open" lays each box where the
+        tiles fall, a little further out on one side than on the other: nothing here is held against a half.)"""
+        Ds = list(D) if isinstance(D, (list, tuple)) else [D]
+        box = np.asarray(box, float).reshape(-1, 2, 3)
+        r = np.broadcast_to(np.asarray(room, float), (2, 3))
+        L, o, _ = e3.nest(box[:, 0].min(0) - r[0] * cells, box[:, 1].max(0) + r[1] * cells, "open", grow=[tuple(np.asarray(v) * cells / 48.0 for v in g) for g in grow])
+        return cls(Ds, medium, cells, L, o, backend, tip=tip, as_is=True, **k)
 
     @classmethod
     def over_floor(cls, D, cells, backend, box, room=0.08, grow=((16, 16), (72, 72)), clear=1.0, tip=0.1, **k):

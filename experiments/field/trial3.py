@@ -59,7 +59,10 @@ HALF["leave"], STEEP["leave"] = 1.0, 4.0
 # is how hard it is told to go, the task's own, and what is read goes with it (hawkmoth start, 12 cells: 0.043, 0.087, 0.177 g at 0.1, 0.2, 0.4 rad;
 # the alcid's 0.067, 0.110, 0.157, its drives at the end of their reach: at 0.4 the two change places.  RESULT_STEER3.md).
 HALF["aloft"], STEEP["aloft"] = 0.5, 4.0
-HALF["steer"], STEEP["steer"] = 0.5 * float(np.tan(0.2)), 1.0
+# (2026-12-29: a machine is sent as it is let go and as far as its own most lift lets it lean (`flown`, ``lean_sent``), no longer 0.2 rad for all after
+# three beats, and what counts half is no longer half of what 0.2 rad would give, 0.101, but the median of the starts that answer, as they
+# stand, at 12 cells: six, 0.157 to 0.426 g (results/sent12b; RESULT_STEER3.md).  To be set again from the first round at 48 cells.  Typed)
+HALF["steer"], STEEP["steer"] = 0.2365, 1.0
 # The two numbers of a swimming machine that is told something (`swum`), g.  What counts half: the median of the starts that answer at all, as
 # they stand, at 12 cells with the search's own beats, 2026-12-28 (results/swum12/starts.json, and manta_flexed.json for the two starts
 # that swim by their muscles, read again once what a machine is told reached those: along, 9 of 11 starts, 0.0002 to 0.0121;
@@ -86,10 +89,10 @@ CONTACT = "a mirror pushes as its image"
 FLOWN = dict(shift=0.1, more=0.1,                                    # radians the flaps' middle is shifted by, held, to see which way and how hard that turns this machine (as `attitude3.SHIFT`: typed); the least share its flaps are widened or narrowed by to see what that lifts, where it carries itself nearly as it is (`MORE`: typed)
              told=((0.5, 1.0, 2.0), (2.5, 3.0, 4.0), 4.5),           # beats after the hover: (asked by, read from, to) for the widening, and for the shift on top of it; and by when it stands as it is in trim, still held
              least=-1.0,                                             # the narrowest its flaps may go: none at all.  Not a choice: until 2026-12-29 it was `most`'s 0.3 the other way, and 113 of round 0's 176 designs flew with their flaps at that end for more than half the flight, lifting 1.6 times their weight (median) and rising throughout (RESULT_STEER3.md)
-             go=5.0, hold=3.0, send=5.0,                             # let go after so many beats; left to hold itself for so many; each sending so many
+             go=5.0, hold=0.0, send=5.0,                             # let go after so many beats; told where to go as it is let go (until 2026-12-29 it was left to hold itself for 3 beats first: a number of someone's choosing that the answer turned on, 28 % for the alcid start between 3 and 7, because a machine let go is not at rest for some twenty beats; at the step it is let go it stands in trim and has no speed, the same for every machine: RESULT_STEER3.md); each sending so many
              apart=(0.5, 1.0, 2.0), roll=0.1,                        # a machine built whole (`flown` with ``whole``): before anything else one side's flaps are widened and the other's narrowed by ``roll``, (asked by, read from, to), and the run is put back to where the hover ended.  Typed: `told`'s own spacing, and `APART`'s share
              band=0.1, follow=8.0,                                   # how fast it is meant to answer, a share of its beat's frequency (the genome's to change: `design.steer`); its drives go to what is asked in an eighth of a beat
-             most=(0.3, 0.3, 0.2),                                   # the furthest shift (radians: `attitude3.TRIM`), widening, and pitch it may want (radians): typed
+             most=(0.3, 0.3),                                        # the furthest shift (radians: `attitude3.TRIM`) and widening: typed.  (How far it may want to lean is the machine's own: `lean_sent`)
              heed=1.0,                                               # how much of what it is told reaches the machine: 1, or 0 to fly it deaf (the null a steering must read nothing on; `draw_flown.py fly .. heed=0`)
              sure=3.0, floor=0.05)                                   # how many times the scatter of its beats a shifted flap must turn it by to count as a hold on its pitch; the least that ``steer`` counts, as a share of `HALF`
 SURFACE = 32.0                                                      # cells a wing length at the surface, where a step is the air's and a beat in water is some twenty-seven beats in air long
@@ -430,8 +433,8 @@ def flown(R, every, designs, k, rows, band=None, whole=False, ways=("ahead", "as
       run is brought back to where the first machine was sent (`evaluate3.Kept`) and each is sent the opposite way as long.
     ``aloft``: the lesser of the two flights' shares of their beats before the machine had left what it was told to keep, and nothing if
     it sank a wing length in either: its height by a wing length upward (one that is sent up and down: until it is sent, and where it
-    stood fore and aft throughout), or its pitch by more than the lean at which the most lift it has no longer carries its weight
-    (``lean_most``: arccos of weight over the hover's lift with the flaps as wide as they may go, by ``lifts``).
+    stood fore and aft throughout), or its up pointed below level.  ``lean_sent``: how far it may want to lean when sent, the lean at which the most
+    lift it has still carries its weight (arccos of weight over the hover's lift with the flaps as wide as they may go, by ``lifts``).
     ``steer``: what the telling did (`sent`, the answer alone), in g; None unless it stayed aloft to the end of both.  ``drifts``: what
     it did whatever it was told (`drifted`), in g, told beside it and not weighed into it.
     ``went``: where each flight ended, (the way it was sent, up) in wing lengths from where it was let go.  ``_one``: the first flight's
@@ -493,6 +496,9 @@ def flown(R, every, designs, k, rows, band=None, whole=False, ways=("ahead", "as
         q["sure"] = float(abs(q["turns"]) * F["shift"] / max(wide, 1e-30))
         may = "mirror-y" in D.kind and not any(w in D.kind for w in ("mirror-x", "mirror-z", "turn"))
         q["pitches"] = bool((may or whole) and q["sure"] >= F["sure"])
+        q["by_fore"] = bool(whole and not q["pitches"] and q.get("fore_sure", 0.0) >= F["sure"])
+        if q["by_fore"]:                                            # no hold by the shift, and one by its fore and aft told apart: its pitch is held by that, with the gains the same rule gives
+            q["pitches"], q["turns"] = True, q["fores"]
         if whole:
             q["holds"] = bool(q["pitches"] and q["rolled"] >= F["sure"])
             if not q["holds"]:
@@ -500,8 +506,25 @@ def flown(R, every, designs, k, rows, band=None, whole=False, ways=("ahead", "as
         # where it is in trim: the widening at which its lift is its weight, by the line through what it lifted as it hovered and as it was
         # tried; and the shift at which nothing pitches it about its centre of mass, as it stood at the widening it was tried at
         about = M1 - float(np.cross(a3.mass(D)[1], F1)[1])
-        q["trim"] = [float(np.clip(-about / q["turns"], -F["most"][0], F["most"][0])) if q["pitches"] else 0.0,
+        q["trim"] = [float(np.clip(-about / q["turns"], -F["most"][0], F["most"][0])) if q["pitches"] and not q["by_fore"] else 0.0,
                      float(np.clip((weight(D) - lift0) / q["lifts"], F["least"], F["most"][1])) if abs(q["lifts"]) > 1e-3 * weight(D) else 0.0]
+
+    def read_fore(d):
+        """What its fore and aft told apart did to machine ``d``, built whole and still held: a hold on its pitch for one that a shifted
+        flap does not pitch.  ``fores``: N m about its side axis for what stands ahead twice as wide and what stands behind still;
+        ``fore_sure``: that moment, at what was tried, over the scatter of the hover's own beats, as the shift's ``sure``."""
+        import whole3 as w3
+        D, q = designs[d], out[d]
+        F2, M2 = np.asarray(base[d][0], float), np.asarray(twist(R, d, 1.0, float(k)), float)
+        F3, M3 = np.asarray(R.reading(d, r2 - r1, r2, t0)["force"], float), np.asarray(twist(R, d, r2 - r1, r2, t0), float)
+        _, centre, _ = w3.inertia(D)
+        across = np.cross(ups[d], np.array([ups[d][2], 0.0, -ups[d][0]]))
+        about = lambda F, M: M - np.cross(centre, F)
+        q["fores"] = float((about(F3, M3) - about(F2, M2)) @ across / F["roll"]) if F["roll"] else 0.0
+        each = (rows[d].get("air") or {}).get("each") or {}
+        since = int(((rows[d].get("air") or {}).get("told") or {}).get("since") or 0)
+        wide = float(np.std(np.array(each["moment"])[since:] @ across)) if each.get("moment") is not None and len(each["moment"]) - since >= 2 else 0.0
+        q["fore_sure"] = float(abs(q["fores"]) * F["roll"] / max(wide, 1e-30))
 
     def read_roll(d):
         """What the two sides told apart did to machine ``d``, built whole and still held: its hold on its roll."""
@@ -534,11 +557,17 @@ def flown(R, every, designs, k, rows, band=None, whole=False, ways=("ahead", "as
         mass, pull, down = np.zeros(n), np.zeros((n, 3)), np.zeros((n, 3))
         mass[d], pull[d], down[d] = weight(D) / G - d3.RHO["air"] * 4 / 3 * np.pi * np.prod(D.body) * D.size ** 3, -ups[d] * weight(D), -ups[d] * G
         R.B.ask(d, *trim)                                           # (where it has stood since `told`'s last beat: nothing jumps as it is let go)
-        q["steers"] = dict(pitch=kp, rate=kr / dt, lean=q["gains"]["lean"] * dx / dt if q["pitches"] else 0.0, lift=lift * dx / dt, follow=F["follow"] / float(R.T[d]), most=F["most"], trim=trim, beat=float(R.T[d]), least=F["least"])
+        # How far it may want to lean when it is sent: as far as the most lift it has, leant so far, still carries its weight
+        # (``lean_most``: the hover's own lift and what widening its flaps as far as they go adds, by what was read).  The machine's own
+        # number: until 2026-12-29 one typed for all, 0.2 rad, and at 0.1 and 0.4 the starts ranked otherwise.  (By the lift it has as
+        # it is built alone, three of four starts at 12 cells, which hover with their flaps widened, could not be sent at all.)
+        q["lean_most"] = float(np.arccos(np.clip(weight(D) / max(q["lifted"][0] + abs(q["lifts"]) * F["most"][1], 1e-30), 0.0, 1.0)))
+        q["lean_sent"] = q["lean_most"]
+        q["steers"] = dict(pitch=kp, rate=kr / dt, lean=q["gains"]["lean"] * dx / dt if q["pitches"] else 0.0, lift=lift * dx / dt, follow=F["follow"] / float(R.T[d]), most=(F["most"][0], F["most"][1], q["lean_sent"]), trim=trim, beat=float(R.T[d]), least=F["least"])
         if whole:                                                   # every axis, and its roll held as its pitch is, by its own moment of inertia about the way ahead
             ko, kq = -q["inertia_roll"] * w * w / q["rolls"], -2 * q["inertia_roll"] * w / q["rolls"]
             q["gains"].update(roll=float(ko), rolls=float(kq))
-            q["steers"].update(roll=ko, rolls=kq / dt, over=q["gains"]["lean"] * dx / dt, apart=F["most"][1])
+            q["steers"].update(roll=ko, rolls=kq / dt, over=q["gains"]["lean"] * dx / dt, apart=F["most"][1], fore=F["most"][1] if q["by_fore"] else 0.0)
             R.free(mass, axes=(1, 1, 1), pull=pull, only=(d,), turn=(1, 1, 1), weight=down)
         else:
             R.free(mass, axes=(1, 0, 1) if may else (1, 1, 1), pull=pull, only=(d,), turn=(0, 1, 0) if may else (0, 0, 0), weight=down)
@@ -561,6 +590,16 @@ def flown(R, every, designs, k, rows, band=None, whole=False, ways=("ahead", "as
         for d in every:
             read_roll(d)
         K0.back()
+        fores = [d for d in every if any(abs(sh.H.fore) > 0 for sh in R.M[d]["sheets"])]
+        if fores:                                                   # machines with sheets ahead of their middle and behind it: those told apart, read the same way, and the run put back once more
+            apart = {}
+            for d in fores:
+                for j in range(1, 9):
+                    apart.setdefault(at(d, ask3 - 0.5 + 0.5 * j / 8), []).append(lambda d=d, j=j: R.B.ask(d, 0.0, tried[d] * j / 8, fore=F["roll"] * j / 8))
+            R.to(max(at(d, r2) for d in fores), sorted({m for d in fores for m in R.span(d, r2 - r1, r2, t0)} | set(apart)), apart)
+            for d in fores:
+                read_fore(d)
+            K0.back()
         del K0                                                      # (a second state is kept for the flights further on: not both at once)
         # what is read of it held: one with no hold is not let go, and if none has one nothing more is run
         seen = max(at(d, u2) for d in every)
@@ -593,10 +632,7 @@ def flown(R, every, designs, k, rows, band=None, whole=False, ways=("ahead", "as
         dx, dt, _ = d3.units(D, "air", R.cells, R.T[d])
         to = np.array([ups[d][2], 0.0, -ups[d][0]]) if q["pitches"] else ups[d]
         fore = np.array([ups[d][2], 0.0, -ups[d][0]])
-        # the most it may lean: beyond that the most lift it has, leaned so far, does not carry its weight.  No number of anyone's choosing:
-        # the hover's own lift, and what widening the flaps as far as they may go adds to it by what was read (`lifts`)
-        most = float(np.dot(base[d][0], ups[d])) + abs(q["lifts"]) * F["most"][1]
-        q["lean_most"] = float(np.arccos(np.clip(weight(D) / max(most, 1e-30), 0.0, 1.0)))
+        # (it is sent as far as its most lift carries it, `lean_sent`: it has turned over when its up points below level, and has sunk when it has lost a wing length)
         shares, ends, sank, rose, leant, asked, turned = [], [], 0.0, 0.0, 0.0, [0.0, 0.0], 0.0
         for f in flights:
             own = (f["steps"] > at(d, go) - 1e-6) & (f["steps"] < at(d, b) + 1e-6)      # its own flight: a batch runs on until its slowest machine is done
@@ -610,7 +646,7 @@ def flown(R, every, designs, k, rows, band=None, whole=False, ways=("ahead", "as
             # the flight to fall that far (the hawkmoth start at 12 cells, 2026-12-26), and how near a machine is to carrying itself is told
             # by its lift already.
             held = np.ones(len(t), bool) if q["pitches"] else f["steps"][own] < at(d, a) - 1e-6
-            bad = (np.abs(pitch[:, 0]) > q["lean_most"]) | (held & (way >= 1.0)) | ((np.abs(off) >= 1.0) & (not q["pitches"])) | ~np.isfinite(way)
+            bad = (np.abs(pitch[:, 0]) > 0.5 * np.pi) | (held & (way >= 1.0)) | ((np.abs(off) >= 1.0) & (not q["pitches"])) | ~np.isfinite(way)
             shares.append(0.0 if (way <= -1.0).any() else float(t[np.argmax(bad)]) if bad.any() else 1.0)
             ends.append([float(gone[-1] @ to), float(way[-1])])
             sank, rose, leant = max(sank, float(-way.min())), max(rose, float(way.max())), max(leant, float(np.abs(pitch[:, 0]).max()))
@@ -721,7 +757,7 @@ LAND = dict(grip=0.5,                                                # what the 
             shift=0.1, more=0.1,                                    # as a held machine in air is asked (`FLOWN`): radians its flaps' middle is shifted either way, and the share one side's flaps are widened and the other's narrowed
             heed=1.0,                                               # how much of what it is told it takes.  1; 0 is the same run with the telling left out, which must read nothing
             flaps=(0.0,),                                           # how much wider than built its flaps beat on the floor (-1: not at all): one reading at each, from the one state.  Typed
-            borne=0.5)                                              # of its weight, what the floor must bear over the beats read for the machine to count as on the floor there: one that bears less has left it, and what it does is flight.  Typed
+            )
 
 
 def landed(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72, 72)), say=False, looks=None, flaps=None):
@@ -739,10 +775,10 @@ def landed(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72, 72)
     beats at a time: once with its drives left asleep (the null: whatever it does then, it slides or rolls or rocks, is not its going); and
     at each flap of `LAND`'s ``flaps`` (or ``flaps``: how much wider than built it beats, -1 not at all) five times: its drives woken,
     beating; beating with its flaps' middle shifted one way, and the other; beating with one side's flaps wider and the other's narrower,
-    and the opposite.  Its speed over the floor is read over the last ``read`` beats of each.  At a flap where the floor bears less than
-    ``borne`` of its weight over those beats it has left the floor (``on`` False, ``why``): what it does there is flight, and it has no
-    reading.  With several flaps each has its own reading under ``flaps``, and the machine's is the one at the widest flap at which it
-    stayed on the floor (``flap``).
+    and the opposite.  Its speed along the floor is read over the last ``read`` beats of each, and is what counts, walking or jumping
+    (the user, 2026-12-29): ``gait`` tells of each run the share of the looks read in which a limb (a sheet) was on the floor, walking,
+    and in which none was, jumping, and in which the floor bore the body (``belly``).  With several flaps each has its own reading
+    under ``flaps``, and the machine's is the one at the flap at which it goes fastest over the floor (``flap``).
     ``crawl``: how fast it goes over the floor by its beating, m/s: its speed along the way it went, less what it has of that way
       with its drives asleep.  ``way``: that way, a unit vector along the floor in the box's axes (x ahead as it is built).
     ``walk``: half of what its speed ahead (x) differs by between the two shifts, m/s, and ``walks`` what it does of that whatever it is
@@ -811,7 +847,7 @@ def landed(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72, 72)
             runs.update({f"beat{tag}": (0.0, 0.0, w), f"ahead{tag}": (A["shift"], 0.0, w), f"back{tag}": (-A["shift"], 0.0, w), f"left{tag}": (0.0, A["more"], w), f"right{tag}": (0.0, -A["more"], w)})
         marks = R.span(0, A["read"], A["send"], start)
         per = rho * dx ** 4 / dt ** 2 / W                           # of the machine's weight, what a unit of the lattice's momentum a step is
-        got, heads, tips, bore, press = {}, {}, {}, {}, {}
+        got, heads, tips, bore, press, gait = {}, {}, {}, {}, {}, {}
         for j, (name, told) in enumerate(runs.items()):
             if j:
                 K.back()
@@ -825,10 +861,14 @@ def landed(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72, 72)
             got[name] = np.asarray(R.pace(0, A["read"], A["send"], start), float)
             stance = R.stance(0, (0.0, 0.0, 1.0))
             heads[name], tips[name] = float(stance[-1, 2]), float(stance[:, 3].max())
+            t, sums = np.array(R.at, float), np.array([s[0][11] for s in R.stood], float)
+            read = (t > marks[0]) & (t <= marks[1])
+            sheets = np.array([l[0, :-1, 19].sum() for l in R.log], float)
+            # its gait over the looks read (the user, 2026-12-29): walking while a limb, a sheet, is on the floor; jumping while none is;
+            # ``belly``: the looks in which the floor bore its body (a body is no limb: lying on it with no sheet down is not walking)
+            limb, belly = sheets[read] > 0.0, np.diff(np.concatenate([[np.interp(marks[0], t, sums)], sums[read]])) > 0.0
+            gait[name] = dict(walking=float(limb.mean()), jumping=float((~limb).mean()), belly=float(belly.mean()))
             if name == "still" or name.startswith("beat"):          # what the floor bore over the beats read: of the body by its sum at their ends, of the sheets by the looks between
-                t, sums = np.array(R.at, float), np.array([s[0][11] for s in R.stood], float)
-                read = (t > marks[0]) & (t <= marks[1])
-                sheets = np.array([l[0, :-1, 19].sum() for l in R.log], float)
                 bore[name] = [float((np.interp(marks[1], t, sums) - np.interp(marks[0], t, sums)) / (marks[1] - marks[0]) * per), float(sheets[read].sum() / (marks[1] - marks[0]) * per)]
                 if name != "still":
                     took = np.diff(np.concatenate([[start], t[t > start]]))
@@ -840,22 +880,19 @@ def landed(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72, 72)
         def reading(tag):
             gone = flat(got["beat" + tag])
             way = gone / np.linalg.norm(gone) if np.linalg.norm(gone) > 0 else np.array([1.0, 0.0, 0.0])
-            on = sum(bore["beat" + tag]) >= A["borne"]
             r = dict(crawl=float((got["beat" + tag] - got["still"]) @ way), way=way.tolist(),
                      walk=abs(0.5 * float(got["ahead" + tag][0] - got["back" + tag][0])), walks=0.5 * float(got["ahead" + tag][0] + got["back" + tag][0]) - float(got["beat" + tag][0]),
                      swerve=abs(0.5 * float(got["left" + tag][1] - got["right" + tag][1])), swerves=0.5 * float(got["left" + tag][1] + got["right" + tag][1]) - float(got["beat" + tag][1]),
                      headed=0.5 * (heads["left" + tag] - heads["right" + tag]), bore=bore["beat" + tag], press=max(press[k] for k in press if k.endswith(tag) or not tag),
-                     tipped=max(tips[k] for k in tips if k != "still" and (k.endswith(tag) or not tag)), on=bool(on), paces={k[:-len(tag)] if tag else k: v.tolist() for k, v in got.items() if k != "still" and (k.endswith(tag) or not tag)})
-            if not on:                                              # it left the floor: what it did there is not its going over the ground
-                r.update(crawl=None, walk=None, swerve=None, why=f"it bore {sum(bore['beat' + tag]):.2f} of its weight on the floor where {A['borne']} is wanted: it left the floor")
+                     tipped=max(tips[k] for k in tips if k != "still" and (k.endswith(tag) or not tag)), gait={(k[:-len(tag)] if tag else k): v for k, v in gait.items() if k != "still" and (k.endswith(tag) or not tag)}, paces={k[:-len(tag)] if tag else k: v.tolist() for k, v in got.items() if k != "still" and (k.endswith(tag) or not tag)})
             return r
 
         if len(flaps) == 1:
             q = reading("")
         else:
             q = dict(flaps={f"{w:+.2f}": reading(f"@{w:+.2f}") for w in flaps})
-            ons = [w for w in flaps if q["flaps"][f"{w:+.2f}"]["on"]]
-            q.update(q["flaps"][f"{max(ons):+.2f}"] if ons else dict(crawl=None, walk=None, swerve=None, why="it left the floor at every flap tried"), flap=max(ons) if ons else None)
+            best = max(flaps, key=lambda w: q["flaps"][f"{w:+.2f}"]["crawl"])            # the flap at which it goes fastest over the floor
+            q.update(q["flaps"][f"{best:+.2f}"], flap=best)
         q.update(still=got["still"].tolist(), bore_still=bore["still"], tipped_still=tips["still"], lift=float(lift), rested=k, calmed=fastest, made=made(),
                  read=dict(cells=float(cells), tip=float(tip), contact=CONTACT, whole=True, **dict(A, flaps=list(flaps))), cost=cost())
         q.setdefault("why", None)
@@ -1064,7 +1101,7 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=None, parts=("air", "water"), b
     beats = dict(BEATS, **(beats or {}))
     # every design's numbers carry what they were read over: a number of one reading is not held against one of another unawares
     # (an archive's lift of beats 1.5 to 3 was taken for one of beats 7 and 8: PREREG_ATTITUDE3.md, 2026-12-26)
-    T = [dict(weight=weight(D), wings=wings(D), made=made(), read=dict(cells=float(cells), tip=float(tip), contact=CONTACT, beats={k: list(map(float, v)) for k, v in beats.items()}, settle={k: list(map(float, v)) for k, v in (settle or {}).items()})) for D in designs]
+    T = [dict(weight=weight(D), wings=wings(D), made=made(), read=dict(cells=float(cells), tip=float(tip), contact=CONTACT, told=TOLD, beats={k: list(map(float, v)) for k, v in beats.items()}, settle={k: list(map(float, v)) for k, v in (settle or {}).items()})) for D in designs]
     runs = {}
     for medium in parts:
         if medium == "cross":
@@ -1128,7 +1165,9 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=None, parts=("air", "water"), b
                     import whole3 as w3
                     for i in at:
                         T[i]["sided"] = not w3.why_not(designs[i])
-                    up = [d for d in every if T[at[d]]["sided"] and T[at[d]]["flown"].get("pitches") and (T[at[d]]["flown"].get("aloft") or 0.0) >= 1.0]
+                    # (one whose sheets stand round its up has no hold on its pitch as a half, which cannot pitch in its box: built whole it is asked for one, and sent ahead as well)
+                    rnd = w3.around(designs[at[0]])
+                    up = [d for d in every if T[at[d]]["sided"] and (rnd or T[at[d]]["flown"].get("pitches")) and (T[at[d]]["flown"].get("aloft") or 0.0) >= 1.0]
                     if say:
                         n = R.B.fl.cells() * R.B.fl.steps
                         print(f"air: {len(at)} {W[at[0]].kind}, {R.B.fl.cells() / len(at) / 1e3:.0f} k nodes a step each, {time.time() - t0:.1f} s, {n / (time.time() - t0) / 1e9:.1f} G/s" + used(b), flush=True)
@@ -1137,11 +1176,12 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=None, parts=("air", "water"), b
                         R = None                                    # a machine built whole has twice its half's nodes: the half's run goes first, and the wholes come half the batch at a time
                     for some_up in in_two(up):
                         t1 = time.time()
-                        Rw = w3.Run([W[at[d]] for d in some_up], "air", cells, L, o, b, tip=tip, **(sheet or {}))
+                        Ws = [w3.halved(designs[at[d]]) if rnd else W[at[d]] for d in some_up]
+                        Rw = w3.Run.about(Ws, "air", cells, b, reach(Ws, "air", b, cells), room, grow, tip=tip, **(sheet or {})) if rnd else w3.Run(Ws, "air", cells, L, o, b, tip=tip, **(sheet or {}))
                         ew = range(len(some_up))
                         Rw.to(max(Rw.own(j, k) for j in ew), [m for j in ew for e in range(1, k + 1) for m in Rw.span(j, 1.0, float(e))])
                         rows = [dict(air=dict(each=kept(Rw, j, k), told=T[at[d]]["air"]["told"])) for j, d in enumerate(some_up)]
-                        got = flown(Rw, ew, [W[at[d]] for d in some_up], k, rows, band=[getattr(designs[at[d]], "band", None) or FLOWN["band"] for d in some_up], whole=True, ways=("aside",))
+                        got = flown(Rw, ew, Ws, k, rows, band=[getattr(designs[at[d]], "band", None) or FLOWN["band"] for d in some_up], whole=True, ways=("ahead", "aside") if rnd else ("aside",))
                         for j, q in enumerate(got):
                             i = at[some_up[j]]
                             side = q.pop("_side", None)
@@ -1183,7 +1223,7 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=None, parts=("air", "water"), b
                     import whole3 as w3
                     for i in at:
                         T[i]["sided"] = not w3.why_not(designs[i])
-                    up = [d for d in every if T[at[d]]["sided"] and T[at[d]].get("speed") is not None]
+                    up = [d for d in every if T[at[d]]["sided"] and T[at[d]].get("speed") is not None and not w3.around(designs[at[d]])]      # (one whose sheets stand round its up is not yet swum whole)
                     held_for = int(T[at[0]]["held"]["told"]["beats"])
                     if say:
                         n = R.B.fl.cells() * R.B.fl.steps
@@ -1440,11 +1480,21 @@ KEEP = 5                                                            # beats that
 REPEATS = 0.05                                                      # by how much the lift of the last beats may differ from that of the beats before and still be said to repeat
 
 
+# How a reading taken beat by beat is told, stamped on every row (`read.told`; `evolve3.stale`).  Until 2026-12-29 a reading had also to have
+# its mean's standard error within `REPEATS` of the mean, or it had no number: the jellyfish and rotor starts, whose beats scatter by 17 and
+# 28 % of their mean with nothing carried from one beat to the next (round 0, last 8 beats: lag-1 correlation -0.10 and +0.17; of the
+# jellyfish's force 64 % of the power at the beat and its harmonics, none under it), were read in 5 of 16 designs each.  The beat is the
+# right unit and the scatter is the flow's own: a mean of n beats is known to the scatter over root n, and that is what the number now
+# pays, by the one-sided 95 % bound of its mean (Student's t), where it paid one standard error.  On round 0's 352 stored force series:
+# 10 and 9 of 16 are read, 15 % and 20 % under their means; what was read before reads 0.3 to 2 % lower at the median of a start.
+TOLD = "stands still by its drift; its mean's lower 95 % bound"
+
+
 def told(y, tol=REPEATS, keep=KEEP, scale=None):
     """What a reading that was taken beat by beat comes to, and whether it has settled: dict(value, error, since, beats, drift, settled, why).
     Its start is cut at the first beat from which all the rest stands still: the line through the rest moves no more than ``tol`` of their mean
-    from its first beat to its last (``drift``), the rest is at least half the run, and the standard error of that mean (``error``; the beats taken as independent, which they
-    are not quite, so a lower bound) is within ``tol`` of it as well, with at least ``keep`` beats left.  ``value`` is the mean of the rest.
+    from its first beat to its last (``drift``), and the rest is at least half the run, with at least ``keep`` beats left.  ``value`` is the mean of the
+    rest, ``error`` its standard error (the beats taken as independent) and ``low`` its one-sided lower 95 % bound (`TOLD`): what a reading counts as.
     ``scale``: what the reading is counted against (a force: the machine's weight).  Where no cut stands still within ``tol`` of its own
     mean, the same is asked within ``tol`` of this, and the reading says so (``held_to``): a force of a twentieth of the weight that stands
     still within a few hundredths of the weight is known as well as it needs to be, and a share of itself is a bar that nothing near nought
@@ -1464,14 +1514,18 @@ def told(y, tol=REPEATS, keep=KEEP, scale=None):
         r = y[d:]
         k, mean = len(r), float(r.mean())
         return mean, float(r.std(ddof=1) / np.sqrt(k)), float(np.polyfit(np.arange(k), r, 1)[0] * (k - 1))
+
+    def low(d, mean, error):
+        from scipy import stats
+        return float(mean - stats.t.ppf(0.95, len(y) - d - 1) * error)
     for bar in (None, scale) if scale else (None,):
         for d in range(min(n - keep, n // 2) + 1):                  # the rest is at least half of what was run: two late beats that happen to agree are no settling
             mean, error, drift = rest(d)
             by = tol * (abs(mean) if bar is None else bar)
-            if abs(drift) <= by and error <= by:
-                return dict(value=mean, error=error, since=d, beats=n, drift=drift, settled=True, why=None, **({} if bar is None else dict(held_to="the weight")))
+            if abs(drift) <= by:
+                return dict(value=mean, error=error, low=low(d, mean, error), since=d, beats=n, drift=drift, settled=True, why=None, **({} if bar is None else dict(held_to="the weight")))
     mean, error, drift = rest(n - keep)
-    return dict(value=mean, error=error, since=n - keep, beats=n, drift=drift, settled=False, why="it still drifts" if abs(drift) > tol * max(abs(mean), scale or 0.0) else "it does not repeat")
+    return dict(value=mean, error=error, low=low(n - keep, mean, error), since=n - keep, beats=n, drift=drift, settled=False, why="it still drifts")
 
 
 def enough(y, tol=REPEATS, keep=KEEP, least=None):
@@ -1487,7 +1541,7 @@ def five(q):
     q.update({k: None for k in FIVE})
     q["settled"] = dict(lift=None, pull=None, speed=None)           # of each reading, whether it stood within `REPEATS` of the one before it: None where there was none to hold it against
     near = lambda a, b: bool(abs(a - b) <= REPEATS * max(a, b))
-    low = lambda t: None if t["settled"] is not True else max(t["value"] - t["error"], 0.0)      # what has settled, by one standard error on the low side; what has not is no number
+    low = lambda t: None if t["settled"] is not True else max(t.get("low", t["value"] - t["error"]), 0.0)      # what has settled, by its mean's lower bound (`TOLD`); what has not is no number
     for part, name in (("air", "lift"), ("held", "pull"), ("swim", "speed")):
         if q.get(part, {}).get("told") is not None:
             q["settled"][name] = q[part]["told"]["settled"]
@@ -1528,6 +1582,8 @@ def five(q):
             if q["whole"].get("aloft") is not None:
                 q["aloft"] = min(q["aloft"], q["whole"]["aloft"])
             q["side"] = q["whole"].get("veer")
+            if "steer" in q["whole"]:                               # sent ahead built whole (one whose sheets stand round its up, which as a half could only be sent upward): that is its steering
+                q["steer"] = q["whole"]["steer"]
     if q.get("swum"):
         q["faster"], q["veer"] = q["swum"].get("faster"), q["swum"].get("veer")
     if q.get("swum_whole"):

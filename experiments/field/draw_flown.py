@@ -147,9 +147,6 @@ if __name__ == "__main__":
     what, *arg = sys.argv[1:]
     k = dict(a.split("=") for a in arg if "=" in a)
     if what == "fly":
-        if "lean" in k:                                             # try another greatest lean than `trial3.FLOWN` has
-            import trial3 as t3
-            t3.FLOWN["most"] = (*t3.FLOWN["most"][:2], float(k["lean"]))
         if "heed" in k:                                             # 0: flown deaf, told nothing (what a steering must read as nothing)
             import trial3 as t3
             t3.FLOWN["heed"] = float(k["heed"])

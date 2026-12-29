@@ -514,15 +514,15 @@ MUTATIONS: tuple = (
     Mutation(
         id='trial3-a-run-that-drifts-for-ever-has-settled',
         path='experiments/field/trial3.py',
-        find='if abs(drift) <= by and error <= by:',
-        replace='if error <= by:',
+        find='            if abs(drift) <= by:\n',
+        replace='            if True:\n',
         defect="a reading that falls 2 % every beat without end is told as settled",
         suites=('test_evolve3::test_the_lift_that_is_told_is_the_lower_of_the_last_beats_and_those_before',), item="3D search"),
     Mutation(
         id='trial3-a-part-that-drifted-to-the-end-is-told',
         path='experiments/field/trial3.py',
-        find='low = lambda t: None if t["settled"] is not True else max(t["value"] - t["error"], 0.0)',
-        replace='low = lambda t: max(t["value"] - t["error"], 0.0)',
+        find='low = lambda t: None if t["settled"] is not True else max(t.get("low", t["value"] - t["error"]), 0.0)',
+        replace='low = lambda t: max(t.get("low", t["value"] - t["error"]), 0.0)',
         defect="a pull that was still falling when its beats ran out is told as the mean of its last beats, and the design is ranked by it",
         suites=('test_evolve3::test_the_lift_that_is_told_is_the_lower_of_the_last_beats_and_those_before',), item="3D search"),
     Mutation(
@@ -1039,8 +1039,8 @@ MUTATIONS: tuple = (
     Mutation(
         id='flow3-what-the-two-sides-are-told-apart-widens-neither',
         path='experiments/field/flow3.h',
-        find='return B[28] + H.side * B[99]; }',
-        replace='return B[28]; }',
+        find='return B[28] + H.side * B[99] + H.fore * B[146]; }',
+        replace='return B[28] + H.fore * B[146]; }',
         defect='a widening told to one side and taken from the other reaches neither',
         suites=('test_turn3::test_a_machine_built_whole_is_its_own_mirror_image',), item="3D search"),
     Mutation(
@@ -1379,6 +1379,27 @@ MUTATIONS: tuple = (
         replace='        B[design, 11:14], B[design, 20:26] = 0.0, 0.0\n        self.b.put(self.bodies, B)\n        S = np.array(self.b.get(self.S[self.cur]))',
         defect='stopping a machine to bring it to rest leaves its body going',
         suites=('test_land3::test_a_machine_brought_to_rest_by_stopping_it_stays_at_rest_when_let_be',), item="3D search"),
+    Mutation(
+        id='trial3-a-scattered-reading-is-told-by-its-mean',
+        path='experiments/field/trial3.py',
+        find='return float(mean - stats.t.ppf(0.95, len(y) - d - 1) * error)',
+        replace='return float(mean)',
+        defect='a reading whose beats scatter counts as its mean, with nothing taken off for how little is known of it',
+        suites=('test_evolve3::test_the_lift_that_is_told_is_the_lower_of_the_last_beats_and_those_before',), item="3D search"),
+    Mutation(
+        id='flow3-sheets-ahead-and-behind-are-not-told-apart',
+        path='experiments/field/flow3.h',
+        find='return B[28] + H.side * B[99] + H.fore * B[146]; }',
+        replace='return B[28] + H.side * B[99]; }',
+        defect="what a machine's fore and aft are told apart reaches no sheet",
+        suites=('test_land3::test_sheets_ahead_and_behind_told_apart_flap_wider_and_narrower',), item="3D search"),
+    Mutation(
+        id='flow3-a-pitch-held-by-fore-and-aft-is-asked-of-the-shift',
+        path='experiments/field/flow3.h',
+        find='if (q[46] > 0.0f) { B[34] = kept_in(q[32], q[28]); B[147] = kept_in(pitching, q[46]); }',
+        replace='if (false) { B[34] = kept_in(q[32], q[28]); B[147] = kept_in(pitching, q[46]); }',
+        defect="a machine that holds its pitch by its fore and aft told apart shifts its flaps' middle instead",
+        suites=('test_turn3::test_a_machine_free_about_every_axis_is_held_by_which_way_its_up_points',), item="3D search"),
     Mutation(
         id='deaf3-machines-built-whole-need-not-have-been-read',
         path='experiments/field/deaf3.py',

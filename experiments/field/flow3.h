@@ -529,6 +529,7 @@ struct Shell {
     float share;                                               // of what its markers give, how much is given: 1/2 for a sheet that stands on both sides of a mirror and so is there twice
     float root[3], e1[3], e2[3];                               // the held rows move as one piece about this point: out along the span, back along the chord
     float flap[5], lead[5];                                    // by so much (radians: steady, cos, sin, cos 2, sin 2): the tip towards the normal, e2 x e1; and, about the span as it then lies, the leading edge
+    float fore;                                                // how it takes what a machine's fore and aft are told apart (B[146]): the share of its root's place ahead of the body's middle in how far it stands from it, level; 0 for a machine that has a left and a right side and no more (2026-12-29)
     float side;                                                // which side of its machine it is on, +1 or -1 (whole3.py): how it takes what the two sides are told apart (B[98], B[99]); 0: it is told nothing of its own
     float ground, grip;                                        // 1: a floor stands at z = 0 of the box and no point of the sheet passes it (2026-12-29); what the floor holds a point by along itself, a share of what it bears (Coulomb)
 };
@@ -555,7 +556,7 @@ HD float muscle(const float* P, int n, int c, const Shell& H, float t) { return 
 // what the drives of sheet H are asked for beside their beat: what the whole machine is told and, one way on one side and the other way on the
 // other, what its two sides are told apart.  By how many radians the middle of its flap is shifted; by what share it beats wider
 HD float shifted(const Shell& H, const float* B) { return B[27] + H.side * B[98]; }
-HD float wider(const Shell& H, const float* B) { return B[28] + H.side * B[99]; }
+HD float wider(const Shell& H, const float* B) { return B[28] + H.side * B[99] + H.fore * B[146]; }
 // the same as its body is asked to beat wider or narrower (B[28], as `held` takes it for a flap at the root): what a machine is told reaches
 // every drive a sheet has, not the root's alone (2026-12-28: told to beat wider in water, a sheet that swims by its muscles took no notice)
 HD float flexed(const float* P, int n, int c, const Shell& H, float t, const float* B) { return (1.0f + wider(H, B)) * muscle(P, n, c, H, t - B[145]); }
@@ -578,7 +579,10 @@ HD V3 about(V3 q, V3 a, float w) { float c = cosf(w), s = sinf(w); return c * q 
 // [145]: the step its drives wake at (2026-12-29): they take the time since then for theirs, so until then they stand as the machine is built
 // (flap, lead and muscles nought) and come on from there over their ramp, as they do from a run's first step.  Nought: from the first step.
 // `machine3.Batch.wake` writes it: a machine set on a floor lies there asleep before it is told anything (`trial3.landed`)
-enum { BN = 146, QN = 46, SNN = 39, LN = 15, AN = 27 };
+// [146]: by how much the flaps of what stands ahead of the body's middle are wider, and of what stands behind it narrower (a sheet's widening
+// is [28] + side x [99] + fore x [146]); [147]: what `steer` asks of that, for a machine that holds its pitch so (q[46]): one whose sheets
+// stand round its up, which a shifted flap does not pitch (2026-12-29, the user: a machine that can only push upward goes anywhere by leaning)
+enum { BN = 148, QN = 47, SNN = 39, LN = 15, AN = 27 };
 HD float since(const float* B, float t) { return t - B[145]; }
 HD float slope(const float* sn, int s, int k) { return sn[SNN * s + 6 * (k / 3) + k % 3]; }          // of sheet s, what it takes along row k % 3 for the body's going along k / 3
 HD int turns(const float* B) { return B[26] > 0.5f; }
@@ -1412,6 +1416,8 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
 //                       lifts twice its weight as it is built carries itself with flaps some three tenths narrower, and q[29] the other way was 0.3)
 //   each from where the machine is in trim, as it was read while held: q[32] the shift at which nothing pitches it, q[31] the widening at which it carries itself and no more
 //   the lean it wants to the side:  q[37] (its speed to the side - q[38] the speed asked for), no further than q[30] either way
+//   what stands ahead wider and what stands behind narrower (B[146]), in the place of the shift:  the same rule as the shift's, no further than q[46];
+//                       q[46] nought: its pitch is held by the shift
 //   one side's flaps wider and the other's narrower (B[99]):  q[35] (its roll - the roll it wants) + q[36] its rate of roll, no further than q[39];
 //                       q[39] nought: it has no hold on its roll and B[99] is left as it is
 //   What it wants is a lean of its up in the box, towards ahead and towards the side as they were when it was let go; what it asks of its drives is by
@@ -1451,14 +1457,17 @@ HD void steer(const float* q, float* B, const float* far) {
             }
             float rate = (now[0] - was[0]) / ((RING - PARTS) * part), rolls = (now[3] - was[3]) / ((RING - PARTS) * part);
             V3 want = kept_in(q[23] * (now[1] - q[25]), q[30]) * ahead + kept_in(q[37] * (now[4] - q[38]), q[30]) * side;      // the lean it wants, in the box
-            B[34] = kept_in(q[32] + q[21] * (now[0] - dot(want, heads)) + q[22] * rate, q[28]);
+            float pitching = q[21] * (now[0] - dot(want, heads)) + q[22] * rate;
+            if (q[46] > 0.0f) { B[34] = kept_in(q[32], q[28]); B[147] = kept_in(pitching, q[46]); }      // (its pitch held by its fore and aft told apart: the shift stays in trim)
+            else B[34] = kept_in(q[32] + pitching, q[28]);
             B[35] = kept_between(q[31] + q[24] * (now[2] - q[26]), q[34], q[29]);
             B[102] = kept_in(q[35] * (now[3] + dot(want, beside)) + q[36] * rolls, q[39]);      // (a roll about the way it heads leans its up from the side: the roll it wants is minus the lean to the side)
         }
     }
-    if (B[36] < 0.5f) { B[34] = kept_in(q[32], q[28]); B[35] = kept_between(q[31], q[34], q[29]); B[102] = 0.0f; }      // until its first part is read: as it is in trim
+    if (B[36] < 0.5f) { B[34] = kept_in(q[32], q[28]); B[35] = kept_between(q[31], q[34], q[29]); B[102] = 0.0f; B[147] = 0.0f; }      // until its first part is read: as it is in trim
     B[27] += q[27] * (B[34] - B[27]); B[28] += q[27] * (B[35] - B[28]);
     if (q[39] > 0.0f) B[99] += q[27] * (B[102] - B[99]);
+    if (q[46] > 0.0f) B[146] += q[27] * (B[147] - B[146]);
 }
 HD void body_step(const Level& L, const Sym& Y, i64 base, const char* buf, const float* q, float* B0, const float* bm, int stride, int marks, const float* sn, const i64* o, const i64* bo, i64* last, const float* far, i64* acc) {
     float B[BN];

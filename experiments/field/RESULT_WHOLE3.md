@@ -403,3 +403,22 @@ The seconds are on two cores shared by two or three jobs: compare them with each
 - Yaw is not held and not told.  A design is not asked to turn about its up on the spot.
 - `HALF["turn"]` is typed from eleven starts at 12 cells, as `faster` and `veer` were; to be set again from the first round at 48 cells.
 - The beetle start falls, whole and as a half: its shift is at the end of its reach in trim.
+
+## A machine whose sheets stand round its up (2026-12-29, evening)
+
+The user: a machine that can only push upward still goes where it is sent, by leaning.  Until now the jellyfish start was flown as a
+half with its images about an axis, could not pitch in its box, and was sent "upward" (0.55 g, where the others read 0.03 to 0.11
+ahead).  Now (`whole3.around`, `Run.about`; `Shell.fore`, `B[146]`, `q[46]` of `flow3.h`): it is built with every sheet its own; each
+sheet is told by where its root stands from the body's middle, ahead or behind and to either side; its pitch is held by widening what
+stands ahead and narrowing what stands behind, by the same rule and gains as a shifted flap (read of the machine, held: a hold 24.6
+times the scatter of its beats), its roll as any whole machine's.  The rotor start turns about its axis as it flies and is left out.
+
+At 12 cells the jellyfish start, let go about every axis, stays aloft through all four flights (it never did fly free before), its up
+at most 0.25 rad off.  Sent ahead it gains speed **the other way**, at 0.49 g; sent to a side, the other side, at 0.50 g; whatever it
+is told it drifts 0.007 g.  So it answers, hard and the same both ways, with the wrong sign.  What I think happens (not shown: taking
+it away has not been tried, rule 13): to lean ahead the rule widens the sheets behind and narrows those ahead, and a wider sheet
+pushes the machine away from itself more than the lean it makes brings the lift round, within five beats.
+
+The rule's sign is the rule's, not the machine's: one that leant the other way to go ahead would go where it is sent.  It reads as
+it stands (`steer` and `side` below nought count the least); whether which way a machine leans to go somewhere should be read of the
+machine held, or be the genome's, is asked of the user.  In water it is not yet swum whole.
