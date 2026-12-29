@@ -87,7 +87,7 @@ def film(A, path, fps=24, W=1600, H=900):
         way = (gone[:, 3:6] - gone[k0, 3:6]) / cells
         pitch = 2 * np.arcsin(np.clip(stood[:, 2], -1, 1))
         span = max(0.5, float(np.abs(way[free][:, [0, 2]]).max()) * 1.15) if free.any() else 0.5
-        phases = [("hovering, held", -1e9, 0.0), ("held: its flaps' middle shifted, to see how that turns it", 0.0, F["told"][0][2]), ("held: its flaps widened, to see how that lifts it", F["told"][0][2], F["go"]),
+        phases = [("hovering, held", -1e9, 0.0), ("held: its flaps narrowed or widened to where it would carry itself, to see how that lifts it", 0.0, F["told"][0][2]), ("held: their middle shifted as well, to see how that turns it", F["told"][0][2], F["told"][1][2]), ("held: brought to where it is in trim", F["told"][1][2], F["go"]),
                   ("let go: it holds itself", F["go"], F["go"] + F["hold"]),
                   # (the run was brought back to here after the first flight, which was sent the other way: what it still holds is the second)
                   ("sent " + ("back" if f.get("pitches") else "downward") + " (the second of the two flights from this state)", F["go"] + F["hold"], 1e9)]

@@ -20,7 +20,7 @@ SKIN = 1.4                                                        # times the fr
 EDGE = 1.3                                                        # cells by which the fluid sees a sheet reach past its last markers' area (see `drawn_in`)
 _INVERSES, INVERSES_KEPT = {}, 1.0e9                                # `Sheet.inverse` of the sheets last asked for, and how many bytes of them are kept
 ENDS = 2.0 / 3.0                                                    # the share of the solver's steps within which a point's own part has to end for a sheet to be given no more (`Sheet.choose`)
-OUT, BN, QN, SNN, LN = 20, 100, 34, 39, 15                           # as flow3.h has them (the three after: numbers a design, a sheet and a body have in `q`, `sn` and `last`)
+OUT, BN, QN, SNN, LN = 20, 100, 35, 39, 15                           # as flow3.h has them (the three after: numbers a design, a sheet and a body have in `q`, `sn` and `last`)
 
 
 
@@ -510,14 +510,17 @@ class Batch:
         self.q, self.sn = z(self.loose.shape, np.float32), z((self.K * self.D, SNN), np.float32)
         self.loose[:, 1], self.loose[:, 10] = 1.0, 2 ** (len(levels) - 1)
 
-    def free(self, design, mass, held=0.0, axes=(1, 0, 1), pull=(0.0, 0.0, 0.0), turn=(0, 0, 0), inertia=(0.0, 0.0, 0.0), weight=(0.0, 0.0, 0.0), shape=None):
+    def free(self, design, mass, held=0.0, axes=(1, 0, 1), pull=(0.0, 0.0, 0.0), turn=(0, 0, 0), inertia=(0.0, 0.0, 0.0), weight=(0.0, 0.0, 0.0), shape=None, owed=True):
         """Let a machine go along ``axes`` from now on: ``mass`` of the whole machine with its images, ``held``: by how much
         `body_step` of flow3.h takes what the sheets ask of the body to grow with its velocity, over what `shell_step` finds (1: as found),
         ``pull``: a steady force on it.  Its attitude is held unless ``turn`` names axes it may turn about (of those its images leave it:
         across a mirror it turns about the mirror's normal only, with images about z only about z); then ``inertia`` is that of the body
         without its sheets about its own three axes, through its middle, with its images, and ``weight`` the acceleration of the pull that
         is its weight: the sheets' share of the weight hangs where they are, and turns the machine from there.  ``shape``, in the place of
-        ``inertia``: that inertia for a unit of the body's own mass (of an ellipsoid a fifth of the two other half axes' squares, summed)."""
+        ``inertia``: that inertia for a unit of the body's own mass (of an ellipsoid a fifth of the two other half axes' squares, summed).
+        ``owed``: the body starts owing what its sheets have of momentum, and of moment of momentum about its middle, at this moment, so
+        that the machine as a whole has none, as one that had been flying would not (`body_step` of flow3.h); False: it starts owing
+        nothing, as a hand that lets go of it in mid stroke leaves it (until 2026-12-29)."""
         n = {"mirror-y": (1, 0, 1), "mirror-z": (1, 1, 0), "mirror-x": (0, 1, 1), "half-turn": (0, 0, 1), "quarter-turn": (0, 0, 1)}
         kind = self.machines[design].get("kind", "open")
         can = np.prod([n.get(w, (1, 1, 1)) for w in kind.split("+")], axis=0)
@@ -531,16 +534,29 @@ class Batch:
         may = np.prod([about.get(w, (1, 1, 1)) for w in kind.split("+")], axis=0)
         self.loose[design, 12:21] = [*(may * np.asarray(turn)), *(inertia if shape is None else own * np.asarray(shape, float)), *weight]
         self.b.put(self.q, self.loose)
+        B = np.array(self.b.get(self.bodies))
+        B[design, 11:14], B[design, 23:26] = 0.0, 0.0
+        if owed:                                                    # one copy's share, as `body_step` counts what the sheets take
+            S = np.asarray(self.b.get(self.S[self.cur][self.K * design:self.K * (design + 1)]), np.float64)
+            p, l = np.zeros(3), np.zeros(3)
+            for s, sh in enumerate(self.machines[design]["sheets"]):
+                k = sh.n1 * sh.n2
+                w = self.H[self.K * design + s].share * (np.asarray(P[s, MS, :k], np.float64) + np.asarray(P[s, ME, :k], np.float64))
+                p += (w * S[s, 3:6, :k]).sum(1)
+                l += (w * np.cross(S[s, :3, :k].T - B[design, :3].astype(np.float64), S[s, 3:6, :k].T).T).sum(1)
+            B[design, 11:14], B[design, 23:26] = -p * can * np.asarray(axes), -l * may * np.asarray(turn)
+        self.b.put(self.bodies, B)
 
-    def steer(self, design, pitch=0.0, rate=0.0, lean=0.0, lift=0.0, ahead=0.0, upward=0.0, follow=0.0, most=(0.0, 0.0, 0.0), trim=(0.0, 0.0), beat=1.0):
+    def steer(self, design, pitch=0.0, rate=0.0, lean=0.0, lift=0.0, ahead=0.0, upward=0.0, follow=0.0, most=(0.0, 0.0, 0.0), trim=(0.0, 0.0), beat=1.0, least=None):
         """What a machine that is free to pitch asks of its drives from now on (`steer` of flow3.h): the shift of its flaps' middle is ``pitch``
         times how far its pitch is from the one it wants plus ``rate`` times its rate of pitch; the pitch it wants ``lean`` times how much
         faster it goes ahead than ``ahead``; its flaps are ``lift`` times how much faster it rises than ``upward`` wider; the drives go
         ``follow`` of the way to that a step; ``most``: the furthest shift, widening and wanted pitch; ``trim``: the shift and the widening it
         is in trim at, which the rule works from; ``beat``: steps in a beat, over which it reads itself and after which it asks anew.
+        ``least``: the narrowest its flaps may go (a share, below nought), or None for as far as ``most`` has the widest, the other way.
         All in cells, steps and radians;
         ``follow`` 0 leaves the drives as their tables have them."""
-        self.loose[design, 21:34] = [pitch, rate, lean, lift, ahead, upward, follow, *most, trim[1], trim[0], beat]
+        self.loose[design, 21:35] = [pitch, rate, lean, lift, ahead, upward, follow, *most, trim[1], trim[0], beat, -most[1] if least is None else least]
         self.b.put(self.q, self.loose)
 
     def going(self):

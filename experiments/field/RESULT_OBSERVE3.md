@@ -290,3 +290,24 @@ are lower bounds already, and asking for more would shut out a gain that comes i
 of six changes that change nothing the rule takes one in 10, reading better alone in 252; inside `growing` a change that reads better but is not
 sure is not taken, 0.03 is not enough for one of three, and a design whose beats cannot tell is not taken. `tests/test_evolve3.py`: the band and
 the leading group. Five mutations, each run once and caught by the check that names it. Not on a card.
+
+## 2026-12-29: what was still owed of "a shape of its own field" is in round 0's own rows
+
+Two things were owed (the plan, item 2): `grow` run with its own readings and the room open, and changes that cross the old rim judged at 24
+cells or more.  Round 0 of 2026-12-28 did both at 48 cells on all eleven starts (`results/round0/card/search/shapes.jsonl`, 44 changes of 4 %
+of the area, each beside its design in one batch).  Read from what it kept:
+
+| start | what was kept | places changed | of them past the old rim |
+|---|---|---|---|
+| alcid | less, by the reading of beat-to-beat difference | 1,425 | 0 |
+| manta | more, by the flow through the sheet | 7,092 | 6,327 |
+| bat | more, by lot | 2,645 | 2,500 |
+| hawkmoth | more, by the fluid's turning | 5,871 | 5,574 |
+
+Three of the four changes that were sure beyond their beats' scatter lie almost wholly in the room past the start's patch.  By reading and way,
+tried / read better / sure: adding by lot 8 / 6 / 2, by the flow through 4 / 3 / 1, by the turning 3 / 3 / 1, by the whole load 5 / 3 / 0;
+taking by the load 4 / 1 / 1, by the beat-to-beat difference 1 / 1 / 1, by lot 3 / 0 / 0, by the whole load 4 / 0 / 0.  One round, so no
+reading is shown to beat the lot here (adding by lot was sure twice in eight).
+
+What a shape still cannot do: the number of sheets a start has is fixed (a hole can open in a sheet and a sheet can grow past its rim, but no
+new sheet appears and none splits in two for the solver), and a sheet has at most 255 points.

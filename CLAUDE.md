@@ -533,6 +533,17 @@ Each rule below was paid for by a score that rewarded the wrong thing.
     half of them with gains under 3 % where beats scatter 2 %
     (`observe3.gain`, `growing(sure=...)`; `RESULT_OBSERVE3.md`).
 
+14. **What the rig leaves behind is not the machine's.** 2026-12-29
+    (`experiments/field/RESULT_STEER3.md`): a machine held while its wings beat
+    and then let go kept the wings' momentum of that moment (in a vacuum the
+    hawkmoth start's body was 0.5 to 1.9 cells off after two beats, for a swing
+    of a quarter cell), and its flaps jumped a third narrower at the same step.
+    The swing that followed was put down for a day to the controller's typed
+    numbers, and the flight's score was weighed by it. Whoever lets a held
+    thing go, or starts one from rest, asks first what a thing that had been
+    going would have at that moment, and checks it with nothing else acting
+    (no fluid: the whole machine's momentum stays what it was let go with).
+
 ## Where things are
 
 | | |

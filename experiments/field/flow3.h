@@ -570,7 +570,7 @@ HD V3 about(V3 q, V3 a, float w) { float c = cosf(w), s = sinf(w); return c * q 
 // summed), where it writes next in its ring, what it asks for (shift, widening), how many parts it has read; [37 ..]: the ring, 20 parts' means of the three
 // [98], [99]: what the two sides of a whole machine are told apart (2026-12-28; whole3.py): a sheet's shift is [27] + side x [98], its widening [28] + side x [99]
 // (`Shell.side`: +1, -1, or 0 for a sheet that is on neither side; nothing here writes them, `machine3.Batch.ask` does)
-enum { BN = 100, QN = 34, SNN = 39, LN = 15, AN = 27 };
+enum { BN = 100, QN = 35, SNN = 39, LN = 15, AN = 27 };
 HD float slope(const float* sn, int s, int k) { return sn[SNN * s + 6 * (k / 3) + k % 3]; }          // of sheet s, what it takes along row k % 3 for the body's going along k / 3
 HD int turns(const float* B) { return B[26] > 0.5f; }
 HD V3 attitude(const float* B, V3 x) { V3 u = v3(B[16], B[17], B[18]), t = 2.0f * cross(u, x); return x + (1.0f + B[19]) * t + cross(u, t); }
@@ -1353,7 +1353,11 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
 // the finest level, before the sheets move:
 //     (Mb + A + C) v = p + b - r + C v(before),        A v - b: what its skin will give the fluid,  r: what its sheets took from it in the step before
 //     p = p(before) - what the fluid and the sheets did take in that step + pull + (M far's acceleration)
-// p, the momentum that is owed it, is kept whatever v comes out as, so what r foretells wrongly is put right a step later.  C v is how much more the sheets
+// p, the momentum that is owed it, is kept whatever v comes out as, so what r foretells wrongly is put right a step later.
+// As it is let go p is what makes the whole machine's momentum nought: minus what its sheets have at that moment (B[11 ..], and B[23 ..] about its
+// middle, put there by `Batch.free`).  A hand that lets go of a body whose wings are in mid stroke leaves the machine the wings' momentum of that
+// moment, which nothing takes from it in a vacuum and the fluid only slowly: the alcid start went off at 0.23 m/s in its first free beat and its
+// drives spent the flight on that (2026-12-29, RESULT_STEER3.md).  A machine that had been flying has none to keep.  (Until then p began at nought.)  C v is how much more the sheets
 // take the faster the body goes, as `shell_step` has found it (sn; across a sheet much, along it its mass and little more), times a little over one.
 // Written out, it is  A v + C (v - 2 v(1) + v(2)) + R (2 v(1) - v(2)) = b - (2 s(1) - s(2)) + ..., with (1), (2) one and two steps ago, R what C stands
 // for and s what the sheets take whatever the body does: with C = R the body answers at once, with less than three quarters of R it would run away,
@@ -1370,7 +1374,8 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
 // Up is against its weight (q[18 ..]), ahead is what a pitch about +y leans the lift towards (y cross up).
 //   the pitch it wants:  q[23] (its speed ahead - q[25] the speed asked for), no further than q[30] either way
 //   the shift of the flaps' middle:  q[21] (its pitch - the pitch it wants) + q[22] its rate of pitch, no further than q[28]
-//   more or less flap:  q[24] (its speed upward - q[26] the speed asked for), no further than q[29]
+//   more or less flap:  q[24] (its speed upward - q[26] the speed asked for), no wider than q[29] and no narrower than q[34] (2026-12-29: a machine that
+//                       lifts twice its weight as it is built carries itself with flaps some three tenths narrower, and q[29] the other way was 0.3)
 //   each from where the machine is in trim, as it was read while held: q[32] the shift at which nothing pitches it, q[31] the widening at which it carries itself and no more
 // It goes by the mean of the beat just past (q[33] steps): within a beat a light body rocks against its own wings by more than it pitches
 // from beat to beat, and drives that answered that would beat against themselves (the hawkmoth start, 2026-12-26: its body rocked 0.4
@@ -1381,6 +1386,7 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
 // that nothing jumps.  The gains carry the signs: which way a shifted flap pitches this machine is read of the machine itself before it is
 // let go (`trial3.flown`).
 HD float kept_in(float x, float most) { return x > most ? most : x < -most ? -most : x; }
+HD float kept_between(float x, float least, float most) { return x > most ? most : x < least ? least : x; }
 enum { PARTS = 16, RING = 20 };                                 // parts of a beat it reads itself by; and how many it keeps: a beat, and the four before it for the rate
 HD void steer(const float* q, float* B, const float* far) {
     V3 g = v3(q[18], q[19], q[20]);
@@ -1400,10 +1406,10 @@ HD void steer(const float* q, float* B, const float* far) {
             }
             float rate = (now[0] - was[0]) / ((RING - PARTS) * part), want = kept_in(q[23] * (now[1] - q[25]), q[30]);
             B[34] = kept_in(q[32] + q[21] * (now[0] - want) + q[22] * rate, q[28]);
-            B[35] = kept_in(q[31] + q[24] * (now[2] - q[26]), q[29]);
+            B[35] = kept_between(q[31] + q[24] * (now[2] - q[26]), q[34], q[29]);
         }
     }
-    if (B[36] < 0.5f) { B[34] = kept_in(q[32], q[28]); B[35] = kept_in(q[31], q[29]); }               // until its first part is read: as it is in trim
+    if (B[36] < 0.5f) { B[34] = kept_in(q[32], q[28]); B[35] = kept_between(q[31], q[34], q[29]); }               // until its first part is read: as it is in trim
     B[27] += q[27] * (B[34] - B[27]); B[28] += q[27] * (B[35] - B[28]);
 }
 HD void body_step(const Level& L, const Sym& Y, i64 base, const char* buf, const float* q, float* B0, const float* bm, int stride, int marks, const float* sn, const i64* o, const i64* bo, i64* last, const float* far, i64* acc) {
@@ -1457,7 +1463,7 @@ HD void body_step(const Level& L, const Sym& Y, i64 base, const char* buf, const
             float took = r[c] + (float)((double)(bo[3 + c] - last[3 + c]) / QF);
             last[c] = sum; last[3 + c] = bo[3 + c];
             if (since < 0.5f) continue;                        // the last step of the hand that holds it: from it, what the sheets take
-            B[11 + c] = q[4 + c] * ((since > 1.5f ? B[11 + c] - took : 0.0f) + per * (q[7 + c] + q[1] * far[3 + c]));
+            B[11 + c] = q[4 + c] * ((since > 1.5f ? B[11 + c] - took : B[11 + c]) + per * (q[7 + c] + q[1] * far[3 + c]));      // (its first step: what it is owed as it is let go, see below)
         }
         float ra[3] = {0.0f, 0.0f, 0.0f};
         if (turn) {
@@ -1476,7 +1482,7 @@ HD void body_step(const Level& L, const Sym& Y, i64 base, const char* buf, const
                 float took = ra[c] + (float)((double)(bo[6 + c] - last[9 + c]) / QF);
                 last[6 + c] = sum; last[9 + c] = bo[6 + c];
                 if (since < 0.5f) continue;
-                B[23 + c] = q[12 + c] * ((since > 1.5f ? B[23 + c] - took : 0.0f) + fr[c]);
+                B[23 + c] = q[12 + c] * ((since > 1.5f ? B[23 + c] - took : B[23 + c]) + fr[c]);
             }
         }
         if (since > 0.5f && turn) {

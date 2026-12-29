@@ -157,6 +157,101 @@ def test_a_batch_brought_back_to_where_it_stood_goes_as_it_went():
           moved > 1e-3 and all(np.array_equal(u, v) for u, v in zip(one[:3], two[:3])) and one[3] == two[3], f"moved {moved:.3f} cells; greatest difference {max(float(np.abs(u - v).max()) for u, v in zip(one[:3], two[:3])):.2e}")
 
 
+def test_a_machine_let_go_in_mid_stroke_keeps_none_of_its_wings_momentum():
+    """`Batch.free`, `body_step` of flow3.h, with no fluid: nothing can give the machine momentum or take any from it, so what the whole of
+    it has after it is let go is what it was left with at that moment."""
+    D = t3.begin("hawkmoth", best=True)
+    m = a3.mass(D)[0]
+
+    def let_go(owed, part, turn=(0, 0, 0)):
+        b = t3.ready()
+        box = t3.reach([D], "air", b, 12.0)[0]
+        L, o, ax = e3.nest(box[0] - 1, box[1] + 1, D.kind, grow=((4, 4), (18, 18)))
+        R = e3.Run([(D, "air")], 12.0, L, o, ax, backend=b)
+        T, B = int(R.M[0]["period"]), R.B
+        B.dry(3 * T + int(part * T))                                # (held: past the ramp its drives begin with, and let go so far into a beat)
+        R.free([m], axes=(1, 0, 1), owed=owed, turn=turn, weight=[(0.0, 0.0, 0.0)] if any(turn) else None)
+        x, whole, sheets = [], [], []
+        for k in range(2 * T + 1):
+            Bd, q = np.array(B.b.get(B.bodies))[0].astype(float), B.loose[0].astype(float)
+            S, P = np.asarray(B.b.get(B.S[B.cur][:B.K]), float), np.asarray(B.b.get(B.P[:B.K]), float)
+            p, l = np.zeros(3), np.zeros(3)
+            for s, sh in enumerate(B.machines[0]["sheets"]):         # one copy's share, as the body's own is counted (q[3] copies)
+                n = sh.n1 * sh.n2
+                w = B.H[s].share * (P[s, m3.MS, :n] + P[s, m3.ME, :n])
+                p += (w * S[s, 3:6, :n]).sum(1)
+                l += (w * np.cross(S[s, :3, :n].T - Bd[:3], S[s, 3:6, :n].T).T).sum(1)
+            x.append(np.array(B.going()[0, 3:6]))
+            sheets.append([p[0], p[2], l[1]])
+            whole.append([p[0] + q[11] / q[3] * Bd[3], p[2] + q[11] / q[3] * Bd[5], l[1] + q[16] / q[3] * Bd[21]])
+            if k < 2 * T:
+                B.dry(1)
+        x, whole, sheets = np.array(x), np.array(whole), np.array(sheets)
+        return dict(gone=float(np.abs(x[2 * T] - x[0]).max()), swing=float(np.ptp(x[:T + 1], axis=0).max()), whole=np.abs(whole[2:]).max(0), sheets=np.ptp(sheets, axis=0), first=np.abs(whole[0]))
+    parts = (0.0, 0.25, 0.6)
+    kept, left = [let_go(True, p) for p in parts], [let_go(False, p) for p in parts]
+    check("let go a quarter and six tenths into a beat as at its start, in a vacuum, the body is after two beats within a twentieth of a beat's swing of where it was",
+          all(k["gone"] < 0.06 * k["swing"] and k["swing"] > 0.05 for k in kept), "; ".join(f"{k['gone']:.4f} of a swing of {k['swing']:.3f} cells" for k in kept))
+    check("  let go owing nothing, as a hand leaves it, it is off with what its wings had at that moment: at each of the three more than twenty times as far",
+          all(a["gone"] > 20 * k["gone"] for a, k in zip(left, kept)) and max(a["gone"] / a["swing"] for a in left) > 1.0, "; ".join(f"{a['gone']:.3f} for a swing of {a['swing']:.3f}" for a in left))
+    turned, loose = let_go(True, 0.25, turn=(0, 1, 0)), let_go(False, 0.25, turn=(0, 1, 0))
+    check("  free to pitch as well: from its second step the whole machine has under a fiftieth of the momentum, and of the moment of momentum about y, that its wings' swing by; owing nothing it keeps what they had",
+          bool((turned["whole"] < 0.02 * turned["sheets"]).all()) and bool((loose["whole"] > 0.9 * loose["first"]).all()) and bool((loose["first"] > 0.1 * loose["sheets"]).all()),
+          f"{np.round(turned['whole'] / turned['sheets'], 4).tolist()} of the wings' swing; owing nothing {np.round(loose['whole'] / loose['sheets'], 3).tolist()}")
+
+
+def test_a_free_machines_flaps_go_no_narrower_than_it_is_told_they_may():
+    """`steer` of flow3.h, the widening: from where the machine is in trim, no wider than ``most`` and no narrower than ``least``."""
+    y, x = np.meshgrid(np.linspace(0, 24.0, 9), np.linspace(0, 16.0, 6), indexing="ij")
+    X = np.stack([10.0 + x * np.cos(0.1), y + 0.5, 20.3 - x * np.sin(0.1)], -1)
+    sh = m3.Sheet.plain(X, 1.0, 1.0, (100.0, 100.0, 50.0), fixed=np.ones(x.shape, int), closed=(True, False, False, False))
+
+    def asked(trim, least, upward=0.0):
+        B = m3.Batch([dict(tiles=(6, 5, 10))], [dict(sheets=[sh], kind="mirror-y", far=(0.0, 0.0, 0.0), at=(18.0, 0.0, 20.3))], nu=1.25e-4)
+        P = np.asarray(B.b.get(B.P))[0]
+        B.free(0, 2 * float(B.H[0].share * (P[m3.MS].sum() + P[m3.ME].sum())), held=e3.HOLD, axes=(1, 0, 1), weight=(0.0, 0.0, -1e-9))
+        B.steer(0, lift=-1.0, upward=upward, follow=1.0, most=(0.3, 0.3, 0.2), trim=(0.0, trim), beat=32.0, **({} if least is None else dict(least=least)))
+        B.advance(64)
+        return float(B.stands()[0, 8])
+    deep, kept, old, wide = asked(-0.6, -1.0), asked(-0.6, -0.5), asked(-0.6, None), asked(-0.6, -1.0, upward=10.0)
+    check("a machine in trim with flaps six tenths narrower flies with them there when they may go to nothing; told they may go no narrower than a half, at a half; told nothing of it, as far as they may go wider, the other way",
+          abs(deep + 0.6) < 1e-6 and abs(kept + 0.5) < 1e-6 and abs(old + 0.3) < 1e-6, f"{deep:+.3f}, {kept:+.3f}, {old:+.3f}")
+    check("and one that is to rise ten cells a step faster than it does widens them as far as they may go wider and no further", abs(wide - 0.3) < 1e-6, f"{wide:+.3f}")
+
+
+def test_a_machine_is_let_go_where_it_is_in_trim_and_read_by_what_the_telling_did():
+    """`trial3.flown` on the hawkmoth start at 12 cells, which lifts 1.9 times its weight as it is built: a short flight, one beat held by
+    itself and two sent, which is enough for how it is let go and what it is read by."""
+    import evolve3 as ev
+    was, kept = dict(t3.FLOWN), {}
+    t3.FLOWN.update(hold=1.0, send=2.0, most=(was["most"][0], 0.2, was["most"][2]))       # (its flaps may go a fifth wider: narrower than that the other way is where its trim lies)
+    try:
+        q = t3.trial([t3.begin("hawkmoth", best=True)], t3.ready(), cells=12.0, parts=("air",), beats=ev.BEATS, settle=dict(ev.SETTLE, air=(6, 6)), steer=True,
+                     looks=lambda i, part, d: kept.update(d))[0]
+    finally:
+        t3.FLOWN.clear()
+        t3.FLOWN.update(was)
+    f, F = q["flown"], was
+    lift0 = f["lifted"][0] / q["weight"]
+    check("it is tried, held, with its flaps where it would carry itself if its lift went by the square of its stroke: narrower, for one that lifts more than its weight",
+          lift0 > 1.5 and abs(f["tried"] - (lift0 ** -0.5 - 1.0)) < 1e-6 and f["tried"] < -F["more"] and f["lifted"][1] < f["lifted"][0], f"lift {lift0:.2f} of its weight; tried at {f['tried']:+.3f}, where it lifted {f['lifted'][1] / q['weight']:.2f}")
+    check("  its trim is the widening at which the line through the two lifts is its weight, within what its flaps may do, and it has a hold on its pitch",
+          f["pitches"] and abs(f["trim"][1] - np.clip((q["weight"] - f["lifted"][0]) / f["lifts"], F["least"], 0.2)) < 1e-9 and F["least"] < f["trim"][1] < -F["more"], f"trim: shift {f['trim'][0]:+.3f}, widening {f['trim'][1]:+.3f}")
+    steps, beats, stood, gone = np.cumsum(kept["steps"].astype(float)), kept["beats"].astype(float), kept["stood"].astype(float), kept["gone"].astype(float)
+    free = np.flatnonzero(np.abs(gone[:, 3:6]).sum(1) > 0)
+    j = int(free[0]) - 1                                            # the last look at which it was still held
+    T = steps[-1] / beats[-1]
+    b = (steps - steps[j]) / T
+    before = (b > -0.45) & (b <= 0.0)
+    check("  it stands there for the half beat before it is let go, shift and widening both, and is let go from there: nothing jumps",
+          before.sum() >= 4 and float(np.abs(stood[before][:, 7] - f["trim"][0]).max()) < 1e-6 and float(np.abs(stood[before][:, 8] - f["trim"][1]).max()) < 1e-6
+          and abs(stood[j + 1, 8] - f["trim"][1]) < 0.02 and f["trim"][1] < -0.25 and float(stood[(b > 0.3) & (b <= 1.0)][:, 8].max()) < -0.25, f"{int(before.sum())} looks at ({stood[j, 7]:+.3f}, {stood[j, 8]:+.3f}); the look after it is let go {stood[j + 1, 8]:+.3f}, and through the beat it holds itself no wider than {float(stood[(b > 0.3) & (b <= 1.0)][:, 8].max()):+.3f} (a fifth narrower is as far as its flaps may go wider)")
+    seconds, v = 2.0 * T * float(kept["units"][1]), f["paces"]                # (the two beats it was sent for)
+    check("what it is read by is what the telling did, half the difference of the two flights, in g, with what it did whatever it was told beside it and not in it",
+          f["aloft"] == 1.0 and f["steer"] is not None and abs(f["steer"] - 0.5 * (v[1] - v[2]) / seconds / t3.G) < 1e-9 * max(abs(f["steer"]), 1e-9)
+          and abs(f["drifts"] - (0.5 * (v[1] + v[2]) - v[0]) / seconds / t3.G) < 1e-9 * max(abs(f["drifts"]), 1e-9) and abs(f["drifts"]) > 1e-4, f"steer {f['steer']:+.4f} g, drift {f['drifts']:+.4f} g")
+
+
 def both_ways(name, medium="air", cells=12.0):
     """(the half machine across its mirror, the same machine built whole), in boxes that are each other's half."""
     D = w3.halved(t3.begin(name, best=True))
