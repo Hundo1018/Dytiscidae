@@ -43,8 +43,9 @@ _LIBS = {}
 
 
 def lib(defines=()):
-    """surf3.h by g++ (flow3.h comes with it), plain numbers (PACK=0)."""
-    defines = tuple(defines)
+    """surf3.h by g++ (flow3.h comes with it), plain numbers (PACK=0).  ``SURF3_DEFINES`` in the environment: switches for every tank that is
+    built, beside its own (`-DSURF3_WHOLE_WEIGHT`: all the bars once more under another way of weighing a face node, without touching them)."""
+    defines = tuple(defines) + tuple(os.environ.get("SURF3_DEFINES", "").split())
     if defines in _LIBS:
         return _LIBS[defines]
     src = (HERE / "surf3.h").read_text() + (HERE / "flow3.h").read_text()
