@@ -55,7 +55,9 @@ HALF["leave"], STEEP["leave"] = 1.0, 4.0
 # cannot hold itself and go where it is sent has not been asked to fly).  ``aloft``: the share of its free flight before it turned over or
 # left its height upward, and nothing if it sank a wing length; it counts as the weights do, half the flight being no flight.  ``steer``: how fast it gains speed towards where it is
 # sent, in g, by two flights from one state that are sent opposite ways (`sent`); half of what the lift leant as far as it may lean gives counts half.
-# All four numbers are typed: there is no flown design yet to set them by (docs/CHOICES_3D_2612.md).
+# All four numbers are typed (docs/CHOICES_3D_2612.md).  ``steer``'s half goes with how far a machine may lean when it is sent (`FLOWN`'s ``most``, 0.2 rad): that
+# is how hard it is told to go, the task's own, and what is read goes with it (hawkmoth start, 12 cells: 0.043, 0.087, 0.177 g at 0.1, 0.2, 0.4 rad;
+# the alcid's 0.067, 0.110, 0.157, its drives at the end of their reach: at 0.4 the two change places.  RESULT_STEER3.md).
 HALF["aloft"], STEEP["aloft"] = 0.5, 4.0
 HALF["steer"], STEEP["steer"] = 0.5 * float(np.tan(0.2)), 1.0
 # The two numbers of a swimming machine that is told something (`swum`), g.  What counts half: the median of the starts that answer at all, as
@@ -71,8 +73,9 @@ HALF["veer"], STEEP["veer"] = 0.0011, 1.0
 # a machine built as a half read otherwise than the same one built whole (12 cells: the butterfly's lift by 5 to 13 %, its drives' power by 54 to
 # 65 %, the hawkmoth's by 15 %; RESULT_WHOLE3.md).  Typed: a name.  A row without it is not ranked with ones that have it (`evolve3.stale`).
 CONTACT = "a mirror pushes as its image"
-FLOWN = dict(shift=0.1, more=0.1,                                    # radians the flaps' middle is shifted by and the share they are widened by, held, to see which way and how hard each turns and lifts this machine (as `attitude3.SHIFT`, `MORE`: typed)
-             told=((0.5, 1.0, 2.0), (2.5, 3.0, 4.0)),                # beats after the hover: (asked by, read from, to) for the shift, and for the widening
+FLOWN = dict(shift=0.1, more=0.1,                                    # radians the flaps' middle is shifted by, held, to see which way and how hard that turns this machine (as `attitude3.SHIFT`: typed); the least share its flaps are widened or narrowed by to see what that lifts, where it carries itself nearly as it is (`MORE`: typed)
+             told=((0.5, 1.0, 2.0), (2.5, 3.0, 4.0), 4.5),           # beats after the hover: (asked by, read from, to) for the widening, and for the shift on top of it; and by when it stands as it is in trim, still held
+             least=-1.0,                                             # the narrowest its flaps may go: none at all.  Not a choice: until 2026-12-29 it was `most`'s 0.3 the other way, and 113 of round 0's 176 designs flew with their flaps at that end for more than half the flight, lifting 1.6 times their weight (median) and rising throughout (RESULT_STEER3.md)
              go=5.0, hold=3.0, send=5.0,                             # let go after so many beats; left to hold itself for so many; each sending so many
              band=0.1, follow=8.0,                                   # how fast it is meant to answer, a share of its beat's frequency (the genome's to change: `design.steer`); its drives go to what is asked in an eighth of a beat
              most=(0.3, 0.3, 0.2),                                   # the furthest shift (radians: `attitude3.TRIM`), widening, and pitch it may want (radians): typed
@@ -368,37 +371,58 @@ def ledger(R, d, beats, end, since=0):
     return dict(work=(spent / handed - 1.0) if handed > 0 else None, outside=float(S[:, 2].sum()), solver=float(S[:-1, 10].max()))
 
 
-def sent(v, seconds):
+def sent(v, seconds, weighed=True):
     """How a machine went where it was sent, in g.  ``v``: its speed along the way it is sent, before it is sent, after ``seconds`` of being
     sent that way, and after as long of being sent the opposite way *from the same state* (`evaluate3.Kept`).  Half the difference of the
     two is what the telling did; their mean less the speed before is what the machine did whatever it was told (a drift, a fall, a climb
     it cannot stop).  The answer counts by the share of the motion that the telling chose: a machine that takes no notice has no
     difference and gets nothing, exactly; one that answers while it runs away gets little.  (Until 2026-12-27 the two sendings followed
-    one another in one flight, and a machine nearing its top speed one way read as steering: PREREG_RUN2.md.)"""
+    one another in one flight, and a machine nearing its top speed one way read as steering: PREREG_RUN2.md.)
+
+    ``weighed`` False: the answer alone.  For a machine let go in air (`flown`) since 2026-12-29: it is sent three beats after it is let
+    go, while it still swings from that (in the hold's last beat the speed ahead of round 0's 78 pitching machines changed by 0.058 m/s,
+    median, against an answer of 0.088), so the drift is where in the swing it was sent: the hawkmoth start at 12 cells, held four beats
+    longer, drifted +0.127 m/s for -0.127 with the same answer (0.095), and the starts read twice at 48 cells differed by up to 2.2 times
+    in the weighed number and 1.4 times in the answer.  What the telling did is the difference of two flights from one state and has the
+    swing in neither half; a machine that runs away is told by ``aloft``, which the number waits on.  A swim is told from a motion that
+    has settled (`swum`): there the telling chose 0.90 of the motion (median of 176) and the weighing stays (RESULT_STEER3.md)."""
     answer, drift = 0.5 * (v[1] - v[2]), 0.5 * (v[1] + v[2]) - v[0]
+    if not weighed:
+        return float(answer / seconds / G)
     return float(answer / seconds / G * abs(answer) / (abs(answer) + abs(drift))) if abs(answer) + abs(drift) > 0 else 0.0
+
+
+def drifted(v, seconds):
+    """What a machine did whatever it was told, in g: the mean of its two speeds after, less its speed before (`sent`)."""
+    return float((0.5 * (v[1] + v[2]) - v[0]) / seconds / G)
 
 
 def flown(R, every, designs, k, rows, band=None):
     """The machines of a run in air, after each has hovered ``k`` beats held: what it takes to hold them is read of each, then each is let go
     with its attitude free and sent one way, and from the same state the opposite way.  A list of dicts, a machine each:
 
-    still held (beats counted from the hover's end, each machine's own):
-      the flaps' middle is shifted by `FLOWN`'s ``shift`` and the moment about y read over a beat: ``turns`` N m a radian; the flaps are
-      widened by ``more`` and the force along its own up read: ``lifts`` N for flaps twice as wide.  ``sure``: the shift's moment over the
-      scatter of the hover's own beats; under `FLOWN`'s ``sure`` the machine has no hold on its pitch, and is flown without one.
+    still held (beats counted from the hover's end, each machine's own; `FLOWN`'s ``told``):
+      the flaps are widened or narrowed to where the machine would carry itself and no more if its lift went by the square of its stroke
+      (``tried``; by `FLOWN`'s ``more`` at the least) and the force along its own up read over a beat: ``lifts`` N for flaps twice as wide,
+      between that and the hover; on top of that the flaps' middle is shifted by ``shift`` and the moment about y read: ``turns`` N m a
+      radian.  ``sure``: the shift's moment over the scatter of the hover's own beats; under `FLOWN`'s ``sure`` the machine has no hold on
+      its pitch, and is flown without one.  ``trim``: the shift at which nothing pitches it about its centre of mass, and the widening at
+      which its lift is its weight, by those two; it is brought there over half a beat and stands there for half a beat before it is let go.
+      (Until 2026-12-29 the widening was read ten parts in a hundred wider than the hover, after the shift, the flaps went back to where
+      they began, and the trim was asked for at the step the machine was let go: a third narrower all at once, for most.)
     let go (`machine3.Batch.free` with its turn about y, where its images leave it one; its weight against its own up, as `attitude3`):
       the rule of `steer` in flow3.h, its gains from what was read: pitch and its rate so that an error dies away at ``band`` of the beat's
       frequency, critically damped, by the machine's own moment of inertia; the upward speed as fast, the speed ahead a quarter of that;
-      each works from where the machine is in trim (``trim``: the shift at which nothing pitches it about its centre of mass, the
-      widening at which its lift is its weight), no further than the drives may go.
+      each works from where the machine is in trim, no further than the drives may go: the flaps no wider than ``most`` has it and no
+      narrower than ``least``.
       It holds itself for ``hold`` beats and is sent ahead (or upward, if it has no hold on its pitch) for ``send`` beats; then the whole
       run is brought back to where the first machine was sent (`evaluate3.Kept`) and each is sent the opposite way as long.
     ``aloft``: the lesser of the two flights' shares of their beats before the machine had left what it was told to keep, and nothing if
     it sank a wing length in either: its height by a wing length upward (one that is sent up and down: until it is sent, and where it
     stood fore and aft throughout), or its pitch by more than the lean at which the most lift it has no longer carries its weight
     (``lean_most``: arccos of weight over the hover's lift with the flaps as wide as they may go, by ``lifts``).
-    ``steer``: `sent` of its speed before, sent one way and sent the other; None unless it stayed aloft to the end of both.
+    ``steer``: what the telling did (`sent`, the answer alone), in g; None unless it stayed aloft to the end of both.  ``drifts``: what
+    it did whatever it was told (`drifted`), in g, told beside it and not weighed into it.
     ``went``: where each flight ended, (the way it was sent, up) in wing lengths from where it was let go.  ``_one``: the first flight's
     looks from where the two part (steps, `Batch.going`, `Batch.stands`), which the run itself no longer holds."""
     import attitude3 as a3
@@ -407,48 +431,60 @@ def flown(R, every, designs, k, rows, band=None):
     at = lambda d, beats: t0 + R.own(d, beats)
     then, marks, out, ups = {}, [], [dict() for _ in range(n)], np.zeros((n, 3))
     base = [(R.reading(d, 1.0, float(k))["force"], twist(R, d, 1.0, float(k))[1]) for d in every]
+    (ask1, t1, t2), (ask2, u1, u2), by = F["told"]
+    tried = {}
     for d in every:
         ups[d] = base[d][0] / max(np.linalg.norm(base[d][0]), 1e-30)
-        for (ask, t1, t2), (s, m) in zip(F["told"], ((F["shift"], 0.0), (0.0, F["more"]))):
-            first = ask - 0.5
-            for j in range(1, 9):                                   # asked for over half a beat, in eight parts, so that nothing jumps
-                was = (F["shift"], 0.0) if (s, m) == (0.0, F["more"]) else (0.0, 0.0)
-                v = tuple(w + (x - w) * j / 8 for w, x in zip(was, (s, m)))
-                then.setdefault(at(d, first + 0.5 * j / 8), []).append(lambda d=d, v=v: R.B.ask(d, *v))
-            marks += [*R.span(d, t2 - t1, t2, t0)]
-        for j in range(1, 9):
-            then.setdefault(at(d, F["told"][1][2] + 0.5 * j / 8), []).append(lambda d=d, j=j: R.B.ask(d, 0.0, F["more"] * (1 - j / 8)))
+        # the widening it is tried at: where it would carry itself and no more if its lift went by the square of its stroke, so that what a
+        # widening does is read over the range it will be flown in, not ten parts in a hundred from a hover at twice its weight
+        want = float(np.sqrt(weight(designs[d]) / max(float(np.dot(base[d][0], ups[d])), 1e-30)) - 1.0)
+        tried[d] = float(min(want if abs(want) >= F["more"] else np.copysign(F["more"], want if want != 0 else 1.0), F["most"][1]))
+        for j in range(1, 9):                                       # asked for over half a beat, in eight parts, so that nothing jumps
+            then.setdefault(at(d, ask1 - 0.5 + 0.5 * j / 8), []).append(lambda d=d, j=j: R.B.ask(d, 0.0, tried[d] * j / 8))
+            then.setdefault(at(d, ask2 - 0.5 + 0.5 * j / 8), []).append(lambda d=d, j=j: R.B.ask(d, F["shift"] * j / 8, tried[d]))
+            then.setdefault(at(d, u2 + (by - u2) * j / 8), []).append(lambda d=d, j=j: R.B.ask(d, F["shift"] + (out[d]["trim"][0] - F["shift"]) * j / 8, tried[d] + (out[d]["trim"][1] - tried[d]) * j / 8))
+        marks += [*R.span(d, t2 - t1, t2, t0), *R.span(d, u2 - u1, u2, t0)]
+        then.setdefault(at(d, u2), []).insert(0, lambda d=d: read(d))
         marks += [m for e in (a, b) for m in R.span(d, 1.0, e, t0)]
 
-    def let(d):
-        D = designs[d]
-        dx, dt, rho = d3.units(D, "air", R.cells, R.T[d])
-        q, f = out[d], 1.0 / (R.T[d] * dt)
-        (ask, t1, t2), (_, u1, u2) = F["told"]
-        q["turns"] = float((twist(R, d, t2 - t1, t2, t0)[1] - base[d][1]) / F["shift"])
-        q["lifts"] = float(np.dot(R.reading(d, u2 - u1, u2, t0)["force"] - base[d][0], ups[d]) / F["more"])
+    def read(d):
+        """What was read of machine ``d`` while it was held and told, and where it is in trim by that: it is brought there before it is let go."""
+        import attitude3 as a3
+        D, q = designs[d], out[d]
+        F1, M1 = R.reading(d, t2 - t1, t2, t0)["force"], twist(R, d, t2 - t1, t2, t0)[1]
+        F2, M2 = R.reading(d, u2 - u1, u2, t0)["force"], twist(R, d, u2 - u1, u2, t0)[1]
+        lift0, lift1 = float(np.dot(base[d][0], ups[d])), float(np.dot(F1, ups[d]))
+        q["tried"], q["lifted"] = tried[d], [lift0, lift1, float(np.dot(F2, ups[d]))]
+        q["turns"] = float((M2 - M1) / F["shift"])
+        q["lifts"] = float((lift1 - lift0) / tried[d])
         each = (rows[d].get("air") or {}).get("each") or {}
         since = int(((rows[d].get("air") or {}).get("told") or {}).get("since") or 0)
         wide = float(np.std(np.array(each["moment"])[since:, 1])) if each.get("moment") is not None and len(each["moment"]) - since >= 2 else 0.0
         q["sure"] = float(abs(q["turns"]) * F["shift"] / max(wide, 1e-30))
         may = "mirror-y" in D.kind and not any(w in D.kind for w in ("mirror-x", "mirror-z", "turn"))
         q["pitches"] = bool(may and q["sure"] >= F["sure"])
+        # where it is in trim: the widening at which its lift is its weight, by the line through what it lifted as it hovered and as it was
+        # tried; and the shift at which nothing pitches it about its centre of mass, as it stood at the widening it was tried at
+        about = M1 - float(np.cross(a3.mass(D)[1], F1)[1])
+        q["trim"] = [float(np.clip(-about / q["turns"], -F["most"][0], F["most"][0])) if q["pitches"] else 0.0,
+                     float(np.clip((weight(D) - lift0) / q["lifts"], F["least"], F["most"][1])) if abs(q["lifts"]) > 1e-3 * weight(D) else 0.0]
+
+    def let(d):
+        D = designs[d]
+        dx, dt, rho = d3.units(D, "air", R.cells, R.T[d])
+        q, f = out[d], 1.0 / (R.T[d] * dt)
+        may = "mirror-y" in D.kind and not any(w in D.kind for w in ("mirror-x", "mirror-z", "turn"))
         m, _, inertia = a3.mass(D)
         w = 2 * np.pi * (band[d] if band is not None else F["band"]) * f
         kp, kr = (-inertia * w * w / q["turns"], -2 * inertia * w / q["turns"]) if q["pitches"] else (0.0, 0.0)
         lift = -(m * w / q["lifts"]) if abs(q["lifts"]) > 1e-3 * weight(D) else 0.0
-        # where it is in trim: the widening at which its lift is its weight, and the shift at which nothing pitches it about its centre of mass
-        centre = a3.mass(D)[1]
-        about = base[d][1] - float(np.cross(centre, base[d][0])[1])
-        trim = (float(np.clip(-about / q["turns"], -F["most"][0], F["most"][0])) if q["pitches"] else 0.0,
-                float(np.clip((weight(D) - float(np.dot(base[d][0], ups[d]))) / q["lifts"], -F["most"][1], F["most"][1])) if abs(q["lifts"]) > 1e-3 * weight(D) else 0.0)
-        q["trim"] = list(trim)
+        trim = tuple(q["trim"])
         q["gains"] = dict(pitch=float(kp), rate=float(kr), lean=float(-(0.25 * w / G)), lift=float(lift))
         mass, pull, down = np.zeros(n), np.zeros((n, 3)), np.zeros((n, 3))
         mass[d], pull[d], down[d] = weight(D) / G - d3.RHO["air"] * 4 / 3 * np.pi * np.prod(D.body) * D.size ** 3, -ups[d] * weight(D), -ups[d] * G
-        R.B.ask(d, 0.0, 0.0)
+        R.B.ask(d, *trim)                                           # (where it has stood since `told`'s last beat: nothing jumps as it is let go)
         R.free(mass, axes=(1, 0, 1) if may else (1, 1, 1), pull=pull, only=(d,), turn=(0, 1, 0) if may else (0, 0, 0), weight=down)
-        q["steers"] = dict(pitch=kp, rate=kr / dt, lean=q["gains"]["lean"] * dx / dt if q["pitches"] else 0.0, lift=lift * dx / dt, follow=F["follow"] / float(R.T[d]), most=F["most"], trim=trim, beat=float(R.T[d]))
+        q["steers"] = dict(pitch=kp, rate=kr / dt, lean=q["gains"]["lean"] * dx / dt if q["pitches"] else 0.0, lift=lift * dx / dt, follow=F["follow"] / float(R.T[d]), most=F["most"], trim=trim, beat=float(R.T[d]), least=F["least"])
         R.B.steer(d, **q["steers"])
 
     def send(d, sign):
@@ -500,7 +536,8 @@ def flown(R, every, designs, k, rows, band=None):
         q["pitch"], q["sank"], q["rose"], q["asked"] = leant, sank, rose, asked
         v = [float(flights[0]["pace"][d][0] @ to), float(flights[0]["pace"][d][1] @ to), float(flights[1]["pace"][d][1] @ to)]
         q["paces"] = v
-        q["steer"] = sent(v, F["send"] * R.T[d] * dt) if q["aloft"] >= 1.0 else None
+        q["steer"] = sent(v, F["send"] * R.T[d] * dt, weighed=False) if q["aloft"] >= 1.0 else None
+        q["drifts"] = drifted(v, F["send"] * R.T[d] * dt)
         one = flights[0]
         q["_one"] = dict(steps=one["steps"][one["after"]].astype(np.float32), gone=one["gone"][one["after"]][:, d].astype(np.float32), stood=one["stood"][one["after"]][:, d].astype(np.float32))
         q.pop("steers")

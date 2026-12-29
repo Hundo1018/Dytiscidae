@@ -124,6 +124,18 @@ def from_tiles(raw, L, pack):
     return t.reshape(L.nz, L.ny, L.nx, 10, 4, 8, 8).transpose(0, 4, 1, 5, 2, 6, 3).reshape(4 * L.nz, 8 * L.ny, 8 * L.nx, 10)[:L.NZ, :L.NY, :L.NX]
 
 
+
+def host():
+    """What the processor here can do, as the kernel built for it depends on it: `-march=native` writes instructions another processor
+    may not have, and a session's worker can move to another host with the temporary folder kept.  2026-12-29: a kernel built before such a
+    move stopped every run that loaded it with an illegal instruction and no message, so what was built for is part of the file's name."""
+    try:
+        flags = next(v for v in Path("/proc/cpuinfo").read_text().splitlines() if v.startswith("flags"))
+    except (OSError, StopIteration):
+        import platform
+        flags = platform.processor() or platform.machine()
+    return hashlib.sha256(flags.encode()).hexdigest()[:8]
+
 class Cpu:
     """`flow3.h` by g++, called through ctypes; arrays are numpy's."""
     name = "cpu"
@@ -133,7 +145,7 @@ class Cpu:
         self.sheets, defines = sheets, (*defines, f"-DSHEETS={sheets}")
         src = "".join((HERE / n).read_text() for n in sources)
         flags = ["-std=c++17", "-O3", "-march=native", "-ffast-math", "-fno-unsafe-math-optimizations", "-fopenmp", "-shared", "-fPIC", f"-DPACK={pack}", *defines]
-        tag = hashlib.sha256((src + str(flags)).encode()).hexdigest()[:16]
+        tag = hashlib.sha256((src + str(flags) + host()).encode()).hexdigest()[:16]
         so = Path(os.environ.get("FLOW3_CACHE", tempfile.gettempdir())) / f"{Path(sources[0]).stem}_{pack}_{tag}.so"
         if not so.exists():
             with tempfile.TemporaryDirectory() as d:

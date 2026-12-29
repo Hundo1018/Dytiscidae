@@ -49,7 +49,7 @@ def lib(defines=()):
         return _LIBS[defines]
     src = (HERE / "surf3.h").read_text() + (HERE / "flow3.h").read_text()
     flags = ["-std=c++17", "-O3", "-march=native", "-ffast-math", "-fno-unsafe-math-optimizations", "-fopenmp", "-shared", "-fPIC", "-DPACK=0", *defines]
-    tag = hashlib.sha256((src + str(flags)).encode()).hexdigest()[:16]
+    tag = hashlib.sha256((src + str(flags) + f3.host()).encode()).hexdigest()[:16]
     so = Path(os.environ.get("FLOW3_CACHE", tempfile.gettempdir())) / f"surf3_{tag}.so"
     if not so.exists():
         with tempfile.TemporaryDirectory() as d:

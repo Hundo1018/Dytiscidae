@@ -189,7 +189,7 @@ HD void sea_turning(const float* q, float* B, const float* sn, const i64* o, con
         last[6 + c] = sum; last[9 + c] = bo[6 + c];
         if (since < 0.5f) {                                    // let go at the velocities it has; its weight pulls from this step on
             B[11 + c] += q[4 + c] * per * q[7 + c];
-            B[23 + c] = q[12 + c] * (float)(I0[c][0] * v0[3] + I0[c][1] * v0[4] + I0[c][2] * v0[5] + fr[c]);
+            B[23 + c] = q[12 + c] * (float)(I0[c][0] * v0[3] + I0[c][1] * v0[4] + I0[c][2] * v0[5] + fr[c] + B[23 + c]);      // (and what its sheets have of moment of momentum)
         }
         else B[23 + c] = q[12 + c] * (float)(B[23 + c] - (since > 1.5f ? took : 0.0) + keep[15 + c] + fr[c]);
     }
@@ -273,7 +273,7 @@ HD void sea_ride(const Level& L, const Sym& Y, const char* air, const float* q, 
                 r[c] = (float)((double)(sum - last[c]) / QF);
                 float took = r[c] + RATIO * (float)((double)(bo[3 + c] - last[3 + c]) / QF);
                 last[c] = sum; last[3 + c] = bo[3 + c];
-                if (since < 0.5f) { B[11 + c] = q[4 + c] * per * q[11] * B[3 + c]; continue; }       // let go at the velocity it has
+                if (since < 0.5f) { B[11 + c] = q[4 + c] * (per * q[11] * B[3 + c] + B[11 + c]); continue; }       // let go at the velocity it has, owing what its sheets have (`Batch.free`; flow3.h, `body_step`)
                 B[11 + c] = q[4 + c] * (B[11 + c] - (since > 1.5f ? took : 0.0f) + keep[6 + c] + per * q[7 + c]);
             }
             if (turn) sea_turning(q, B, sn, o, bo, last, sums, grav, keep, told, acc, f, r, since);

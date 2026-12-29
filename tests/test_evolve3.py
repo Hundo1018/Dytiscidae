@@ -87,6 +87,9 @@ def test_a_machine_is_steered_only_by_what_it_does_because_it_was_told():
           abs(a - 1.0 / T / t3.G) < 1e-12 and abs(t3.sent([0.0, -1.0, 1.0], T) + a) < 1e-12, f"{a:.3f} g")
     check("one that answers as much but runs on as fast whatever it is told counts half of that: half of its motion was its own",
           abs(t3.sent([0.0, 2.0, 0.0], T) - 0.5 * a) < 1e-12 and 0 < t3.sent([0.0, 5.0, 4.0], T) < 0.1 * a, f"{t3.sent([0.0, 2.0, 0.0], T):.3f} and {t3.sent([0.0, 5.0, 4.0], T):.3f} g")
+    check("the answer alone (a machine let go in air, which is sent while it still swings from that): the same for one that runs on as fast whatever it is told; nothing, still, for one that takes no notice; and what it did whatever it was told is told beside it",
+          abs(t3.sent([0.0, 2.0, 0.0], T, weighed=False) - a) < 1e-12 and abs(t3.sent([0.0, 5.0, 3.0], T, weighed=False) - a) < 1e-12 and t3.sent([0.3, 2.0, 2.0], T, weighed=False) == 0.0
+          and abs(t3.drifted([0.0, 2.0, 0.0], T) - a) < 1e-12 and t3.drifted([1.0, 2.0, 0.0], T) == 0.0, f"{t3.sent([0.0, 5.0, 3.0], T, weighed=False):.3f} g; drift {t3.drifted([0.0, 5.0, 3.0], T):.3f} g")
     five = dict(zip(t3.FIVE, (1.5, 0.3, 0.5, 0.05, 1.0)))
     plain, best, none, half = t3.worth(dict(five)), t3.worth(dict(five, aloft=1.0, steer=0.3)), t3.worth(dict(five, aloft=1.0, steer=None)), t3.worth(dict(five, aloft=0.5, steer=None))
     check("a design that was flown free counts for how long it stayed aloft and for how it was steered: steered beats aloft and not steered, which beats one that came down half way; "
