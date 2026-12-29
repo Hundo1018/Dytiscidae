@@ -9,7 +9,8 @@ before a paid search (MODAL.md, 11), where storing a state has its own code.  ``
 genes set to V, as `draw_flown.py` takes it (0: its speed in air; a start that does not hold itself aloft has no reading in air).
 
 Exit status 0 only if no reading is other than 0.0 or None, at least one machine was aloft and read 0.0 for its steering, and at least one
-swam and read 0.0 for both of what it was told in water.
+swam and read 0.0 for both of what it was told in water.  Where the search runs its sided designs built whole as well (`evolve3.WHOLE`), so
+does this, and at least one machine built whole has to have flown and read 0.0 for its side, and one swum and read 0.0 for its turn.
 """
 from __future__ import annotations
 
@@ -37,28 +38,33 @@ def one(n):
 
 def verdict(rows):
     """(passed, why): by the rule in this file's head."""
-    read = [(r["name"], k, v) for r in rows for k, v in (("steer", r["steer"]), ("faster", r["faster"]), ("veer", r["veer"]))]
+    read = [(r["name"], k, r.get(k)) for r in rows for k in ("steer", "faster", "veer", "side", "turn")]
     off = [f"{n} {k} {v!r}" for n, k, v in read if v is not None and v != 0.0]
     flown = sum(r["steer"] == 0.0 and (r["aloft"] or 0.0) >= 1.0 for r in rows)
     swum = sum(r["faster"] == 0.0 and r["veer"] in (0.0, None) for r in rows)
+    whole = sum(r.get("side") == 0.0 for r in rows), sum(r.get("turn") == 0.0 for r in rows)
     if off:
         return False, "read something with the telling left out: " + ", ".join(off)
     if not flown or not swum:
         return False, f"nothing to judge by: {flown} aloft and read, {swum} swimming and read"
-    return True, f"{flown} flown and {swum} swum read exactly nothing"
+    if any("side" in r for r in rows) and not all(whole):          # machines were to be run built whole as well (`trial` with ``whole``): one at least has to have flown so, and one swum
+        return False, f"nothing to judge the machines built whole by: {whole[0]} flown and read, {whole[1]} swum and read"
+    return True, f"{flown} flown and {swum} swum read exactly nothing" + (f"; built whole, {whole[0]} flown and {whole[1]} swum" if any("side" in r for r in rows) else "")
 
 
 def main(out, cells=12.0, names="hawkmoth@0:-1.5,bat@0:1.5,manta"):
     t3.FLOWN["heed"], t3.SWUM["heed"] = 0.0, 0.0
-    b = t3.ready()
+    whole = bool(v3.WHOLE)                                          # as the search runs its trial
+    b = t3.ready(sheets=4 if whole else 2)
     names = names.split(",")
     t0 = time.time()
-    T = t3.trial([one(n) for n in names], b, cells=float(cells), parts=("air", "water"), beats=v3.BEATS, settle=v3.SETTLE, steer=True, say=True)
-    rows = [dict(name=n, aloft=q.get("aloft"), steer=q.get("steer"), speed=q.get("speed"), faster=(q.get("swum") or {}).get("faster"), veer=(q.get("swum") or {}).get("veer")) for n, q in zip(names, T)]
+    T = t3.trial([one(n) for n in names], b, cells=float(cells), parts=("air", "water"), beats=v3.BEATS, settle=v3.SETTLE, steer=True, say=True, whole=whole)
+    rows = [dict(name=n, aloft=q.get("aloft"), steer=q.get("steer"), speed=q.get("speed"), faster=(q.get("swum") or {}).get("faster"), veer=(q.get("swum") or {}).get("veer"),
+                 **(dict(side=(q.get("whole") or {}).get("veer"), turn=(q.get("swum_whole") or {}).get("turn")) if whole else {})) for n, q in zip(names, T)]
     ok, why = verdict(rows)
     Path(out).write_text(json.dumps(dict(rows=rows, passed=ok, why=why, read=dict(cells=float(cells), backend=getattr(b, "name", "cpu"), made=t3.made()), seconds=time.time() - t0), default=float))
     for r in rows:
-        print(f"{r['name']:18s} aloft {r['aloft']}  steer {r['steer']!r}  speed {r['speed']}  faster {r['faster']!r}  veer {r['veer']!r}", flush=True)
+        print(f"{r['name']:18s} aloft {r['aloft']}  steer {r['steer']!r}  speed {r['speed']}  faster {r['faster']!r}  veer {r['veer']!r}" + (f"  side {r['side']!r}  turn {r['turn']!r}" if whole else ""), flush=True)
     print(("passed: " if ok else "NOT passed: ") + why, flush=True)
     return 0 if ok else 1
 

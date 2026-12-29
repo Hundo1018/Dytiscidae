@@ -125,8 +125,8 @@ the hawkmoth's by 15 %. Neither contact is known to be the right one. Until 48 c
 
 ## Not done
 
-No free roll or yaw; no water; one grid; no run on a card (the kernel's text changed, so `known3` has to be passed again before a paid run);
-shifts read for longer than eight beats.
+(As of 2026-12-28.  Free roll and yaw, and water, are in the section of 2026-12-29 at the end.)  One grid; no run on a card (the kernel's
+text changed, so `known3` has to be passed again before a paid run); shifts read for longer than eight beats.
 
 ## What the main line ran again before taking this in (2026-12-28)
 
@@ -295,3 +295,111 @@ over beats 3 and 4 the delfly's 0.3 % less: two starts, two or three beats, the 
 
 The user's word: the bar was wrong and does not block the search. What follows from the scatter for the search itself is in
 `RESULT_OBSERVE3.md` (the shape step takes a change only beyond its beats' scatter) and `PREREG_ROUND0.md`.
+
+## Let go about every axis (2026-12-29)
+
+Item 3 of the plan.  All on the processor at 12 cells a wing length; nothing was paid for.  12 cells is the rehearsal grid: the numbers
+say whether the reading is sound, not what a machine can do.  Rows and looks: `/home/claude/results/whole_flown/` (not in the repository).
+
+### What was looked up first, and what was taken
+
+The problem: a body with two flapping sides, free in six ways, has to hold itself and go where it is told, by what it can do to its
+strokes.  How that is done:
+
+| way | what it is | here |
+|---|---|---|
+| an angle for each axis, each with its own loop, and a table of which stroke change turns which way (RoboBee: roll by flapping wider on one side, pitch by shifting the stroke's middle, yaw by a split cycle; Ma, Chirarattananon, Fuller & Wood 2013. DelFly Nimble: Karasek et al. 2018) | the plainest; three angles go wrong together when the machine has turned far about its up | the two stroke changes are the ones the machine already has; taken for those |
+| holding which way the lift points and leaving the turn about it alone (reduced attitude: Lee, Leok & McClamroch 2010; Brescianini, Hehn & D'Andrea 2013) | a lean is a vector in the world, so it stays right whichever way the machine heads | taken for what is held: the first controlled flapping flights also left yaw alone (Ma et al. 2013) |
+| a linear model of the machine read from flights, and its best gains (LQR) | needs a model that foretells a flight | not taken: fitted to 8 beats of round 0's flights it did not foretell the second flight (2026-12-29, item 1) |
+| a learned policy | | not taken: the project's earlier one, 1,627 promotions, none past two stages |
+
+No library does this inside the solver's own step, and what is written is some twenty lines of `steer` in `flow3.h`.  Yaw is left to the
+machine: flapping wings damp a turn about the stroke's axis by themselves (Hedrick, Cheng & Deng 2009), and held, shifting the strokes'
+middles apart gave a yaw that settled within eight beats for one start of nine (above).
+
+### What was built
+
+- `steer` of `flow3.h`: pitch and roll are how far the machine's own up leans the way it heads and to the side of that.  What it wants is a
+  lean in the world, towards ahead and towards the side as they were when it was let go.  Roll is held by one side's flaps wider and the
+  other's narrower (`B[99]`), with gains by the same rule as the pitch's: the machine's own moment of inertia about the way ahead
+  (`whole3.inertia`), the moment a tenth of widening apart gives (read of the machine itself, held), and the same share of the beat's frequency.
+- `trial3.flown(..., whole=True)`: the flight reading on a machine built whole.  Its roll is read first; then the run is put back to where
+  the hover ended, and from there on it is told, brought to trim and let go at the very steps its half is, along every axis and about every
+  axis.  From one state it is sent ahead and back (`steer`) and to one side and the other (`veer`).
+- `trial3.swum(..., whole=True)`: a third pair of swims, the sides' flaps widened apart; the machine free to turn about z (`turn`, `headed`).
+- `trial3.trial(..., whole=True)` and `evolve3.WHOLE`: every design with a left and a right side is run once more built whole, in air if its
+  half held its pitch and stayed aloft, in water if its half swam.  `side` and `turn` count in `worth` (below).
+
+### Three things that were wrong, found on the way
+
+1. **The body's inertia about x and z.**  `evaluate3.Run.free` made them with the body's lean taken for radians (it is kept in degrees),
+   and with no product of inertia between the two.  No reading was touched: nothing had been let turn about any axis but y, whose moment
+   the lean leaves as it is.  The kernel now takes the body's own three moments and its lean (`leant`, `q[40]`).
+2. **What the rig left behind** (CLAUDE.md, measurement rule 14, a second time).  At first the sides were told apart after the shift and
+   brought back half a beat before the machine was let go.  The dragonfly start, sent to one side and to the other, then went 0.086 and
+   0.044 m/s to the same side: a drift of 0.094 g beside an answer of 0.029.  With the run put back to where the hover ended, so that what
+   is let go has never had its sides told apart, the same start goes +0.0444 and -0.0444 m/s and drifts 0.00001 g.  Taking the cause away
+   took the effect away (rule 13).  The alcid's drift went from 0.013 to 0.0003 g, the hawkmoth's from 0.0002 to 0.00005.
+3. **The count of moment of momentum drifts about the up.**  In a vacuum, with the sides told apart as far as they go, what the whole
+   machine has about its up drifts by 2.5 % of the wings' swing a beat (1.9 % at 24 cells).  It is the sheets' own step: its forces turn
+   nothing about where the points come to stand, and with x(new) = x(old) + v(new) the sum of m x cross v then changes by m v(new) cross
+   v(old) a step.  Summed over the second beat that is +1.22 where the count drifted +1.14.  The body is given what the forces turn, not
+   that.  It is nothing for a machine whose sides do the same; it is not mended, and a paid reading of a hard turn about the up carries it.
+
+### The known answer: a whole machine sent ahead is its half
+
+A machine built whole, free about every axis and with nothing to keep its sides alike, sent ahead and back, against the same start flown
+as a half against its mirror (hover 10 beats, held 3, sent 5; 12 cells):
+
+| start | `steer` whole, g | `steer` half, g | drift ahead whole / half, g | `veer`, g | to either side, m/s | drift to the side, g | up leant at most, rad | headed off at most, rad |
+|---|---|---|---|---|---|---|---|---|
+| hawkmoth | 0.087206 | 0.087202 | -0.08865 / -0.08864 | 0.0675 | +0.0804, -0.0802 | 0.00005 | 0.252 | 0.027 |
+| alcid | 0.109690 | 0.109688 | -0.09638 / -0.09687 | 0.1025 | +0.0934, -0.0930 | 0.00027 | 0.211 | 0.192 |
+| dragonfly | 0.087518 | 0.087516 | -0.07520 / -0.07521 | 0.0623 | +0.0444, -0.0444 | 0.00001 | 0.258 | 0.252 |
+
+- Sent ahead, the whole machine reads what its half reads, to the fourth figure.  Its roll and its heading are free, and it does not use them.
+- Sent to a side it goes to that side, and to the other as fast: a machine whose sides are each other's image has nothing to drift to a
+  side by, and it drifts by 0.3 % of its answer at most.  That is a null the pair ahead has not got.
+- Which way it heads is left alone.  The hawkmoth stays within 0.03 rad of where it headed; the alcid and the dragonfly, whose widened
+  side also pushes it round (their `yaws_with`), turn 0.19 and 0.25 rad in eight beats while sent to a side.  They still go where they
+  were sent, because what they want is a lean in the world.
+- Flown deaf, the four flights are one flight and `steer` and `veer` read exactly 0.0 (`tests/test_turn3.py`).
+
+### The eleven starts through the search's own trial
+
+`whole3.py trial` (12 cells; rows `results/whole_trial/starts_{A,B}.json`, not in the repository): each start as the search reads it,
+and every start with a left and a right side run once more built whole, in air if its half stayed aloft and in water if it swam.
+The seconds are on two cores shared by two or three jobs: compare them with each other, not with anything else.
+
+| start | left and right | aloft | `steer`, g | `side`, g | `faster`, g | `veer`, g | `turn`, g | `worth` as stored | seconds: air half / whole, water half / whole |
+|---|---|---|---|---|---|---|---|---|---|
+| hawkmoth | yes | 1.00 | 0.0872 | 0.0675 | 0.0011 | 0.0016 | 0.0057 | 0.471 | 290 / 625, 300 / 678 |
+| alcid | yes | 1.00 | 0.1097 | 0.1025 | 0.0022 | 0.0004 | 0.0109 | 0.398 | 182 / 265, 191 / 511 |
+| dragonfly | yes | 1.00 | 0.0875 | 0.0623 | 0.0033 | 0.0005 | 0.0088 | 0.396 | 310 / 644, 216 / 465 |
+| bat | yes | 1.00 | 0.0752 | 0.0386 | 0.0043 | 0.0038 | 0.0565 | 0.454 | 187 / 526, 194 / 542 |
+| manta | yes | 1.00 | 0.1761 | 0.0663 | 0.0121 | 0.0016 | 0.0227 | 0.381 | 166 / 335, 108 / 326 |
+| butterfly | yes | 0.00 | – | – | 0.0003 | 0.0001 | 0.0130 | 0.032 | 270 / –, 368 / 623 |
+| delfly | yes | 0.00 | – | – | 0.0053 | – | 0.0059 | 0.002 | 208 / –, 123 / 474 |
+| beetle | yes | 0.00 | – | – | 0.0009 | 0.0030 | – | – | 481 / –, 281 / – |
+| flyingfish | yes | 1.00 | 0.0760 | 0.0110 | 0.0000 | 0.0005 | – | – | 224 / 465, 210 / – |
+| jellyfish | no | 1.00 | 0.5520 | – | 0.0023 | – | – | – | 200 / –, 131 / – |
+| rotor | no | 1.00 | -0.0144 | – | 0.0002 | – | – | – | 207 / –, 271 / – |
+
+- Every start that stays aloft as a half goes to the side it is sent to built whole (`side` 0.011 to 0.103 g).  The flying fish's
+  is the smallest: it holds itself, and its lean moves it little.
+- In water a whole machine turns, widened on one side, by ten times what its half veers across its way (`turn` median 0.0109 g against
+  `veer`'s 0.0011).  `HALF["turn"]` had been written as 0.0011 with a source that did not exist; it is now that median.  `worth` above was
+  stored with 0.0011, so it is higher than it will be.
+- The butterfly and the delfly fall in air as halves and are not flown whole; they still turn in water.  The beetle falls and does not swim.
+- The jellyfish and the rotor have no left and right side (their images stand round an axis), so nothing is run whole for them.
+
+### What is not done, and what it costs
+
+- 48 cells, and anything on a card.  The kernel changed again (`flow3.h`, `cross3.h`, `machine3.py`): the known answers and the deaf check
+  have to pass on the card first (`deaf3.py` now flies and swims a machine built whole as well).
+- A machine built whole has twice its half's nodes, and its flight is flown after its half's.  Over the eleven starts above the halves took
+  5,118 s and the runs built whole 6,479 s more: a trial with them costs 2.27 times what it did, and a round at 48 cells more than its
+  2.11 dollars by about that.  On a card the two may batch differently; that is measured in item 7, not here.
+- Yaw is not held and not told.  A design is not asked to turn about its up on the spot.
+- `HALF["turn"]` is typed from eleven starts at 12 cells, as `faster` and `veer` were; to be set again from the first round at 48 cells.
+- The beetle start falls, whole and as a half: its shift is at the end of its reach in trim.

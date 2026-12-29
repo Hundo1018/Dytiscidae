@@ -261,13 +261,14 @@ class Sea:
         A.read()                                                    # what the settling booked is no work of the run's
 
     # ---- the body
-    def free(self, design, mass, held=3.0, axes=(1, 0, 1), pull=None, turn=(0, 0, 0), inertia=(0.0, 0.0, 0.0), shape=None):
+    def free(self, design, mass, held=3.0, axes=(1, 0, 1), pull=None, turn=(0, 0, 0), inertia=(0.0, 0.0, 0.0), shape=None, lean=0.0):
         """Let a machine go from now on: ``mass`` of the whole machine with its images (the water's density, cells);
         ``held``: see `machine3.Batch.free`; ``pull``: a steady force on it, its weight if not given.  Its attitude is held unless ``turn`` names
-        axes it may turn about; then ``inertia`` or ``shape`` is as `machine3.Batch.free` has it, about the box's axes as the machine was built
-        in it (a body with a lean: about those, not its own long axis), and the sheets' share of the weight hangs where they are."""
+        axes it may turn about; then ``inertia`` or ``shape`` is as `machine3.Batch.free` has it, about the body's own axes, which lean about
+        y by ``lean`` radians from the box's as the machine was built in it (0: the box's own, as until 2026-12-29, when a body with a
+        lean had no product of inertia between x and z), and the sheets' share of the weight hangs where they are."""
         pull = (0.0, 0.0, -mass * float(self.g[design])) if pull is None else pull
-        self.A.free(design, mass + float(self.film[design]), held, axes, pull, turn=turn, inertia=inertia, shape=shape, weight=(0.0, 0.0, -float(self.g[design])))      # (the film is in the sheets' mass in air: the body's own is what is left of ``mass``)
+        self.A.free(design, mass + float(self.film[design]), held, axes, pull, turn=turn, inertia=inertia, shape=shape, weight=(0.0, 0.0, -float(self.g[design])), lean=lean)      # (the film is in the sheets' mass in air: the body's own is what is left of ``mass``)
         self.base[design] = pull[2]
         self._may_turn(design, bool(self.A.loose[design, 12:15].any()))
 

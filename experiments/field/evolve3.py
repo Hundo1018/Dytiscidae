@@ -56,6 +56,7 @@ STEER = True                                                        # whether a 
 SWUM = "four swims from one state"                                  # how a swimming design is told and read since 2026-12-28 (`trial3.swum`); its two numbers count in the worth, so rows without them are not ranked with rows that have them (`stale`)
 STEERED = "two flights from one state, let go in trim, the answer alone"      # how the flight test reads what it tells since 2026-12-29 (`trial3.flown`, `sent`): rows read the older ways are stale (one flight, sent one way and then the other: True, until 2026-12-27;
                                                                     # "two flights from one state", until 2026-12-29: let go with its flaps a jump from where they stood, no narrower than three tenths, and the answer weighed by a drift that did not repeat)
+WHOLE = "built whole once more: sent to either side in air, its sides told apart in water"      # how a design with a left and a right side is read since 2026-12-29 (`trial3.trial` with ``whole``): ``side`` and ``turn`` count in its worth, so rows without them are not ranked with rows that have them (`stale`).  Typed: a name; False runs no machine whole
 CELLS, TIP = t3.CELLS, t3.TIP                                       # the grid and the step of the search's trial: the trial's own; a run on the processor before a paid one sets a coarser grid (`cells=`), and its folder is not gone on with at another
 AGAIN, AGAIN_EVERY = 8, 4                                           # designs that are tried once more with half the step, drawn among those that have a worth, and every which round: the check on the
                                                                     # step that rides along with the search in place of a paid run of its own (CLAUDE.md, measurement rule 11).  A batch of its own at
@@ -93,18 +94,18 @@ TWICE = 1                                                           # designs of
 # 0.029, of one reading 0.020.  What differs is `steer`: the same machine let go after another number of beats drifts otherwise.
 SCATTER = 0.020
 PAIRS = 8                                                           # designs read twice before their own scatter is taken for the typed one.  Typed: as many as the typed one rests on
-SECOND = (*t3.FIVE, "aloft", "steer", "faster", "veer", "worth", "worth_high", "settled")      # what is kept of a design's second reading.  Typed: the numbers `standing`, `scatter` and the report read
+SECOND = (*t3.FIVE, "aloft", "steer", "faster", "veer", "side", "turn", "worth", "worth_high", "settled")      # what is kept of a design's second reading.  Typed: the numbers `standing`, `scatter` and the report read
 SHORED = "told and told nothing from one state"                     # how ``leave`` is read since 2026-12-28 (`trial3.ashore`, `cross3.by_itself`): until then it was how high the lowest point stood.  Typed: a name
 
 
 def stale(q):
     """Whether a design's numbers were read over other beats than the search's own are now, on another grid or with another step, or of a
     genome that ties the stiffness to the mass otherwise (`genome3.THIN`: the same numbers were another machine), or do not say
-    (`trial3.trial` stamps them since 2026-12-26), or were read while a mirror kept sheets off by a law of its own (until 2026-12-28;
+    (`trial3.trial` stamps them since 2026-12-26), or were read with no machine built whole (until 2026-12-29; `WHOLE`), or while a mirror kept sheets off by a law of its own (until 2026-12-28;
     `trial3.CONTACT`), or has a way out of the water that was read as a height alone (until 2026-12-28; `SHORED`): such
     a row is not ranked with ones that were, nor taken to the water's surface by what it says of the air."""
     r = q.get("read") or {}
-    return r.get("beats") != {k: list(map(float, v)) for k, v in BEATS.items()} or r.get("settle") != {k: list(map(float, v)) for k, v in SETTLE.items()} or r.get("cells") != float(CELLS) or r.get("tip") != float(TIP) or r.get("thin") != g3.THIN or r.get("steer", False) != (STEERED if STEER else False) or r.get("swum", False) != (SWUM if STEER else False) or r.get("contact") != t3.CONTACT or (q.get("leave") is not None and r.get("shore") != SHORED)
+    return r.get("beats") != {k: list(map(float, v)) for k, v in BEATS.items()} or r.get("settle") != {k: list(map(float, v)) for k, v in SETTLE.items()} or r.get("cells") != float(CELLS) or r.get("tip") != float(TIP) or r.get("thin") != g3.THIN or r.get("steer", False) != (STEERED if STEER else False) or r.get("swum", False) != (SWUM if STEER else False) or r.get("whole", False) != (WHOLE if STEER else False) or r.get("contact") != t3.CONTACT or (q.get("leave") is not None and r.get("shore") != SHORED)
 
 
 GUIDED = 0.15                                                       # of a guided draw's squared length, the share along the way it was given (RESULT_OBSERVE3.md: of 0.5, 0.3, 0.15 the one that cost nothing with a useless way)
@@ -589,7 +590,8 @@ class Search:
         of its shape place by place (several readings, and the lot), each goes through the flow beside it, and the best takes the place of
         the start's shape if the flow reads it better (`observe3.grow`, one round of it).  The next round's designs are then drawn as
         before and made with the new shape.  Which reading gets how many of the changes is dealt by how often its changes have read better,
-        over all starts and rounds (``tally``); every change tried is written to shapes.jsonl with what it read.
+        over all starts and rounds (``tally``); every change tried is written to shapes.jsonl with what it read, and where each lay to
+        shapes/tried_<round>.npz (since 2026-12-29: `draw_grown.py` draws a round of a search from the two).
 
         What the search has learned of a start (its draws' spread, its models) was learned with the shape the start had: a kept change is
         some hundredths of a sheet's material and is taken as the same landscape moved a little.  Each row says which shape it was made
@@ -607,9 +609,11 @@ class Search:
             n, i = job
             k = self.kinds[n]
             return grow(k.G, k.X[i], b, CELLS, rounds=1, each=SHAPED, seed=self.seed + 7919 * self.round + i, beats=o3.GROWN, free=k.shapes[-1], tally={a: list(v) for a, v in self.tally.items()}, say=False)        # (a count of its own to deal by: what it tried is added to the search's here, once)
-        kept = []
+        kept, tried = [], {}
         for (n, i), r in zip(jobs, [one(q) for q in jobs] if grow_ else t3.side_by_side(one, jobs, b)):
             k = self.kinds[n]
+            if r.get("picks") is not None and len(r["picks"]):
+                tried[n] = np.asarray(r["picks"])                   # where each change that was put to the flow lay, kept or not (bits, a row a change, in the order of the rows' moves)
             took = [q.get("took") for q in r["rounds"] if q.get("took")]
             for m in (m for q in r["rounds"] for m in q.get("moves", [])):
                 t = self.tally.setdefault((m["source"], m["way"]), [0, 0])
@@ -620,6 +624,9 @@ class Search:
                 kept.append(f"{n} ({took[0]})")
             with (self.dir / "shapes.jsonl").open("a") as f:
                 f.write(json.dumps(dict(name=n, round=self.round, design=i, shape=len(k.shapes) - 1, took=took[0] if took else None, rounds=r["rounds"], read=r.get("read")), default=s3.plain) + "\n")
+        if tried:                                                   # beside the rows: a picture of what was tried needs them, and the rows alone say only what each read (CLAUDE.md, measurement rule 12)
+            (self.dir / "shapes").mkdir(exist_ok=True)
+            np.savez_compressed(self.dir / "shapes" / f"tried_{self.round:03d}.npz", **tried)
         print(f"shape: {len(jobs)} starts' leading designs, kept a change on {len(kept)}" + (": " + ", ".join(kept) if kept else ""), flush=True)
 
     def step(self, b, each=16, try_=None, surface=0, grow_=None):
@@ -652,7 +659,7 @@ class Search:
         if not try_:
             D, bar = D + [self.kinds[n].made(i) for n, i in twice], bar + [None] * len(twice)
         seen = {}                                                   # all that the round's runs counted, at every look: kept beside the rows (CLAUDE.md, measurement rule 12)
-        Q = (try_(jobs, bar, shore, surface) if surface else try_(jobs, bar)) if try_ else t3.trial(D, b, cells=CELLS, tip=TIP, bar=bar, say=True, beats=BEATS, settle=SETTLE, steer=STEER, looks=lambda i, part, a: seen.update({f"{i}_{part}_{k}": v for k, v in a.items()}), **(dict(parts=("air", "water", "cross"), shore=shore, beach=surface) if surface else {}))
+        Q = (try_(jobs, bar, shore, surface) if surface else try_(jobs, bar)) if try_ else t3.trial(D, b, cells=CELLS, tip=TIP, bar=bar, say=True, beats=BEATS, settle=SETTLE, steer=STEER, whole=bool(WHOLE) and STEER, looks=lambda i, part, a: seen.update({f"{i}_{part}_{k}": v for k, v in a.items()}), **(dict(parts=("air", "water", "cross"), shore=shore, beach=surface) if surface else {}))
         Q, second = (Q[:len(jobs)], Q[len(jobs):]) if not try_ else (Q, try_([(n, "again", self.kinds[n].X[i]) for n, i in twice], [None] * len(twice)) if twice else [])
         D = D[:len(jobs)]
         known = {}
@@ -667,12 +674,12 @@ class Search:
             rest = [i for i in full if i not in first]
             some = sorted(first + (self.rng.choice(rest, min(AGAIN - len(first), len(rest)), replace=False).tolist() if rest else []))
             if some:
-                for i, q in zip(some, t3.trial([D[i] for i in some], b, cells=CELLS, tip=0.5 * TIP, say=True, beats=BEATS, settle=SETTLE, steer=STEER)):
+                for i, q in zip(some, t3.trial([D[i] for i in some], b, cells=CELLS, tip=0.5 * TIP, say=True, beats=BEATS, settle=SETTLE, steer=STEER, whole=bool(WHOLE) and STEER)):
                     Q[i]["again"] = dict({f: q.get(f) for f in (*t3.FIVE, "aloft", "steer", "worth", "settled")}, tip=0.5 * TIP)
         rows, k = [], 0
         for (n, h, x), d, q in zip(jobs, D, Q):
             if "read" in q:
-                q["read"] = dict(q["read"], thin=g3.THIN, steer=STEERED if STEER and not try_ else False, swum=SWUM if STEER and not try_ else False)        # (of which genome the numbers were this machine: `stale`)
+                q["read"] = dict(q["read"], thin=g3.THIN, steer=STEERED if STEER and not try_ else False, swum=SWUM if STEER and not try_ else False, whole=WHOLE if STEER and not try_ else False)        # (of which genome the numbers were this machine: `stale`)
             if not try_:
                 q["cell"], (q["holes"], q["lobes"]) = s3.cell(q, d), g3.count(d)
             q["shape"] = len(self.kinds[n].shapes) - 1              # which of the start's shapes it was made with (`Kind.made`)
@@ -1159,7 +1166,7 @@ if __name__ == "__main__":
                 S.step(None, int(k.get("each", 16)), made)
             tell(S, full=False)
         sys.exit()
-    b = t3.ready() if what in ("run", "again", "afresh", "settle", "ashore", "shore") else None
+    b = t3.ready(sheets=4 if WHOLE and STEER else 2) if what in ("run", "again", "afresh", "settle", "ashore", "shore") else None      # (a machine built whole has both sides' sheets)
     S = Search(arg[0], None if what in ("ashore", "shore") else names)        # (a folder is read whole; ``names`` there says which starts go to the surface)
     if what == "join":
         S.join(Search(arg[1], names or sorted({json.loads(v)["name"] for v in (Path(arg[1]) / "designs.jsonl").read_text().splitlines() if v})))

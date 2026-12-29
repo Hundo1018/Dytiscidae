@@ -218,12 +218,14 @@ class Run:
         look = max(1, int(round(self.T.min() / self.looks / self.every))) * self.every
         return self.to(int(self.B.fl.steps) + int(np.ceil(beats * self.T.max() / look)) * look, shapes=shapes)
 
-    def free(self, mass, held=None, axes=(1, 0, 1), pull=None, only=None, turn=(0, 0, 0), weight=None, owed=True):
+    def free(self, mass, held=None, axes=(1, 0, 1), pull=None, only=None, turn=(0, 0, 0), weight=None, owed=True, grip=None):
         """Let every machine go where its strokes take it (``only``: these).  ``mass``: of each whole machine, kg, over that
         of the fluid its body pushes aside; the fluid inside the body's skin goes along by itself.  ``held``: see `machine3.Batch.free`, one for
         all or one each; `HOLD` if not given.  ``pull``: a steady force on each, N.  Its attitude is held unless ``turn`` names axes it may
         turn about; then ``weight`` is the acceleration of the pull that is its weight, m/s2 [3] each (the sheets' share of the weight
-        turns the machine from where they are), and the body's own mass is taken to lie evenly in its ellipsoid.  ``owed``: as `machine3.Batch.free`."""
+        turns the machine from where they are), and the body's own mass is taken to lie evenly in its ellipsoid.  ``owed``: as `machine3.Batch.free`.
+        ``grip``: the machines stand over a floor at z = 0 of their box, which holds what touches it along itself by so much of what it bears
+        (`machine3.Batch.free`, ``ground``)."""
         held = np.broadcast_to(HOLD if held is None else held, len(self.jobs))
         for d, (D, medium) in enumerate(self.jobs):
             if only is not None and d not in only:
@@ -231,10 +233,11 @@ class Run:
             dx, dt, rho = d3.units(D, medium, self.cells, self.T[d])
             f = (0, 0, 0) if pull is None else np.asarray(pull[d], float) * dt ** 2 / (rho * dx ** 4)
             w = (0, 0, 0) if weight is None else np.asarray(weight[d], float) * dt ** 2 / dx
-            a, b, c = np.array(D.body) * self.cells                # the body's half axes, cells; it leans about y, which leaves its moment about y as it is
-            co, si = np.cos(D.lean) ** 2, np.sin(D.lean) ** 2
-            shape = np.array([(b * b + c * c) * co + (a * a + b * b) * si, a * a + c * c, (a * a + b * b) * co + (b * b + c * c) * si]) / 5.0
-            self.B.free(d, max(mass[d], 0.0) / (rho * dx ** 3), held[d], axes, f, turn=turn, shape=shape, weight=w, owed=owed)
+            a, b, c = np.array(D.body) * self.cells                # the body's half axes, cells, about its own axes, which lean about y by `Design.lean` degrees
+            # (until 2026-12-29 the moments about the box's x and z were made here with the lean taken for radians, and with no product between
+            # the two; nothing had yet been let turn about any axis but y, whose moment the lean leaves as it is)
+            shape = np.array([b * b + c * c, a * a + c * c, a * a + b * b]) / 5.0
+            self.B.free(d, max(mass[d], 0.0) / (rho * dx ** 3), held[d], axes, f, turn=turn, shape=shape, weight=w, owed=owed, lean=float(np.radians(D.lean)), ground=None if grip is None else (float(grip), (a, b, c)))
         return self
 
     def pitch(self, d):
@@ -242,6 +245,23 @@ class Run:
         flaps' middle, radians, and how much wider they flap): [look, 3]."""
         q = np.array([s[d] for s in self.stood])
         return np.stack([2 * np.arcsin(np.clip(q[:, 2], -1, 1)), q[:, 7], q[:, 8]], 1)
+
+    def stance(self, d, up):
+        """How machine ``d`` stood at every look, by the way its own up pointed (as `steer` of flow3.h reads it; ``up``: the unit vector against
+        its weight): [look, 4] radians: its pitch (how far its up leans the way it heads), its roll (about the way it heads, by the right
+        hand), which way it heads (about up, from where it was built to head), and how far its up leans in all."""
+        q = np.array([s[d][:4] for s in self.stood], float)
+        up = np.asarray(up, float)
+        ahead = np.array([up[2], 0.0, -up[0]])
+        side = np.cross(up, ahead)
+        turned = lambda x: x + 2.0 * q[:, :1] * np.cross(q[:, 1:], x) + 2.0 * np.cross(q[:, 1:], np.cross(q[:, 1:], x))
+        own, nose = turned(up), turned(ahead)
+        flat = nose - (nose @ up)[:, None] * up
+        n = np.linalg.norm(flat, axis=1)
+        heads = np.where(n[:, None] > 1e-6, flat / np.maximum(n, 1e-30)[:, None], ahead)
+        beside = np.cross(up, heads)
+        e = np.einsum("ij,ij->i", own, heads), np.einsum("ij,ij->i", own, beside), own @ up
+        return np.stack([np.arctan2(e[0], e[2]), np.arctan2(-e[1], e[2]), np.arctan2(heads @ side, heads @ ahead), np.arccos(np.clip(e[2], -1.0, 1.0))], 1)
 
     def pace(self, d, beats=1.0, end=None, since=0):
         """Mean velocity of a free machine over its last ``beats`` (`span`), m/s [3]."""

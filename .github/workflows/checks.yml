@@ -83,8 +83,8 @@ jobs:
       - name: the suites of the 3D line
         # not in any check until 2026-12-26, though none of them needs a card
         run: |
-          set -e
-          for s in attitude3 evolve3 observe3 flow3 turn3 surf3 cross3; do
+          set -eo pipefail   # (without pipefail the step took the exit of `tail`, and a suite that failed passed: cross3 did from 2026-12-29)
+          for s in attitude3 evolve3 observe3 flow3 turn3 land3 surf3 cross3; do
               echo "=== tests/test_$s.py ==="
               PYTHONPATH=. python "tests/test_$s.py" | tail -3
           done

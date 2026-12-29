@@ -200,6 +200,54 @@ def test_a_machine_let_go_in_mid_stroke_keeps_none_of_its_wings_momentum():
           f"{np.round(turned['whole'] / turned['sheets'], 4).tolist()} of the wings' swing; owing nothing {np.round(loose['whole'] / loose['sheets'], 3).tolist()}")
 
 
+def test_a_machine_built_whole_and_free_about_every_axis_keeps_its_moment_of_momentum():
+    """`body_step` of flow3.h for a body that turns about every axis and leans as it is built, with no fluid: the hawkmoth start built whole
+    (its body's long axis 72 degrees from the box's x), its two sides told apart so that its wings swing it about every axis.  What the
+    whole has of momentum and of moment of momentum is counted here with the body's own moments about its own leaning axes."""
+    import design3 as d3
+    import whole3 as w3
+    D = w3.halved(t3.begin("hawkmoth", best=True))
+    b = t3.ready(sheets=4)
+    box = t3.reach([D], "air", b, 12.0)[0]
+    L, o, _ = e3.nest(box[0] - 1, box[1] + 1, D.kind, grow=((4, 4), (18, 18)))
+    R = w3.Run(D, "air", 12.0, L, o, b)
+    T, B = int(R.M[0]["period"]), R.B
+    B.ask(0, apart=(0.1, 0.3))
+    B.dry(3 * T + T // 4)
+    R.free([a3.mass(D)[0]], axes=(1, 1, 1), turn=(1, 1, 1), weight=[(0.0, 0.0, 0.0)])
+    whole, sheets, slip, prev, acc = [], [], [], None, np.zeros(3)
+    for k in range(2 * T + 1):
+        Bd, q = np.array(B.b.get(B.bodies))[0].astype(float), B.loose[0].astype(float)
+        S, P = np.asarray(B.b.get(B.S[B.cur][:B.K]), float), np.asarray(B.b.get(B.P[:B.K]), float)
+        p, l, now = np.zeros(3), np.zeros(3), []
+        for s, sh in enumerate(B.machines[0]["sheets"]):
+            n = sh.n1 * sh.n2
+            w = B.H[s].share * (P[s, m3.MS, :n] + P[s, m3.ME, :n])
+            p += (w * S[s, 3:6, :n]).sum(1)
+            l += (w * np.cross(S[s, :3, :n].T - Bd[:3], S[s, 3:6, :n].T).T).sum(1)
+            now.append((w, S[s, 3:6, :n].copy()))
+        u, qw = Bd[16:19], 1.0 + Bd[19]
+        own = np.array([e + 2 * qw * np.cross(u, e) + 2 * np.cross(u, np.cross(u, e)) for e in d3.turn_y(np.eye(3), D.lean)])      # the body's own axes as they now point
+        whole.append(np.concatenate([p + q[11] * Bd[3:6], l + sum(q[15 + i] * np.outer(own[i], own[i]) for i in range(3)) @ Bd[20:23]]))
+        sheets.append(np.concatenate([p, l]))
+        if prev is not None:                                        # what a step of the sheets leaves of their own count: m v(new) x v(old), see below
+            acc = acc + sum((w * np.cross(v.T, v0.T).T).sum(1) for (w, v), (_, v0) in zip(now, prev)) - np.cross(Bd[3:6], sum((w * v0).sum(1) for w, v0 in prev))
+        slip.append(acc.copy())
+        prev = now
+        if k < 2 * T:
+            B.dry(1)
+    whole, sheets, slip = np.array(whole), np.array(sheets), np.array(slip)
+    swing, most = np.ptp(sheets, axis=0), np.abs(whole[2:]).max(0)
+    check("built whole, its sides told apart, let go a quarter into a beat in a vacuum and free about every axis: over two beats the whole has under a fiftieth of the momentum its wings swing by along every axis, and of the moment of momentum about the way ahead and about y",
+          bool((most[:5] < 0.02 * swing[:5]).all()) and float(np.abs(Bd[16:19]).max()) > 0.03, f"{np.round(most[:5] / swing[:5], 4).tolist()} of the wings' swing; it has turned by {np.round(2 * np.arcsin(Bd[16:19]), 3).tolist()} rad")
+    # About its up the count drifts.  The sheets' step makes forces that turn nothing about where the points come to stand, and with x(new) = x(old) + v(new)
+    # the sum of m x cross v then changes by m v(new) cross v(old) a step, which a wing whose tip goes round does not sum to nought.  The body
+    # is given what the forces turn, not that; so the count of the whole drifts by it (2026-12-29: 2.5 % of the swing a beat about up).
+    late = (whole[2 * T, 3:] - whole[T, 3:]), (slip[2 * T] - slip[T])
+    check("  about its up the count drifts by under a twentieth of the swing a beat, and over the second beat by what the sheets' own steps leave of it (m v(new) cross v(old), summed), within a quarter",
+          most[5] < 0.1 * swing[5] and abs(late[0][2] - late[1][2]) < 0.25 * abs(late[1][2]) + 0.005 * swing[5], f"{most[5] / swing[5]:.3f} of the swing after two beats; over the second {late[0][2]:+.2f} for {late[1][2]:+.2f} summed, of a swing of {swing[5]:.0f}")
+
+
 def test_a_free_machines_flaps_go_no_narrower_than_it_is_told_they_may():
     """`steer` of flow3.h, the widening: from where the machine is in trim, no wider than ``most`` and no narrower than ``least``."""
     y, x = np.meshgrid(np.linspace(0, 24.0, 9), np.linspace(0, 16.0, 6), indexing="ij")
@@ -217,6 +265,95 @@ def test_a_free_machines_flaps_go_no_narrower_than_it_is_told_they_may():
     check("a machine in trim with flaps six tenths narrower flies with them there when they may go to nothing; told they may go no narrower than a half, at a half; told nothing of it, as far as they may go wider, the other way",
           abs(deep + 0.6) < 1e-6 and abs(kept + 0.5) < 1e-6 and abs(old + 0.3) < 1e-6, f"{deep:+.3f}, {kept:+.3f}, {old:+.3f}")
     check("and one that is to rise ten cells a step faster than it does widens them as far as they may go wider and no further", abs(wide - 0.3) < 1e-6, f"{wide:+.3f}")
+
+
+def test_a_machine_free_about_every_axis_is_held_by_which_way_its_up_points():
+    """`steer` of flow3.h for a machine that may turn about every axis: its pitch and its roll are how far its own up leans the way it heads
+    and to the side of that; what it wants is a lean in the box, so one that has turned about its up still goes where it was sent."""
+    y, x = np.meshgrid(np.linspace(0, 24.0, 9), np.linspace(0, 16.0, 6), indexing="ij")
+    X = np.stack([10.0 + x * np.cos(0.1), y + 0.5, 20.3 - x * np.sin(0.1)], -1)
+    sh = m3.Sheet.plain(X, 1.0, 1.0, (100.0, 100.0, 50.0), fixed=np.ones(x.shape, int), closed=(True, False, False, False))
+
+    def asked(axis, angle, by_hand=None, **steer):
+        """(shift, widening, and the two apart) a machine asks for that stands turned about ``axis`` by ``angle`` and does not move."""
+        B = m3.Batch([dict(tiles=(6, 5, 10))], [dict(sheets=[sh], kind="mirror-y", far=(0.0, 0.0, 0.0), at=(18.0, 0.0, 20.3))], nu=1.25e-4)
+        P = np.asarray(B.b.get(B.P))[0]
+        B.free(0, 2 * float(B.H[0].share * (P[m3.MS].sum() + P[m3.ME].sum())), held=e3.HOLD, axes=(0, 0, 0), weight=(0.0, 0.0, -1e-9))
+        Bd = np.array(B.b.get(B.bodies))
+        Bd[0, 16:19], Bd[0, 19] = np.sin(angle / 2) * np.asarray(axis, float), np.cos(angle / 2) - 1.0
+        if by_hand is not None:
+            Bd[0, 99] = by_hand
+        B.b.put(B.bodies, Bd)
+        B.steer(0, follow=1.0, most=(0.3, 0.3, 0.2), beat=32.0, **steer)
+        B.advance(64)
+        return B.stands()[0, 7:11].astype(float)
+    hold = dict(pitch=2.0, roll=1.5, apart=0.3)
+    rolled, pitched, none = asked((1, 0, 0), 0.1, **hold), asked((0, 1, 0), 0.1, **hold), asked((1, 0, 0), 0.1, by_hand=0.07, **dict(hold, apart=0.0))
+    check("rolled a tenth of a radian about the way ahead it asks one side's flaps wider and the other's narrower, by its gain, and nothing of their middle; pitched as far, their middle and nothing of its sides",
+          np.allclose(rolled, (0.0, 0.0, 0.0, 0.15), atol=1e-6) and np.allclose(pitched, (0.2, 0.0, 0.0, 0.0), atol=1e-6), f"rolled {np.round(rolled, 4).tolist()}, pitched {np.round(pitched, 4).tolist()}")
+    check("  with no hold on its roll, what its sides were told apart by hand is left as it was", np.allclose(none, (0.0, 0.0, 0.0, 0.07), atol=1e-6), f"{np.round(none, 4).tolist()}")
+    sent = dict(hold, lean=-1.0, over=-1.0)
+    ahead, aside = asked((0, 0, 1), 0.0, ahead=1e3, **sent), asked((0, 0, 1), 0.0, aside=1e3, **sent)
+    check("sent ahead it shifts its flaps' middle as far as it may, sent to the side it flaps wider on one side as far as it may: each for the lean it wants that way, the other left alone",
+          np.allclose(ahead, (-0.3, 0.0, 0.0, 0.0), atol=1e-6) and np.allclose(aside, (0.0, 0.0, 0.0, 0.3), atol=1e-6), f"ahead {np.round(ahead, 4).tolist()}, to the side {np.round(aside, 4).tolist()}")
+    turned = asked((0, 0, 1), np.pi / 2, ahead=1e3, **sent), asked((0, 0, 1), np.pi / 2, aside=1e3, **sent)
+    check("  turned a quarter about its up, what was ahead is to its side: sent ahead it now asks its sides apart, and sent to the side its flaps' middle",
+          np.allclose(turned[0], (0.0, 0.0, 0.0, -0.3), atol=1e-6) and np.allclose(turned[1], (-0.3, 0.0, 0.0, 0.0), atol=1e-6), f"ahead {np.round(turned[0], 4).tolist()}, to the side {np.round(turned[1], 4).tolist()}")
+
+    class Stood:                                                    # what `evaluate3.Run.stance` reads: the looks' quaternions
+        pass
+    R, rng, worst = Stood(), np.random.default_rng(5), 0.0
+    up = np.array([np.sin(0.2), 0.0, np.cos(0.2)])
+    fore, side = np.array([up[2], 0.0, -up[0]]), np.array([0.0, 1.0, 0.0])
+    quat = lambda axis, angle: np.concatenate([[np.cos(angle / 2)], np.sin(angle / 2) * np.asarray(axis, float)])
+    times = lambda p, q: np.concatenate([[p[0] * q[0] - p[1:] @ q[1:]], p[0] * q[1:] + q[0] * p[1:] + np.cross(p[1:], q[1:])])
+    want = []
+    for _ in range(6):                                              # headed about up, then pitched about the side of that
+        h, t = rng.uniform(-2.5, 2.5), rng.uniform(-0.6, 0.6)
+        heads = np.cos(h) * fore + np.sin(h) * side
+        want.append((times(quat(np.cross(up, heads), t), quat(up, h)), (t, 0.0, h, abs(t))))
+    for _ in range(6):                                              # headed about up, then rolled about the way it heads
+        h, t = rng.uniform(-2.5, 2.5), rng.uniform(-0.6, 0.6)
+        want.append((times(quat(np.cos(h) * fore + np.sin(h) * side, t), quat(up, h)), (0.0, t, h, abs(t))))
+    R.stood = [[np.concatenate([q, np.zeros(7)])] for q, _ in want]
+    got = e3.Run.stance(R, 0, up)
+    worst = float(np.abs(got - np.array([w for _, w in want])).max())
+    check("what a look's attitude is read as (`Run.stance`) is that pitch, that roll and that heading: a machine headed any way about an up that leans, then pitched, or rolled, by up to 0.6 radians",
+          worst < 1e-9, f"twelve attitudes, the furthest off {worst:.1e} rad")
+
+
+def test_a_machine_built_whole_flies_free_about_every_axis_and_goes_to_the_side_it_is_sent():
+    """`trial3.whole_flown` on the hawkmoth start at 12 cells: a short flight (one beat held by itself, two sent), every axis free, sent
+    ahead and back and to either side from one state; and the same flown deaf."""
+    was = dict(t3.FLOWN)
+
+    def fly(heed):
+        t3.FLOWN.update(hold=1.0, send=2.0, heed=heed)
+        try:
+            return t3.whole_flown([t3.begin("hawkmoth", best=True)], t3.ready(sheets=4), cells=12.0, settle=(6, 6))[0]
+        finally:
+            t3.FLOWN.clear()
+            t3.FLOWN.update(was)
+    q = fly(1.0)
+    check("held, one side's flaps widened and the other's narrowed rolls it about the way ahead, towards the narrowed side, thousands of times harder than it rolled before; it has a hold on its pitch and on its roll",
+          q["holds"] and q["rolls"] > 0 and q["rolled"] > 100 and q["sure"] >= was["sure"], f"{q['rolls'] * 1e6:.0f} e-6 N m for one side twice as wide, {q['rolled']:.0f} times what it had; pitch {q['sure']:.1f} times its beats' scatter")
+    check("let go along every axis and free to turn about every axis it stays aloft through all four flights, its up never a quarter of a radian from where it was, and heads within a tenth of a radian of where it headed, which nothing holds",
+          q["aloft"] == 1.0 and q["alofts"] == [1.0] * 4 and q["tilted"] < 0.25 and q["turned"] < 0.1, f"aloft {q['alofts']}; leant at most {q['tilted']:.3f} rad, headed off at most {q['turned']:.3f} rad")
+    v = q["paces_side"]
+    check("sent to one side it goes to that side and sent to the other as fast to the other: the two speeds are each other's image within a tenth, and what it did to the side whatever it was told is under a twentieth of what the telling did",
+          q["veer"] > 0.01 and v[1] > 0 > v[2] and abs(v[1] + v[2]) < 0.1 * (v[1] - v[2]) and abs(q["veers"]) < 0.05 * q["veer"], f"veer {q['veer']:+.4f} g, {v[1]:+.4f} and {v[2]:+.4f} m/s; whatever it was told {q['veers']:+.5f} g")
+    check("  and sent ahead and back it answers as its half against a mirror does (which reads 0.047 g for this flight)", 0.8 * 0.0468 < q["steer"] < 1.2 * 0.0468, f"steer {q['steer']:+.4f} g")
+    deaf = fly(0.0)
+    check("flown deaf, the four flights are one flight: steer and veer read exactly nothing", deaf["aloft"] == 1.0 and deaf["steer"] == 0.0 and deaf["veer"] == 0.0, f"steer {deaf['steer']!r}, veer {deaf['veer']!r}")
+    t3.FLOWN.update(roll=0.0)                                       # its sides told apart by nothing: whatever is read then is not a hold
+    try:
+        none = t3.whole_flown([t3.begin("hawkmoth", best=True)], t3.ready(sheets=4), cells=12.0, settle=(6, 6))[0]
+    finally:
+        t3.FLOWN.clear()
+        t3.FLOWN.update(was)
+    check("with its sides told apart by nothing it has no hold on its roll: it is not let go, has no reading (which is not a reading of nothing) and says why",
+          none["holds"] is False and none["aloft"] is None and none["steer"] is None and none["veer"] is None and none.get("why") == "no hold on its roll" and none["cost"]["steps"] < 0.75 * q["cost"]["steps"],
+          f"{none.get('why')}; {none['cost']['steps']} steps for the {q['cost']['steps']} of the flight")
 
 
 def test_a_machine_is_let_go_where_it_is_in_trim_and_read_by_what_the_telling_did():

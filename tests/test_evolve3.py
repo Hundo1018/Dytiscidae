@@ -239,7 +239,7 @@ def test_the_search_reads_a_lift_that_has_settled():
         went = "went on"
     finally:
         v3.t3.trial = was
-    now = dict(contact=v3.t3.CONTACT, beats={k: list(v) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False)
+    now = dict(contact=v3.t3.CONTACT, beats={k: list(v) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False, whole=v3.WHOLE if v3.STEER else False)
     check("a folder whose designs do not say what beats they were read over is not gone on with: nothing is tried, and the reason is told",
           "other beats" in went and not seen and v3.stale({}) and v3.stale(dict(read=dict(beats=dict(v3.s3.SHORT)))) and not v3.stale(dict(read=now)) and v3.stale(dict(read=dict(beats={k: list(v) for k, v in v3.BEATS.items()}))), went[:60])
     check("nor one read on another grid, with another step, or of a genome that tied stiffness to mass otherwise",
@@ -600,7 +600,10 @@ def test_a_start_carries_the_shape_the_flow_kept_and_its_rows_say_which():
             tally.setdefault(a, [0, 0])[1] += 1
         moves = [dict(source="load", way="more", better=keeps, numbers=[0, 0, 0, 0.5]), dict(source="lot", way="less", better=False, numbers=[0, 0, 0, 0.1])]
         new = np.full((G.own, d3.RU, d3.RV), 0.001 * len(calls)) if keeps else free
-        return dict(rounds=[dict(round=0, now=[0, 0, 0, 0.3], moves=moves, took="load more" if keeps else None)], free=new, read=dict(cells=cells))
+        where = np.zeros((2, d3.RU, d3.RV), bool)                   # where the two changes lay: the first a square near a corner, the second a strip
+        where[0, 3:9, 4:10], where[1, 40:44, :] = True, True
+        return dict(rounds=[dict(round=0, now=[0, 0, 0, 0.3], moves=[dict(m, sheet=0) for m in moves], took="load more" if keeps else None)], free=new, read=dict(cells=cells),
+                    **(dict(picks=np.array([np.packbits(w) for w in where])) if len(calls) > 2 else {}))      # (the first round's shape step keeps none, as a search of before 2026-12-29)
     with contextlib.redirect_stdout(io.StringIO()):
         for _ in range(3):
             S.step(None, 12, made, grow_=grow)
@@ -616,6 +619,18 @@ def test_a_start_carries_the_shape_the_flow_kept_and_its_rows_say_which():
           S.tally == {("load", "more"): [3, 6], ("lot", "less"): [0, 6]} and calls[-1][2] == {("load", "more"): [2, 4], ("lot", "less"): [0, 4]}, str(S.tally))
     log = [json.loads(v) for v in (S.dir / "shapes.jsonl").read_text().splitlines()]
     check("and written down with what it read, kept or not", len(log) == 6 and sum(q["took"] is not None for q in log) == 3 and all(len(q["rounds"][0]["moves"]) == 2 for q in log))
+    import draw_grown
+    late, early = draw_grown.searched(S.dir, 2), draw_grown.searched(S.dir, 0)
+    h2, h0 = next(q for q in late if q["name"] == "hawkmoth"), next(q for q in early if q["name"] == "hawkmoth")
+    check("where each change lay is kept beside the rows, a round a file, and a picture of a round reads it back: both changes of both starts, as they were put to the flow",
+          (S.dir / "shapes" / "tried_002.npz").exists() and len(late) == 2 and all(q["picks"].shape == (2, d3.RU, d3.RV) and q["lost"] == 0 for q in late)
+          and bool(h2["picks"][0, 3:9, 4:10].all()) and int(h2["picks"][0].sum()) == 36 and int(h2["picks"][1].sum()) == 4 * d3.RV, f"{[q['picks'].shape for q in late]}")
+    check("  it draws the start's shape as the step found it and as it left it, and the very design the step watched",
+          np.allclose(h2["before"], hawk.shapes[2]) and np.allclose(h2["after"], hawk.shapes[3]) and np.allclose(h2["x"], hawk.X[next(q["design"] for q in log if q["name"] == "hawkmoth" and q["round"] == 2)], atol=1e-4)       # (as its row has it: to the fourth figure)
+          and next(q for q in late if q["name"] == "alcid")["before"] is None,
+          f"{np.abs(h2['before'] - hawk.shapes[2]).max():.1e}, {np.abs(h2['after'] - hawk.shapes[3]).max():.1e}, {np.abs(h2['x'] - hawk.X[next(q['design'] for q in log if q['name'] == 'hawkmoth' and q['round'] == 2)]).max():.1e}")
+    check("  of a round whose changes were not kept so, it says how many cannot be drawn: all but the one that was taken", not (S.dir / "shapes" / "tried_000.npz").exists() and h0["picks"] is None and h0["lost"] == 1
+          and next(q for q in early if q["name"] == "alcid")["lost"] == 2 and h0["before"] is None and np.allclose(h0["after"], hawk.shapes[1]))
     again = v3.Search(S.dir, names, seed=5)
     check("a folder read again has the shapes, which design had which, and the count", len(again.kinds["hawkmoth"].shapes) == 4 and all(np.allclose(u, w, atol=1e-6) for u, w in zip(again.kinds["hawkmoth"].shapes[1:], hawk.shapes[1:]))
           and again.kinds["hawkmoth"].at == hawk.at and again.tally == S.tally and again.kinds["alcid"].shapes == [None])
@@ -672,8 +687,29 @@ def test_a_swimmer_that_takes_no_notice_reads_nothing_and_one_that_is_told_does(
     w = lambda **more: t3.worth(dict(full, **more))
     check("what a swimmer was told counts in its worth: at what counts half it changes nothing, more is more", abs(w(faster=t3.HALF["faster"], veer=t3.HALF["veer"]) - w()) < 1e-12 and w(faster=4 * t3.HALF["faster"], veer=t3.HALF["veer"]) > w())
     check("one that took no notice counts the least there, and is worth less than one that was never told; one that could not be read is not counted", w(faster=0.0, veer=0.0) < w(faster=t3.HALF["faster"]) < 1 and w(faster=0.0) < w() and w(faster=None, veer=None) == w())
-    now = dict(contact=v3.t3.CONTACT, beats={k: list(map(float, v)) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False)
+    now = dict(contact=v3.t3.CONTACT, beats={k: list(map(float, v)) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False, whole=v3.WHOLE if v3.STEER else False)
     check("rows of designs that were not told while they swam are not ranked with rows of ones that were", not v3.stale(dict(read=now)) and (not v3.STEER or v3.stale(dict(read={k: v for k, v in now.items() if k != "swum"}))))
+    check("nor are rows of designs of which none was run built whole ranked with rows of ones that were", not v3.STEER or not v3.WHOLE or v3.stale(dict(read={k: v for k, v in now.items() if k != "whole"})))
+    sided = lambda **more: t3.worth(dict(full, aloft=t3.HALF["aloft"], steer=t3.HALF["steer"], sided=True, **more))
+    check("what a design with two sides did built whole counts in its worth: the side it went to in air at what counts half changes nothing and more is more; one that fell or has no hold on its roll counts the least there, and less than one that was not to be run whole",
+          abs(sided(side=t3.HALF["side"]) - w(aloft=t3.HALF["aloft"], steer=t3.HALF["steer"])) < 1e-12 and sided(side=4 * t3.HALF["side"]) > sided(side=t3.HALF["side"]) > sided(side=None) and sided(side=None) < w(aloft=t3.HALF["aloft"], steer=t3.HALF["steer"])
+          and abs(sided(side=None) - sided(side=0.0)) < 1e-12)
+    check("  and in water what it did with its sides told apart: at what counts half nothing, more is more, one that took no notice the least; one that could not be read is not counted, nor is either for a design that has no sides",
+          abs(sided(side=t3.HALF["side"], turn=t3.HALF["turn"]) - sided(side=t3.HALF["side"])) < 1e-12 and sided(side=t3.HALF["side"], turn=4 * t3.HALF["turn"]) > sided(side=t3.HALF["side"]) > sided(side=t3.HALF["side"], turn=0.0)
+          and sided(side=t3.HALF["side"], turn=None) == sided(side=t3.HALF["side"]) and w(aloft=t3.HALF["aloft"], steer=t3.HALF["steer"], side=9.0, turn=9.0) == w(aloft=t3.HALF["aloft"], steer=t3.HALF["steer"]))
+    row = dict(flown=dict(aloft=1.0, steer=0.05), whole=dict(aloft=0.4, veer=None), swum=dict(faster=0.002, veer=0.001), swum_whole=dict(turn=0.003))
+    got = t3.five(dict(row, weight=1.0, sided=True))
+    check("a design that fell built whole is aloft only as long as that, whatever its half did against its mirror; its side and its turn are what the whole machine read",
+          got["aloft"] == 0.4 and got["side"] is None and got["turn"] == 0.003 and t3.five(dict(row, weight=1.0, whole=dict(aloft=1.0, veer=0.07), sided=True))["side"] == 0.07, f"aloft {got['aloft']}, side {got['side']}, turn {got['turn']}")
+    check("the machines of a batch that are run once more built whole come half at a time, one alone by itself, and where there is none nothing is built",
+          t3.in_two([]) == [] and t3.in_two([3]) == [[3]] and t3.in_two([0, 2, 5]) == [[0, 2], [5]] and t3.in_two(range(4)) == [[0, 1], [2, 3]])
+    import deaf3
+    rows = [dict(name="a", aloft=1.0, steer=0.0, speed=0.2, faster=0.0, veer=0.0), dict(name="b", aloft=0.3, steer=None, speed=None, faster=None, veer=None)]
+    whole = [dict(rows[0], side=0.0, turn=0.0), dict(rows[1], side=None, turn=None)]
+    check("the deaf check passes machines that read exactly nothing, and with machines built whole only if one of those flew and read nothing for its side and one swam and read nothing for its turn",
+          deaf3.verdict(rows)[0] and deaf3.verdict(whole)[0] and not deaf3.verdict([dict(whole[0], side=None), whole[1]])[0] and not deaf3.verdict([dict(whole[0], turn=None), whole[1]])[0]
+          and not deaf3.verdict([dict(whole[0], side=1e-9), whole[1]])[0] and not deaf3.verdict([dict(whole[0], turn=-1e-12), whole[1]])[0] and not deaf3.verdict([dict(rows[0], steer=1e-9)])[0],
+          deaf3.verdict(whole)[1])
     check("nor is a row whose way out of the water was read as a height alone ranked with rows of ones read against themselves told nothing",
           v3.stale(dict(read=now, leave=0.5)) and not v3.stale(dict(read=dict(now, shore=v3.SHORED), leave=0.5)) and not v3.stale(dict(read=now, leave=None)))
 
