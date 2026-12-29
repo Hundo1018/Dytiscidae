@@ -15,7 +15,7 @@
           (`observe3.py grow ... lots=2`), told the time it has left; then what its pairs come to (`observe3.beside`).
 
 What each stage took goes to OUT/stages.json as it ends, its output to OUT/<stage>.log.  ``cap``: seconds from the start; a stage is not begun
-with less than its least time left, and the last is told what is left.  ``small=1``: the same chain at 12 cells with two starts, for the
+with less than its least time left, and the last is told what is left.  ``small=1``: the same chain with two starts, at 12 cells unless ``cells`` is given (until 2026-12-29 it took 48 unless told, and a rehearsal on the processor ran its last stages there for two hours), for the
 processor (the rehearsal before the paid run).  ``upto=same``: known, g1, deaf and same only (what a change of the kernel has to pass again).
 ``upto=search`` with ``each=16 shaped=4``: the same checks and then a round of the search as it is meant to be run, its shape step with it
 (PREREG_ROUND0.md); the search is told the time that is left and begins no round it could not end.  ``seed=FOLDER``: a search folder of
@@ -124,4 +124,4 @@ def main(out, reference, cap=2600.0, price=0.0012, cells=48.0, small=False, upto
 if __name__ == "__main__":
     o, r, *arg = sys.argv[1:]
     k = dict(a.split("=") for a in arg)
-    sys.exit(main(o, r, float(k.get("cap", 2600)), float(k.get("price", 0.0012)), float(k.get("cells", 48)), k.get("small", "0") == "1", k.get("upto", "grow"), int(k.get("each", 2)), int(k.get("rounds", 1)), int(k.get("shaped", 0)), k.get("seed")))
+    sys.exit(main(o, r, float(k.get("cap", 2600)), float(k.get("price", 0.0012)), float(k.get("cells", 12 if k.get("small", "0") == "1" else 48)), k.get("small", "0") == "1", k.get("upto", "grow"), int(k.get("each", 2)), int(k.get("rounds", 1)), int(k.get("shaped", 0)), k.get("seed")))

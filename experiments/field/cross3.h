@@ -172,7 +172,7 @@ HD void sea_turning(const float* q, float* B, const float* sn, const i64* o, con
     const float fr[3] = {from.x, from.y, from.z}, hu[3] = {hung.x, hung.y, hung.z};
     for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) I0[i][j] = 0.0;                    // the body's own moments of inertia, as it stands
     for (int k = 0; k < 3; k++) {
-        V3 e = attitude(B, v3(k == 0 ? 1.0f : 0.0f, k == 1 ? 1.0f : 0.0f, k == 2 ? 1.0f : 0.0f));
+        V3 e = attitude(B, leant(q, v3(k == 0 ? 1.0f : 0.0f, k == 1 ? 1.0f : 0.0f, k == 2 ? 1.0f : 0.0f)));
         const double ek[3] = {e.x, e.y, e.z};
         for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) I0[i][j] += per * q[15 + k] * ek[i] * ek[j];
     }

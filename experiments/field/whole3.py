@@ -2,6 +2,9 @@
 
     python experiments/field/whole3.py read OUT.json [cells=12] [names=hawkmoth,bat]     # roll and yaw of the starts, their two sides told apart (`trial3.apart`)
     python experiments/field/whole3.py same OUT.json [cells=12] [names=..] [beats=4] [nudges=1e-6,-1e-6]      # each start built whole against its half with the mirror, told nothing (`same`)
+    python experiments/field/whole3.py trial OUT.json [cells=12] [names=..] [heed=1] [together=0]      # the starts through the search's own trial, the sided ones run whole as well
+    python experiments/field/whole3.py swum OUT.json [cells=12] [names=..] [held=N] [swim=N] [heed=1]      # each start swum free to turn about z, sides told apart (`trial3.whole_swum`)
+    python experiments/field/whole3.py flown OUT.json [cells=12] [names=..] [hover=8] [heed=1] [hold=3] [send=5]      # each start flown with every axis free, sent four ways from one state (`trial3.whole_flown`); the looks to OUT_<name>.npz
 
 Every trial runs half a machine against a mirror across y, which can neither roll nor yaw and whose two wings do the same whatever is asked.
 Here the half that `design3.machine` builds stays as it is (side +1, y > 0) and its other side (-1) is made from it, number by number, as its
@@ -116,18 +119,22 @@ def boxes(levels, origin):
 
 
 class Run(e3.Run):
-    """`evaluate3.Run` of one machine built whole.  ``D``: a design with its mirror across y alone (`halved`); ``levels``, ``origin``: the boxes of
-    the half machine.  Only what it is built from differs, so its readings are `evaluate3.Run`'s, of a machine with no images."""
+    """`evaluate3.Run` of machines built whole.  ``D``: a design with its mirror across y alone (`halved`), or a list of them whose boxes are the
+    same; ``levels``, ``origin``: the boxes of the half machine.  Only what it is built from differs, so its readings are `evaluate3.Run`'s,
+    of machines with no images."""
 
     def __init__(self, D, medium, cells, levels, origin, backend, tip=0.1, smag=0.02, sponge=6, spongek=0.3, looks=24, **k):
         L, o = boxes(levels, origin)
-        E = D.copy()
-        E.kind = "open"
-        half = d3.machine(D, medium, cells, origin, tip=tip, **k)
-        self.jobs, self.cells, self.looks, self.b = [(E, medium)], cells, looks, backend
-        self.M, self.nu = [whole(half, o[1])], np.array([self.viscosity(D, medium, cells, half["period"])])
+        Ds = list(D) if isinstance(D, (list, tuple)) else [D]
+        halves = d3.machines([((d, medium, cells, origin), dict(k, tip=tip)) for d in Ds])
+        self.jobs, self.cells, self.looks, self.b = [], cells, looks, backend
+        for d in Ds:
+            E = d.copy()
+            E.kind = "open"
+            self.jobs.append((E, medium))
+        self.M, self.nu = [whole(h, o[1]) for h in halves], np.array([self.viscosity(d, medium, cells, h["period"]) for d, h in zip(Ds, halves)])
         self.B = m3.Batch(L, self.M, nu=self.nu, smag=smag, backend=self.b, sponge=sponge, spongek=spongek)
-        self.T = np.array([half["period"]])
+        self.T = np.array([h["period"] for h in halves])
         self.every = 2 ** (len(L) - 1)
         self.log, self.shape, self.at, self.gone, self.stood = [], [], [], [], []
 
@@ -282,6 +289,48 @@ if __name__ == "__main__":
             print(name, (q["why"] + f"; run as it is, force {q['lift'][-1]:.3g}") if q.get("why") else "force off " + ", ".join(f"{v:.2%}" for v in q["force"]) + "; drives " + ", ".join(f"{v:+.2%}" for v in q["drives"]) + "; fluid " + ", ".join(f"{v:+.2%}" for v in q["fluid"]) + f"; {q['seconds'][0]:.0f} and {q['seconds'][1]:.0f} s", flush=True)
             if r:
                 print(f"   last beat, apart / the greatest of {r['nudges']} nudged wholes / of nudged halves: " + "; ".join(f"{w} {r[w]['apart'][-1]:.1e} / {r[w]['whole'][-1]:.1e} / {r[w]['half'][-1]:.1e}" for w in ("force", "drives", "fluid")) + f": {r['word']}", flush=True)
+        sys.exit()
+    plain = lambda v: v.tolist() if isinstance(v, np.ndarray) else float(v)
+    if sys.argv[1] == "trial":                                      # whole3.py trial OUT.json [cells=12] [names=..] [heed=1] [together=0]: the starts through the search's own trial, the sided ones run whole as well (`trial3.trial` with ``whole``); the looks to OUT_<name>.npz
+        import evolve3 as ev
+        b, got = t3.ready(sheets=4), json.loads(out.read_text()) if out.exists() else {}
+        t3.FLOWN.update(heed=float(k.get("heed", 1.0)))
+        t3.SWUM.update(heed=float(k.get("heed", 1.0)))
+        names = k["names"].split(",") if "names" in k else list(d3.HOW)
+        for some in ([names] if int(k.get("together", 0)) else [[n] for n in names]):       # one at a time unless told: a start's row is then written as soon as it is read
+            keep = {n: {} for n in some}
+            T = t3.trial([t3.begin(n, best=True) for n in some], b, cells=float(k.get("cells", 12.0)), parts=("air", "water"), beats=ev.BEATS, settle=ev.SETTLE, steer=True, whole=True, say=True,
+                         looks=lambda i, part, a: keep[some[i]].update({f"{part}_{w}": v for w, v in a.items()}))
+            for n, q in zip(some, T):
+                got[n] = q
+                np.savez_compressed(out.with_name(f"{out.stem}_{n}.npz"), **keep[n])
+                f, w, sw = q.get("flown") or {}, q.get("whole") or {}, q.get("swum_whole") or {}
+                print(n, dict(sided=q.get("sided"), aloft=f.get("aloft"), steer=f.get("steer"), whole_aloft=w.get("aloft"), side=w.get("veer"), veers=w.get("veers"), why=w.get("why"), turned=w.get("turned"),
+                              speed=q.get("speed"), faster=q.get("faster"), veer=q.get("veer"), turn=sw.get("turn"), headed=sw.get("headed"), worth=q.get("worth")), flush=True)
+            out.write_text(json.dumps(got, default=plain))
+        sys.exit()
+    if sys.argv[1] == "swum":                                       # whole3.py swum OUT.json [cells=12] [names=..] [held=N] [swim=N] [heed=1]: each start swum free to turn about z, its sides told apart (`trial3.whole_swum`)
+        b, got = t3.ready(sheets=4), json.loads(out.read_text()) if out.exists() else {}
+        t3.SWUM.update({w: float(k[w]) for w in ("heed", "send") if w in k})
+        import evolve3 as ev
+        way = {w: (int(k[w]),) * 2 if w in k else ev.SETTLE[w] for w in ("held", "swim")}       # as the search settles a swim, unless told how many beats
+        for name in (k["names"].split(",") if "names" in k else d3.HOW):
+            got[name] = t3.whole_swum([t3.begin(name, best=True)], b, cells=float(k.get("cells", 12.0)), settle=way, say=True)[0]
+            out.write_text(json.dumps(got, default=plain))
+            print(name, {w: got[name].get(w) for w in ("why", "faster", "veer", "turn", "headed", "paces")}, flush=True)
+        sys.exit()
+    if sys.argv[1] == "flown":
+        b, got = t3.ready(sheets=4), json.loads(out.read_text()) if out.exists() else {}
+        hover = int(k.get("hover", t3.BEATS["air"][0]))
+        t3.FLOWN.update({w: float(k[w]) for w in ("heed", "hold", "send") if w in k})
+        for name in (k["names"].split(",") if "names" in k else d3.HOW):
+            keep = {}
+            got[name] = t3.whole_flown([t3.begin(name, best=True)], b, cells=float(k.get("cells", 12.0)), settle=(hover, hover), say=True, looks=lambda i, d: keep.update(d))[0]
+            out.write_text(json.dumps(got, default=plain))
+            if keep:
+                np.savez_compressed(out.with_name(f"{out.stem}_{name}.npz"), **keep)
+            q = got[name]
+            print(name, {w: q.get(w) for w in ("why", "aloft", "steer", "veer", "drifts", "veers", "tilted", "turned", "trim", "rolls", "rolled", "sure")}, flush=True)
         sys.exit()
     b, got = f3.backend(1, sheets=4), json.loads(out.read_text()) if out.exists() else {}
     for name in (k["names"].split(",") if "names" in k else d3.HOW):

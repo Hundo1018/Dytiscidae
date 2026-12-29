@@ -528,8 +528,8 @@ MUTATIONS: tuple = (
     Mutation(
         id='evolve3-the-search-reads-fixed-beats-again',
         path='experiments/field/evolve3.py',
-        find='beats=BEATS, settle=SETTLE, steer=STEER, looks=',
-        replace='beats=BEATS, steer=STEER, looks=',
+        find='beats=BEATS, settle=SETTLE, steer=STEER, whole=bool(WHOLE) and STEER, looks=',
+        replace='beats=BEATS, steer=STEER, whole=bool(WHOLE) and STEER, looks=',
         defect="the search runs every part for a number of beats somebody chose, settled or not",
         suites=('test_evolve3::test_the_search_reads_a_lift_that_has_settled',), item="3D search"),
     Mutation(
@@ -1214,8 +1214,8 @@ MUTATIONS: tuple = (
     Mutation(
         id='machine3-the-narrowest-flap-is-not-passed-on',
         path='experiments/field/machine3.py',
-        find='trim[1], trim[0], beat, -most[1] if least is None else least]',
-        replace='trim[1], trim[0], beat, -most[1]]',
+        find='trim[1], trim[0], beat, -most[1] if least is None else least, roll',
+        replace='trim[1], trim[0], beat, -most[1], roll',
         defect="the narrowest a machine's flaps may go is as far as they may go wider whatever is asked",
         suites=('test_turn3::test_a_free_machines_flaps_go_no_narrower_than_it_is_told_they_may',), item="3D search"),
     Mutation(
@@ -1246,6 +1246,90 @@ MUTATIONS: tuple = (
         replace='        tried[d] = F["more"]',
         defect='what a widening lifts is read a tenth wider than a hover at twice the weight, and carried to three tenths narrower by a straight line',
         suites=('test_turn3::test_a_machine_is_let_go_where_it_is_in_trim_and_read_by_what_the_telling_did',), item="3D search"),
+    Mutation(
+        id='flow3-a-roll-is-held-the-wrong-way-round',
+        path='experiments/field/flow3.h',
+        find='B[102] = kept_in(q[35] * (now[3] + dot(want, beside)) + q[36] * rolls, q[39]);',
+        replace='B[102] = kept_in(q[35] * (now[3] - dot(want, beside)) + q[36] * rolls, q[39]);',
+        defect='the roll a machine wants is taken for the lean to the side it wants, not minus it: sent to one side it leans to the other',
+        suites=('test_turn3::test_a_machine_free_about_every_axis_is_held_by_which_way_its_up_points',), item="3D search"),
+    Mutation(
+        id='flow3-a-machine-with-no-hold-on-its-roll-is-told-apart-all-the-same',
+        path='experiments/field/flow3.h',
+        find='    if (q[39] > 0.0f) B[99] += q[27] * (B[102] - B[99]);',
+        replace='    B[99] += q[27] * (B[102] - B[99]);',
+        defect='a machine with no hold on its roll has what its sides were told apart by hand taken from it',
+        suites=('test_turn3::test_a_machine_free_about_every_axis_is_held_by_which_way_its_up_points',), item="3D search"),
+    Mutation(
+        id='flow3-a-machine-that-has-turned-is-steered-as-if-it-had-not',
+        path='experiments/field/flow3.h',
+        find='    V3 heads = fl > 1e-6f ? (1.0f / fl) * flat : ahead, beside = cross(up, heads);',
+        replace='    V3 heads = ahead, beside = cross(up, heads);',
+        defect='pitch and roll are read by the way the machine headed when it was built, whichever way it heads now',
+        suites=('test_turn3::test_a_machine_free_about_every_axis_is_held_by_which_way_its_up_points',), item="3D search"),
+    Mutation(
+        id='flow3-a-leaning-bodys-moments-are-taken-about-the-boxs-axes',
+        path='experiments/field/flow3.h',
+        find='HD V3 leant(const float* q, V3 x) { float c = cosf(q[40]), s = sinf(q[40]); return v3(c * x.x - s * x.z, x.y, s * x.x + c * x.z); }',
+        replace='HD V3 leant(const float* q, V3 x) { return x; }',
+        defect="the body's own moments of inertia are taken about the box's axes though the body leans",
+        suites=('test_turn3::test_a_machine_built_whole_and_free_about_every_axis_keeps_its_moment_of_momentum',), item="3D search"),
+    Mutation(
+        id='evaluate3-a-bodys-lean-in-degrees-is-taken-for-radians',
+        path='experiments/field/evaluate3.py',
+        find='weight=w, owed=owed, lean=float(np.radians(D.lean)))',
+        replace='weight=w, owed=owed, lean=float(D.lean))',
+        defect="the body's lean, kept in degrees, is passed on as radians (as `Run.free` did with it until 2026-12-29)",
+        suites=('test_turn3::test_a_machine_built_whole_and_free_about_every_axis_keeps_its_moment_of_momentum',), item="3D search"),
+    Mutation(
+        id='evaluate3-a-roll-is-read-the-other-way-round',
+        path='experiments/field/evaluate3.py',
+        find='np.arctan2(-e[1], e[2]), np.arctan2(heads @ side, heads @ ahead)',
+        replace='np.arctan2(e[1], e[2]), np.arctan2(heads @ side, heads @ ahead)',
+        defect="a look's roll is read with the other sign than `steer` holds it by",
+        suites=('test_turn3::test_a_machine_free_about_every_axis_is_held_by_which_way_its_up_points',), item="3D search"),
+    Mutation(
+        id='trial3-a-whole-machines-roll-is-held-the-wrong-way',
+        path='experiments/field/trial3.py',
+        find='ko, kq = -q["inertia_roll"] * w * w / q["rolls"], -2 * q["inertia_roll"] * w / q["rolls"]',
+        replace='ko, kq = q["inertia_roll"] * w * w / q["rolls"], 2 * q["inertia_roll"] * w / q["rolls"]',
+        defect="the roll's gains have the sign that drives a roll on instead of back",
+        suites=('test_turn3::test_a_machine_built_whole_flies_free_about_every_axis_and_goes_to_the_side_it_is_sent',), item="3D search"),
+    Mutation(
+        id='trial3-a-machine-with-no-hold-on-its-roll-is-let-go',
+        path='experiments/field/trial3.py',
+        find='q["holds"] = bool(q["pitches"] and q["rolled"] >= F["sure"])',
+        replace='q["holds"] = bool(q["pitches"])',
+        defect='a machine built whole is let go about every axis with no hold on its roll',
+        suites=('test_turn3::test_a_machine_built_whole_flies_free_about_every_axis_and_goes_to_the_side_it_is_sent',), item="3D search"),
+    Mutation(
+        id='trial3-a-design-that-fell-built-whole-is-aloft-as-its-half-was',
+        path='experiments/field/trial3.py',
+        find='                q["aloft"] = min(q["aloft"], q["whole"]["aloft"])',
+        replace='                q["aloft"] = q["aloft"]',
+        defect='a design that fell when it was flown built whole counts as aloft as long as its half against a mirror was',
+        suites=('test_evolve3::test_a_swimmer_that_takes_no_notice_reads_nothing_and_one_that_is_told_does',), item="3D search"),
+    Mutation(
+        id='trial3-a-sided-design-with-no-side-to-tell-is-not-counted-there',
+        path='experiments/field/trial3.py',
+        find='        if q.get("aloft") is not None:                              # counts by the side it went to',
+        replace='        if q.get("side") is not None:                              # counts by the side it went to',
+        defect='a design with two sides that fell, or has no hold on its roll, is not counted for the side it could not go to',
+        suites=('test_evolve3::test_a_swimmer_that_takes_no_notice_reads_nothing_and_one_that_is_told_does',), item="3D search"),
+    Mutation(
+        id='deaf3-machines-built-whole-need-not-have-been-read',
+        path='experiments/field/deaf3.py',
+        find='    if any("side" in r for r in rows) and not all(whole):',
+        replace='    if False:',
+        defect='the deaf check passes though no machine built whole flew or swam: nothing was judged of them',
+        suites=('test_evolve3::test_a_swimmer_that_takes_no_notice_reads_nothing_and_one_that_is_told_does',), item="3D search"),
+    Mutation(
+        id='evolve3-rows-with-no-machine-built-whole-are-ranked-with-the-rest',
+        path='experiments/field/evolve3.py',
+        find=' or r.get("whole", False) != (WHOLE if STEER else False)',
+        replace='',
+        defect='rows read with no machine built whole are ranked with rows whose worth counts a side and a turn',
+        suites=('test_evolve3::test_a_swimmer_that_takes_no_notice_reads_nothing_and_one_that_is_told_does',), item="3D search"),
     Mutation(
         id='trial3-a-force-near-nought-is-held-to-itself',
         path='experiments/field/trial3.py',
@@ -5306,7 +5390,9 @@ raise SystemExit(0)
 #: ``evaluate`` for why that used to be reported as a catch.
 SUITE_TIMEOUT = {"test_search": 3600,
                  # A5: three 8 s arms of 64 draws each (predicted 40 min, IMPL_1010)
-                 "test_devroll_agreement::test_the_device_path_agrees_with_both_evaluation_paths": 7200}
+                 "test_devroll_agreement::test_the_device_path_agrees_with_both_evaluation_paths": 7200,
+                 # three flights of a machine built whole at 12 cells: 6 min on a processor of its own, 13 beside two other jobs (2026-12-29)
+                 "test_turn3::test_a_machine_built_whole_flies_free_about_every_axis_and_goes_to_the_side_it_is_sent": 3600}
 
 
 def run_suite(tree: Path, suite: str, timeout: int | None = None) -> tuple:

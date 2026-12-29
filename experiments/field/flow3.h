@@ -569,10 +569,14 @@ HD V3 about(V3 q, V3 a, float w) { float c = cosf(w), s = sinf(w); return c * q 
 // [29 ..]: what `steer` keeps: of the part of a beat it is in (how far in, and the sums of its pitch, its speed ahead and upward; [97] the steps
 // summed), where it writes next in its ring, what it asks for (shift, widening), how many parts it has read; [37 ..]: the ring, 20 parts' means of the three
 // [98], [99]: what the two sides of a whole machine are told apart (2026-12-28; whole3.py): a sheet's shift is [27] + side x [98], its widening [28] + side x [99]
-// (`Shell.side`: +1, -1, or 0 for a sheet that is on neither side; nothing here writes them, `machine3.Batch.ask` does)
-enum { BN = 100, QN = 35, SNN = 39, LN = 15, AN = 27 };
+// (`Shell.side`: +1, -1, or 0 for a sheet that is on neither side; `machine3.Batch.ask` writes them, and `steer` the widening [99] of a machine that
+// is given a hold on its roll)
+// [100], [101]: `steer`'s sums of its roll and of its speed to the side in the part of a beat it is in; [102]: the widening apart it asks for;
+// [105 ..]: its ring of those two, 20 parts' means (2026-12-29)
+enum { BN = 145, QN = 41, SNN = 39, LN = 15, AN = 27 };
 HD float slope(const float* sn, int s, int k) { return sn[SNN * s + 6 * (k / 3) + k % 3]; }          // of sheet s, what it takes along row k % 3 for the body's going along k / 3
 HD int turns(const float* B) { return B[26] > 0.5f; }
+HD V3 leant(const float* q, V3 x) { float c = cosf(q[40]), s = sinf(q[40]); return v3(c * x.x - s * x.z, x.y, s * x.x + c * x.z); }      // an axis of the body's own, in the box as the body is built
 HD V3 attitude(const float* B, V3 x) { V3 u = v3(B[16], B[17], B[18]), t = 2.0f * cross(u, x); return x + (1.0f + B[19]) * t + cross(u, t); }
 HD V3 spun(V3 x, V3 w) { float a = sqrtf(dot(w, w)); return a > 0.0f ? about(x, (1.0f / a) * w, a) : x; }                    // x turned by w: about its line, by its length
 // where a held point stands at the end of the step to time t, by its place at rest.  B: the body (it may turn about z, from time 0 on)
@@ -1367,16 +1371,27 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
 // drives still shook their own wings and swam off at 0.07 m/s, and beating ones swam a tenth to a half too fast.)
 //   q [QN]: 1 if free, M the whole mass, C over what was found, copies, which axes (3, 0 or 1), a steady pull (3), steps of the finest level in one of the coarsest, Mb the mass without its sheets
 //   and of a body that may turn: which axes it may turn about (3, 0 or 1), its own moments of inertia about its axes (3), the acceleration of the pull
-//   that is its weight (3), three that are free
+//   that is its weight (3); [21 .. 39] what `steer` goes by; [40] by how far the body's own axes, about which q[15 ..] are its moments, lean about y
+//   from the box's as it is built (radians, as `design3.turn_y` turns it: a body that leans has a product of inertia between x and z in the box)
 //   sn [SHEETS][SNN]: what `shell_step` found of each sheet
 //   last [6]: what the sums were: the sheets' (3), the body's (3)
 // What a machine that is free to pitch asks of its drives, a step: the plainest rule that holds an attitude and goes where it is told.
-// Up is against its weight (q[18 ..]), ahead is what a pitch about +y leans the lift towards (y cross up).
+// Up is against its weight (q[18 ..]), ahead is what a pitch about +y leans the lift towards (y cross up), the side is up cross ahead.
+// A machine that may turn about every axis (built whole, whole3.py) is held by which way its own up points, not by three angles: its pitch is
+// how far its up leans the way it now heads, its roll how far it leans to the side of that (about the way it heads, by the right hand), and
+// which way it heads is left to it (2026-12-29).  That is the reduced-attitude rule of multirotors (the thrust's direction is held, the turn
+// about it only damped or left: Lee, Leok & McClamroch 2010; Brescianini, Hehn & D'Andrea 2013), and what the first controlled flapping
+// flights did, roll by flapping wider on one side than on the other and yaw left alone (Ma, Chirarattananon, Fuller & Wood 2013).
 //   the pitch it wants:  q[23] (its speed ahead - q[25] the speed asked for), no further than q[30] either way
 //   the shift of the flaps' middle:  q[21] (its pitch - the pitch it wants) + q[22] its rate of pitch, no further than q[28]
 //   more or less flap:  q[24] (its speed upward - q[26] the speed asked for), no wider than q[29] and no narrower than q[34] (2026-12-29: a machine that
 //                       lifts twice its weight as it is built carries itself with flaps some three tenths narrower, and q[29] the other way was 0.3)
 //   each from where the machine is in trim, as it was read while held: q[32] the shift at which nothing pitches it, q[31] the widening at which it carries itself and no more
+//   the lean it wants to the side:  q[37] (its speed to the side - q[38] the speed asked for), no further than q[30] either way
+//   one side's flaps wider and the other's narrower (B[99]):  q[35] (its roll - the roll it wants) + q[36] its rate of roll, no further than q[39];
+//                       q[39] nought: it has no hold on its roll and B[99] is left as it is
+//   What it wants is a lean of its up in the box, towards ahead and towards the side as they were when it was let go; what it asks of its drives is by
+//   how that lies to the way it now heads, so a machine that has turned about its up still goes where it was sent.
 // It goes by the mean of the beat just past (q[33] steps): within a beat a light body rocks against its own wings by more than it pitches
 // from beat to beat, and drives that answered that would beat against themselves (the hawkmoth start, 2026-12-26: its body rocked 0.4
 // radians a beat to and fro and the shift asked for swung from one end of its reach to the other in every beat).  The mean is of the last
@@ -1391,26 +1406,35 @@ enum { PARTS = 16, RING = 20 };                                 // parts of a be
 HD void steer(const float* q, float* B, const float* far) {
     V3 g = v3(q[18], q[19], q[20]);
     float gn = sqrtf(dot(g, g)), part = q[33] / PARTS;
-    V3 up = gn > 0.0f ? (-1.0f / gn) * g : v3(0, 0, 1), ahead = v3(up.z, 0.0f, -up.x), v = v3(B[3] - far[0], B[4] - far[1], B[5] - far[2]);
-    B[29] += 1.0f; B[97] += 1.0f; B[30] += 2.0f * asinf(kept_in(B[17], 1.0f)); B[31] += dot(v, ahead); B[32] += dot(v, up);
+    V3 up = gn > 0.0f ? (-1.0f / gn) * g : v3(0, 0, 1), ahead = v3(up.z, 0.0f, -up.x), side = cross(up, ahead), v = v3(B[3] - far[0], B[4] - far[1], B[5] - far[2]);
+    V3 own = attitude(B, up), nose = attitude(B, ahead), flat = nose - dot(nose, up) * up;      // its own up and ahead as they now point; its ahead laid flat
+    float fl = sqrtf(dot(flat, flat));
+    V3 heads = fl > 1e-6f ? (1.0f / fl) * flat : ahead, beside = cross(up, heads);
+    B[29] += 1.0f; B[97] += 1.0f; B[30] += atan2f(dot(own, heads), dot(own, up)); B[31] += dot(v, ahead); B[32] += dot(v, up);
+    B[100] += atan2f(-dot(own, beside), dot(own, up)); B[101] += dot(v, side);
     if (B[29] >= part) {                                       // a part of a beat is over: its means go into the ring, and it asks anew
         int at = (int)(B[33] + 0.5f);
         for (int c = 0; c < 3; c++) B[37 + 3 * at + c] = B[30 + c] / B[97];
+        for (int c = 0; c < 2; c++) B[105 + 2 * at + c] = B[100 + c] / B[97];
         at = (at + 1) % RING;
-        B[33] = (float)at; B[36] += 1.0f; B[29] -= part; B[97] = B[30] = B[31] = B[32] = 0.0f;
+        B[33] = (float)at; B[36] += 1.0f; B[29] -= part; B[97] = B[30] = B[31] = B[32] = B[100] = B[101] = 0.0f;
         {                                                      // (a part it has not read yet is of the machine held: no pitch, no speed)
-            float now[3] = {0.0f, 0.0f, 0.0f}, was[3] = {0.0f, 0.0f, 0.0f};
-            for (int k = 1; k <= PARTS; k++) for (int c = 0; c < 3; c++) {
-                now[c] += B[37 + 3 * ((at - k + 2 * RING) % RING) + c] / PARTS;
-                was[c] += B[37 + 3 * ((at - k - (RING - PARTS) + 2 * RING) % RING) + c] / PARTS;
+            float now[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f}, was[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+            for (int k = 1; k <= PARTS; k++) {
+                int a = (at - k + 2 * RING) % RING, b = (at - k - (RING - PARTS) + 2 * RING) % RING;
+                for (int c = 0; c < 3; c++) { now[c] += B[37 + 3 * a + c] / PARTS; was[c] += B[37 + 3 * b + c] / PARTS; }
+                for (int c = 0; c < 2; c++) { now[3 + c] += B[105 + 2 * a + c] / PARTS; was[3 + c] += B[105 + 2 * b + c] / PARTS; }
             }
-            float rate = (now[0] - was[0]) / ((RING - PARTS) * part), want = kept_in(q[23] * (now[1] - q[25]), q[30]);
-            B[34] = kept_in(q[32] + q[21] * (now[0] - want) + q[22] * rate, q[28]);
+            float rate = (now[0] - was[0]) / ((RING - PARTS) * part), rolls = (now[3] - was[3]) / ((RING - PARTS) * part);
+            V3 want = kept_in(q[23] * (now[1] - q[25]), q[30]) * ahead + kept_in(q[37] * (now[4] - q[38]), q[30]) * side;      // the lean it wants, in the box
+            B[34] = kept_in(q[32] + q[21] * (now[0] - dot(want, heads)) + q[22] * rate, q[28]);
             B[35] = kept_between(q[31] + q[24] * (now[2] - q[26]), q[34], q[29]);
+            B[102] = kept_in(q[35] * (now[3] + dot(want, beside)) + q[36] * rolls, q[39]);      // (a roll about the way it heads leans its up from the side: the roll it wants is minus the lean to the side)
         }
     }
-    if (B[36] < 0.5f) { B[34] = kept_in(q[32], q[28]); B[35] = kept_between(q[31], q[34], q[29]); }               // until its first part is read: as it is in trim
+    if (B[36] < 0.5f) { B[34] = kept_in(q[32], q[28]); B[35] = kept_between(q[31], q[34], q[29]); B[102] = 0.0f; }      // until its first part is read: as it is in trim
     B[27] += q[27] * (B[34] - B[27]); B[28] += q[27] * (B[35] - B[28]);
+    if (q[39] > 0.0f) B[99] += q[27] * (B[102] - B[99]);
 }
 HD void body_step(const Level& L, const Sym& Y, i64 base, const char* buf, const float* q, float* B0, const float* bm, int stride, int marks, const float* sn, const i64* o, const i64* bo, i64* last, const float* far, i64* acc) {
     float B[BN];
@@ -1505,7 +1529,7 @@ HD void body_step(const Level& L, const Sym& Y, i64 base, const char* buf, const
                 A[3 + j][i] += (double)acc[9 + 3 * j + i] / QF;
             }
             for (int k = 0; k < 3; k++) {
-                V3 e = attitude(B, v3(k == 0 ? 1.0f : 0.0f, k == 1 ? 1.0f : 0.0f, k == 2 ? 1.0f : 0.0f));
+                V3 e = attitude(B, leant(q, v3(k == 0 ? 1.0f : 0.0f, k == 1 ? 1.0f : 0.0f, k == 2 ? 1.0f : 0.0f)));
                 double ek[3] = {e.x, e.y, e.z};
                 A[k][k] += per * q[11];
                 for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) A[3 + i][3 + j] += per * q[15 + k] * ek[i] * ek[j];
