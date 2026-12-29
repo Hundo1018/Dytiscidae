@@ -536,7 +536,7 @@ def test_the_places_of_a_round_go_to_the_sources_whose_changes_read_better():
         c = o3.grow(G, np.zeros(2), None, rounds=6, each=4, seed=3, say=False, lots=2)
         by = lambda chance: (lambda base, q: None if chance is None else dict(gain=float(q - base), error=1.0, dof=5.0, chance=chance))
         doubt = {}
-        for name, chance, sure in (("unsure", 0.5, o3.SURE), ("one of three", 0.03, o3.SURE), ("anyway", 0.5, None), ("untold", None, o3.SURE)):
+        for name, chance, sure in (("unsure", 0.5, o3.SURE), ("one of three", 0.03, o3.SURE), ("anyway", 0.5, None), ("untold", None, o3.SURE), ("worse", 0.99, o3.SURE)):
             o3.gain = by(chance)
             doubt[name] = o3.grow(G, np.zeros(2), None, rounds=4, each=3, seed=3, say=False, sure=sure)
     finally:
@@ -550,10 +550,14 @@ def test_the_places_of_a_round_go_to_the_sources_whose_changes_read_better():
           slept == [1] and late["rounds"] == [] and late["runs"] == 1 and not late["free"].any(), f"batches of {slept}")
     took = {k: sum(q.get("took") is not None for q in p["rounds"]) for k, p in doubt.items()}
     moves = {k: [m for q in p["rounds"] for m in q["moves"]] for k, p in doubt.items()}
-    check("a change that reads better but not by more than its beats scatter is not taken, nor one whose beats cannot tell; with the rule off it is, as before",
-          took["unsure"] == 0 and took["untold"] == 0 and took["anyway"] > 0 and any(m["better"] for m in moves["unsure"]) and all(m["sure"] is False for m in moves["unsure"] + moves["untold"])
+    ways = {k: [q["took"].split()[-1] for q in p["rounds"] if q.get("took")] for k, p in doubt.items()}
+    check("a change that takes material away and cannot be told from the design by its beats is taken (the user, 2026-12-30); one that adds is not; one told worse is not, whichever it does",
+          took["unsure"] > 0 and set(ways["unsure"]) == {"less"} and any(m["way"] == "more" for m in moves["unsure"]) and all(m["same"] == (m["way"] == "less") for m in moves["unsure"])
+          and took["worse"] == 0 and not any(m["same"] for m in moves["worse"]) and any(m["way"] == "less" for m in moves["worse"]), f"taken: {ways['unsure']}; told worse: {took['worse']}")
+    check("a change that reads better but not by more than its beats scatter is not taken for that, nor one whose beats cannot tell; with the rule off it is, as before",
+          took["untold"] == 0 and took["anyway"] > 0 and any(m["better"] for m in moves["unsure"]) and all(m["sure"] is False for m in moves["unsure"] + moves["untold"])
           and all(m["gain"] is None for m in moves["untold"]) and all(m["sure"] is None for m in moves["anyway"]), str(took))
-    check("  and each of a round's three changes is held to a third of the chance: 0.03 is not enough for one of three", took["one of three"] == 0 and len(doubt["one of three"]["rounds"][0]["moves"]) == 3, str(took["one of three"]))
+    check("  and each of a round's three changes is held to a third of the chance: 0.03 is not enough for one of three to be taken as better", not any(m["sure"] for m in moves["one of three"]) and len(doubt["one of three"]["rounds"][0]["moves"]) == 3, str(took["one of three"]))
     check("  what every design's beats were is kept with the round", all("beats" in q and len(q["beats"]) == 1 + len(q["moves"]) for q in c["rounds"] if "moves" in q))
     cm = [m for q in c["rounds"] for m in q["moves"]]
     lot, picked = [m for m in cm if m["source"] == o3.LOT], [m for m in cm if m["source"] != o3.LOT]

@@ -239,7 +239,7 @@ def test_the_search_reads_a_lift_that_has_settled():
         went = "went on"
     finally:
         v3.t3.trial = was
-    now = dict(contact=v3.t3.CONTACT, beats={k: list(v) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False, whole=v3.WHOLE if v3.STEER else False)
+    now = dict(contact=v3.t3.CONTACT, told=v3.t3.TOLD, beats={k: list(v) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False, whole=v3.WHOLE if v3.STEER else False)
     check("a folder whose designs do not say what beats they were read over is not gone on with: nothing is tried, and the reason is told",
           "other beats" in went and not seen and v3.stale({}) and v3.stale(dict(read=dict(beats=dict(v3.s3.SHORT)))) and not v3.stale(dict(read=now)) and v3.stale(dict(read=dict(beats={k: list(v) for k, v in v3.BEATS.items()}))), went[:60])
     check("nor one read on another grid, with another step, or of a genome that tied stiffness to mass otherwise",
@@ -376,14 +376,16 @@ def test_the_lift_that_is_told_is_the_lower_of_the_last_beats_and_those_before()
     a, b = wet(4.0, 4.1, 0.50, 0.49), wet(4.0, 6.0, 0.50, 0.40)
     check("a pull and a speed within a twentieth of the beat before are settled and told; a pull that fell by a third and a speed still rising by a quarter are not, and are not told",
           a["settled"]["pull"] is True and a["settled"]["speed"] is True and a["pull_weight"] == 2.0 and a["speed"] == 0.5 and a["metre"] == 2.0 and b["settled"]["pull"] is False and b["settled"]["speed"] is False and b["pull_weight"] is None and b["speed"] is None and b["metre"] is None and a["settled"]["lift"] is None)
-    check("a reading taken beat by beat that comes to rest is told from where it stands still, with its error; one that drifts for ever, one that only jumps about and one whose last two beats happen to agree are not settled",
-          t3.told([1.8, 1.3, 1.1, 1.02, 1.0, 1.0, 1.01, 0.99, 1.0, 1.0, 1.0, 1.0])["settled"] is True and abs(t3.told([1.8, 1.3, 1.1, 1.02, 1.0, 1.0, 1.01, 0.99, 1.0, 1.0, 1.0, 1.0])["value"] - 1.0) < 0.01
-          and t3.told((2 - 0.04 * np.arange(12)).tolist())["settled"] is False and t3.told([1.0, 1.6, 0.5, 1.4, 0.7, 1.3, 0.6, 1.5, 0.8, 1.2, 0.6, 1.4])["settled"] is False
-          and t3.told([1.7, 0.65, 0.57, 1.3, 0.9, 1.4, 0.7, 1.2, 0.6, 1.1, 1.0, 1.0])["settled"] is False and t3.told([1.0, 1.0, 1.0])["settled"] is None)
+    still, jumps = t3.told([1.8, 1.3, 1.1, 1.02, 1.0, 1.0, 1.01, 0.99, 1.0, 1.0, 1.0, 1.0]), t3.told([1.0, 1.6, 0.5, 1.4, 0.7, 1.3, 0.6, 1.5, 0.8, 1.2, 0.6, 1.4])
+    check("a reading taken beat by beat that comes to rest is told from where it stands still, by its mean's lower bound, a little under it; one that drifts for ever is not settled, nor are three beats enough to say",
+          still["settled"] is True and abs(still["value"] - 1.0) < 0.01 and 0.99 < still["low"] < still["value"]
+          and t3.told((2 - 0.04 * np.arange(12)).tolist())["settled"] is False and t3.told([1.0, 1.0, 1.0])["settled"] is None, f"{still['value']:.4f}, low {still['low']:.4f}")
+    check("  one that jumps about its mean by a third and goes nowhere is read too, and pays for its scatter: its lower bound is a fifth under its mean (until 2026-12-29 it had no number)",
+          jumps["settled"] is True and abs(jumps["value"] - 1.05) < 1e-9 and 0.78 < jumps["low"] / jumps["value"] < 0.83, f"{jumps['value']:.3f}, low {jumps['low']:.3f}")
     q = t3.five(dict(weight=2.0, air=dict(fine=True, force=[0, 0, 3.0], watt=4.0, told=t3.told([4.0, 3.2, 3.0, 3.0, 3.02, 2.98, 3.0, 3.0, 3.0, 3.0])),
                      held=dict(fine=True, force=[4.0, 0, 0], told=t3.told((6 - 0.2 * np.arange(10)).tolist())), swim=dict(fine=True, pace=[0.5, 0, 0], watt=1.0, told=t3.told([0.5] * 10))))
-    check("a part read beat by beat is told by what it settled at, a standard error on the low side; one that drifted to the end is no number and the design has no worth",
-          q["settled"] == dict(lift=True, pull=False, speed=True) and 1.49 < q["lift_weight"] <= 1.5 and q["pull_weight"] is None and q["speed"] == 0.5 and q["worth"] is None and q["repeats"] is True, f"{q['lift_weight']}, {q['pull_weight']}, {q['speed']}")
+    check("a part read beat by beat is told by what it settled at, its mean's lower bound; one that drifted to the end is no number and the design has no worth",
+          q["settled"] == dict(lift=True, pull=False, speed=True) and 1.48 < q["lift_weight"] <= 1.5 and q["pull_weight"] is None and q["speed"] == 0.5 and q["worth"] is None and q["repeats"] is True, f"{q['lift_weight']}, {q['pull_weight']}, {q['speed']}")
     check("  it may stop only once it has settled and run twice the beats it keeps", t3.enough([1.0] * (2 * t3.KEEP)) and not t3.enough([1.0] * (2 * t3.KEEP - 1)) and not t3.enough((2 - 0.04 * np.arange(12)).tolist()))
 
 
@@ -687,7 +689,7 @@ def test_a_swimmer_that_takes_no_notice_reads_nothing_and_one_that_is_told_does(
     w = lambda **more: t3.worth(dict(full, **more))
     check("what a swimmer was told counts in its worth: at what counts half it changes nothing, more is more", abs(w(faster=t3.HALF["faster"], veer=t3.HALF["veer"]) - w()) < 1e-12 and w(faster=4 * t3.HALF["faster"], veer=t3.HALF["veer"]) > w())
     check("one that took no notice counts the least there, and is worth less than one that was never told; one that could not be read is not counted", w(faster=0.0, veer=0.0) < w(faster=t3.HALF["faster"]) < 1 and w(faster=0.0) < w() and w(faster=None, veer=None) == w())
-    now = dict(contact=v3.t3.CONTACT, beats={k: list(map(float, v)) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False, whole=v3.WHOLE if v3.STEER else False)
+    now = dict(contact=v3.t3.CONTACT, told=v3.t3.TOLD, beats={k: list(map(float, v)) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False, whole=v3.WHOLE if v3.STEER else False)
     check("rows of designs that were not told while they swam are not ranked with rows of ones that were", not v3.stale(dict(read=now)) and (not v3.STEER or v3.stale(dict(read={k: v for k, v in now.items() if k != "swum"}))))
     check("nor are rows of designs of which none was run built whole ranked with rows of ones that were", not v3.STEER or not v3.WHOLE or v3.stale(dict(read={k: v for k, v in now.items() if k != "whole"})))
     sided = lambda **more: t3.worth(dict(full, aloft=t3.HALF["aloft"], steer=t3.HALF["steer"], sided=True, **more))

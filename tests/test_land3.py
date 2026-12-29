@@ -201,6 +201,23 @@ def test_drives_asleep_stand_as_built_and_wake_as_from_the_first_step():
           np.abs(late - first).max() < 1e-4 and np.abs(first - X).max() > 0.5, f"apart by at most {np.abs(late - first).max():.1e} cells; they have moved {np.abs(first - X).max():.2f} cells from where they were built")
 
 
+def test_sheets_ahead_and_behind_told_apart_flap_wider_and_narrower():
+    def top(fore, ask):
+        y, x = np.meshgrid(np.linspace(0, 6.0, 7), np.linspace(0, 2.0, 3), indexing="ij")
+        X = np.stack([22.0 + y, 10.0 + x, np.full(y.shape, 20.0)], -1)
+        fixed = np.zeros(y.shape, int); fixed[:2] = 1
+        sh = m3.Sheet.plain(X, 1.0, 1.0, (100.0, 100.0, 50.0), fixed=fixed, closed=(True, False, False, False), period=200.0, flap=(0.0, 0.3, 0.0, 0.0, 0.0))
+        sh.H.fore = fore
+        B = m3.Batch([dict(tiles=(6, 5, 10))], [dict(sheets=[sh], kind="open", far=(0.0, 0.0, 0.0), at=(18.0, 10.0, 20.0))], nu=1.25e-4)
+        B.ask(0, fore=ask)
+        B.dry(200)                                                  # (a whole beat: the top of its flap)
+        return float(np.array(B.b.get(B.S[B.cur]))[0, 2, 3:6].mean() - 20.0)      # its second held row: where the hinge has turned it to
+    built, ahead, behind, neither = top(1.0, 0.0), top(1.0, 0.5), top(-1.0, 0.5), top(0.0, 0.5)
+    check("told apart by a half, a sheet ahead of the middle flaps half as wide again, one behind half as wide, one that is neither as it is built",
+          abs(built) > 1e-3 and abs(ahead / built - np.sin(0.45) / np.sin(0.3)) < 1e-3 and abs(behind / built - np.sin(0.15) / np.sin(0.3)) < 1e-3 and neither == built,
+          f"the row's height at the top of the flap, against as built: {ahead / built:.4f}, {behind / built:.4f}, {neither / built:.4f}")
+
+
 def main() -> int:
     test_a_body_on_the_floor_is_borne_and_lands_without_bouncing()
     test_a_body_on_a_slope_holds_or_slides_or_rolls_by_coulombs_law()
@@ -208,6 +225,7 @@ def main() -> int:
     test_a_machine_whose_sheet_presses_on_the_floor_gains_only_what_its_weight_and_the_floor_give()
     test_a_machine_brought_to_rest_by_stopping_it_stays_at_rest_when_let_be()
     test_drives_asleep_stand_as_built_and_wake_as_from_the_first_step()
+    test_sheets_ahead_and_behind_told_apart_flap_wider_and_narrower()
     if FAILURES:
         print(f"{len(FAILURES)} land check(s) failed: {FAILURES}")
         return 1

@@ -286,19 +286,22 @@ def test_a_machine_free_about_every_axis_is_held_by_which_way_its_up_points():
         B.b.put(B.bodies, Bd)
         B.steer(0, follow=1.0, most=(0.3, 0.3, 0.2), beat=32.0, **steer)
         B.advance(64)
-        return B.stands()[0, 7:11].astype(float)
+        return B.stands()[0, [7, 8, 9, 10, 12]].astype(float)
     hold = dict(pitch=2.0, roll=1.5, apart=0.3)
     rolled, pitched, none = asked((1, 0, 0), 0.1, **hold), asked((0, 1, 0), 0.1, **hold), asked((1, 0, 0), 0.1, by_hand=0.07, **dict(hold, apart=0.0))
     check("rolled a tenth of a radian about the way ahead it asks one side's flaps wider and the other's narrower, by its gain, and nothing of their middle; pitched as far, their middle and nothing of its sides",
-          np.allclose(rolled, (0.0, 0.0, 0.0, 0.15), atol=1e-6) and np.allclose(pitched, (0.2, 0.0, 0.0, 0.0), atol=1e-6), f"rolled {np.round(rolled, 4).tolist()}, pitched {np.round(pitched, 4).tolist()}")
-    check("  with no hold on its roll, what its sides were told apart by hand is left as it was", np.allclose(none, (0.0, 0.0, 0.0, 0.07), atol=1e-6), f"{np.round(none, 4).tolist()}")
+          np.allclose(rolled, (0.0, 0.0, 0.0, 0.15, 0.0), atol=1e-6) and np.allclose(pitched, (0.2, 0.0, 0.0, 0.0, 0.0), atol=1e-6), f"rolled {np.round(rolled, 4).tolist()}, pitched {np.round(pitched, 4).tolist()}")
+    check("  with no hold on its roll, what its sides were told apart by hand is left as it was", np.allclose(none, (0.0, 0.0, 0.0, 0.07, 0.0), atol=1e-6), f"{np.round(none, 4).tolist()}")
+    fore = asked((0, 1, 0), 0.1, **dict(hold, fore=0.15))
+    check("  one that holds its pitch by its fore and aft told apart asks that of them by the same rule, no further than it may, and nothing of the flaps' middle",
+          np.allclose(fore, (0.0, 0.0, 0.0, 0.0, 0.15), atol=1e-6) and np.allclose(asked((0, 1, 0), 0.05, **dict(hold, fore=0.15)), (0.0, 0.0, 0.0, 0.0, 0.1), atol=1e-6), f"{np.round(fore, 4).tolist()}")
     sent = dict(hold, lean=-1.0, over=-1.0)
     ahead, aside = asked((0, 0, 1), 0.0, ahead=1e3, **sent), asked((0, 0, 1), 0.0, aside=1e3, **sent)
     check("sent ahead it shifts its flaps' middle as far as it may, sent to the side it flaps wider on one side as far as it may: each for the lean it wants that way, the other left alone",
-          np.allclose(ahead, (-0.3, 0.0, 0.0, 0.0), atol=1e-6) and np.allclose(aside, (0.0, 0.0, 0.0, 0.3), atol=1e-6), f"ahead {np.round(ahead, 4).tolist()}, to the side {np.round(aside, 4).tolist()}")
+          np.allclose(ahead, (-0.3, 0.0, 0.0, 0.0, 0.0), atol=1e-6) and np.allclose(aside, (0.0, 0.0, 0.0, 0.3, 0.0), atol=1e-6), f"ahead {np.round(ahead, 4).tolist()}, to the side {np.round(aside, 4).tolist()}")
     turned = asked((0, 0, 1), np.pi / 2, ahead=1e3, **sent), asked((0, 0, 1), np.pi / 2, aside=1e3, **sent)
     check("  turned a quarter about its up, what was ahead is to its side: sent ahead it now asks its sides apart, and sent to the side its flaps' middle",
-          np.allclose(turned[0], (0.0, 0.0, 0.0, -0.3), atol=1e-6) and np.allclose(turned[1], (-0.3, 0.0, 0.0, 0.0), atol=1e-6), f"ahead {np.round(turned[0], 4).tolist()}, to the side {np.round(turned[1], 4).tolist()}")
+          np.allclose(turned[0], (0.0, 0.0, 0.0, -0.3, 0.0), atol=1e-6) and np.allclose(turned[1], (-0.3, 0.0, 0.0, 0.0, 0.0), atol=1e-6), f"ahead {np.round(turned[0], 4).tolist()}, to the side {np.round(turned[1], 4).tolist()}")
 
     class Stood:                                                    # what `evaluate3.Run.stance` reads: the looks' quaternions
         pass
@@ -337,12 +340,12 @@ def test_a_machine_built_whole_flies_free_about_every_axis_and_goes_to_the_side_
     q = fly(1.0)
     check("held, one side's flaps widened and the other's narrowed rolls it about the way ahead, towards the narrowed side, thousands of times harder than it rolled before; it has a hold on its pitch and on its roll",
           q["holds"] and q["rolls"] > 0 and q["rolled"] > 100 and q["sure"] >= was["sure"], f"{q['rolls'] * 1e6:.0f} e-6 N m for one side twice as wide, {q['rolled']:.0f} times what it had; pitch {q['sure']:.1f} times its beats' scatter")
-    check("let go along every axis and free to turn about every axis it stays aloft through all four flights, its up never a quarter of a radian from where it was, and heads within a tenth of a radian of where it headed, which nothing holds",
-          q["aloft"] == 1.0 and q["alofts"] == [1.0] * 4 and q["tilted"] < 0.25 and q["turned"] < 0.1, f"aloft {q['alofts']}; leant at most {q['tilted']:.3f} rad, headed off at most {q['turned']:.3f} rad")
+    check("let go along every axis and free to turn about every axis it stays aloft through all four flights, its up never further from where it was than it is sent to lean (as far as its most lift carries its weight), and heads within a tenth of a radian of where it headed, which nothing holds",
+          q["aloft"] == 1.0 and q["alofts"] == [1.0] * 4 and 0.3 < q["lean_sent"] < 0.5 * np.pi and q["tilted"] < 1.1 * q["lean_sent"] and q["turned"] < 0.1, f"aloft {q['alofts']}; sent to lean {q['lean_sent']:.3f} rad, leant at most {q['tilted']:.3f} rad, headed off at most {q['turned']:.3f} rad")
     v = q["paces_side"]
     check("sent to one side it goes to that side and sent to the other as fast to the other: the two speeds are each other's image within a tenth, and what it did to the side whatever it was told is under a twentieth of what the telling did",
           q["veer"] > 0.01 and v[1] > 0 > v[2] and abs(v[1] + v[2]) < 0.1 * (v[1] - v[2]) and abs(q["veers"]) < 0.05 * q["veer"], f"veer {q['veer']:+.4f} g, {v[1]:+.4f} and {v[2]:+.4f} m/s; whatever it was told {q['veers']:+.5f} g")
-    check("  and sent ahead and back it answers as its half against a mirror does (which reads 0.047 g for this flight)", 0.8 * 0.0468 < q["steer"] < 1.2 * 0.0468, f"steer {q['steer']:+.4f} g")
+    check("  and sent ahead and back it answers, by less than its lift leant so far would give if it leant at once", 0.1 < q["steer"] < np.tan(q["lean_sent"]), f"steer {q['steer']:+.4f} g, g tan(lean) {np.tan(q['lean_sent']):.3f}")
     deaf = fly(0.0)
     check("flown deaf, the four flights are one flight: steer and veer read exactly nothing", deaf["aloft"] == 1.0 and deaf["steer"] == 0.0 and deaf["veer"] == 0.0, f"steer {deaf['steer']!r}, veer {deaf['veer']!r}")
     t3.FLOWN.update(roll=0.0)                                       # its sides told apart by nothing: whatever is read then is not a hold
@@ -361,7 +364,7 @@ def test_a_machine_is_let_go_where_it_is_in_trim_and_read_by_what_the_telling_di
     itself and two sent, which is enough for how it is let go and what it is read by."""
     import evolve3 as ev
     was, kept = dict(t3.FLOWN), {}
-    t3.FLOWN.update(hold=1.0, send=2.0, most=(was["most"][0], 0.2, was["most"][2]))       # (its flaps may go a fifth wider: narrower than that the other way is where its trim lies)
+    t3.FLOWN.update(hold=1.0, send=2.0, most=(was["most"][0], 0.2))       # (its flaps may go a fifth wider: narrower than that the other way is where its trim lies)
     try:
         q = t3.trial([t3.begin("hawkmoth", best=True)], t3.ready(), cells=12.0, parts=("air",), beats=ev.BEATS, settle=dict(ev.SETTLE, air=(6, 6)), steer=True,
                      looks=lambda i, part, d: kept.update(d))[0]

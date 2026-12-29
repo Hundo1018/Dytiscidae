@@ -32,7 +32,7 @@ def main(out, name, cells=12.0, hovers=(10, 14), holds=(3.0, 7.0), leans=(None,)
     try:
         for n, (hold, lean, band, send, hover) in enumerate(itertools.product(holds, leans, bands, sends, hovers)):
             t3.FLOWN.update(was)
-            t3.FLOWN.update(hold=float(hold), heed=float(heed), **({} if lean is None else dict(most=(*was["most"][:2], float(lean)))), **({} if band is None else dict(band=float(band))),
+            t3.FLOWN.update(hold=float(hold), heed=float(heed), **({} if band is None else dict(band=float(band))),
                             **({} if send is None else dict(send=float(send))))
             kept = {}
             q = t3.trial([D], b, cells=cells, parts=("air",), beats=ev.BEATS, settle=dict(ev.SETTLE, air=(int(hover), int(hover))), steer=True,
@@ -40,7 +40,7 @@ def main(out, name, cells=12.0, hovers=(10, 14), holds=(3.0, 7.0), leans=(None,)
             np.savez(str(out)[:-5] + f"_{n}.npz", **{k: np.asarray(v) for k, v in kept.items()})
             f = q.get("flown") or {}
             p = f.get("paces")
-            rows.append(dict(name=name, cells=cells, hover=int(hover), hold=float(hold), lean=t3.FLOWN["most"][2], band=t3.FLOWN["band"], send=t3.FLOWN["send"], heed=float(heed), looks=n,
+            rows.append(dict(name=name, cells=cells, hover=int(hover), hold=float(hold), lean=None, band=t3.FLOWN["band"], send=t3.FLOWN["send"], heed=float(heed), looks=n,
                              steer=f.get("steer"), drifts=f.get("drifts"), aloft=f.get("aloft"), paces=p, trim=f.get("trim"), tried=f.get("tried"), lifted=f.get("lifted"), gains=f.get("gains"), pitches=f.get("pitches"),
                              answer=None if not p else 0.5 * (p[1] - p[2]), drift=None if not p else 0.5 * (p[1] + p[2]) - p[0], lift=q.get("lift_weight"), weight=q.get("weight"),
                              force=(q.get("air") or {}).get("force"), told=(q.get("air") or {}).get("told"), made=t3.made()))
