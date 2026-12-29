@@ -600,7 +600,10 @@ def test_a_start_carries_the_shape_the_flow_kept_and_its_rows_say_which():
             tally.setdefault(a, [0, 0])[1] += 1
         moves = [dict(source="load", way="more", better=keeps, numbers=[0, 0, 0, 0.5]), dict(source="lot", way="less", better=False, numbers=[0, 0, 0, 0.1])]
         new = np.full((G.own, d3.RU, d3.RV), 0.001 * len(calls)) if keeps else free
-        return dict(rounds=[dict(round=0, now=[0, 0, 0, 0.3], moves=moves, took="load more" if keeps else None)], free=new, read=dict(cells=cells))
+        where = np.zeros((2, d3.RU, d3.RV), bool)                   # where the two changes lay: the first a square near a corner, the second a strip
+        where[0, 3:9, 4:10], where[1, 40:44, :] = True, True
+        return dict(rounds=[dict(round=0, now=[0, 0, 0, 0.3], moves=[dict(m, sheet=0) for m in moves], took="load more" if keeps else None)], free=new, read=dict(cells=cells),
+                    **(dict(picks=np.array([np.packbits(w) for w in where])) if len(calls) > 2 else {}))      # (the first round's shape step keeps none, as a search of before 2026-12-29)
     with contextlib.redirect_stdout(io.StringIO()):
         for _ in range(3):
             S.step(None, 12, made, grow_=grow)
@@ -616,6 +619,18 @@ def test_a_start_carries_the_shape_the_flow_kept_and_its_rows_say_which():
           S.tally == {("load", "more"): [3, 6], ("lot", "less"): [0, 6]} and calls[-1][2] == {("load", "more"): [2, 4], ("lot", "less"): [0, 4]}, str(S.tally))
     log = [json.loads(v) for v in (S.dir / "shapes.jsonl").read_text().splitlines()]
     check("and written down with what it read, kept or not", len(log) == 6 and sum(q["took"] is not None for q in log) == 3 and all(len(q["rounds"][0]["moves"]) == 2 for q in log))
+    import draw_grown
+    late, early = draw_grown.searched(S.dir, 2), draw_grown.searched(S.dir, 0)
+    h2, h0 = next(q for q in late if q["name"] == "hawkmoth"), next(q for q in early if q["name"] == "hawkmoth")
+    check("where each change lay is kept beside the rows, a round a file, and a picture of a round reads it back: both changes of both starts, as they were put to the flow",
+          (S.dir / "shapes" / "tried_002.npz").exists() and len(late) == 2 and all(q["picks"].shape == (2, d3.RU, d3.RV) and q["lost"] == 0 for q in late)
+          and bool(h2["picks"][0, 3:9, 4:10].all()) and int(h2["picks"][0].sum()) == 36 and int(h2["picks"][1].sum()) == 4 * d3.RV, f"{[q['picks'].shape for q in late]}")
+    check("  it draws the start's shape as the step found it and as it left it, and the very design the step watched",
+          np.allclose(h2["before"], hawk.shapes[2]) and np.allclose(h2["after"], hawk.shapes[3]) and np.allclose(h2["x"], hawk.X[next(q["design"] for q in log if q["name"] == "hawkmoth" and q["round"] == 2)], atol=1e-4)       # (as its row has it: to the fourth figure)
+          and next(q for q in late if q["name"] == "alcid")["before"] is None,
+          f"{np.abs(h2['before'] - hawk.shapes[2]).max():.1e}, {np.abs(h2['after'] - hawk.shapes[3]).max():.1e}, {np.abs(h2['x'] - hawk.X[next(q['design'] for q in log if q['name'] == 'hawkmoth' and q['round'] == 2)]).max():.1e}")
+    check("  of a round whose changes were not kept so, it says how many cannot be drawn: all but the one that was taken", not (S.dir / "shapes" / "tried_000.npz").exists() and h0["picks"] is None and h0["lost"] == 1
+          and next(q for q in early if q["name"] == "alcid")["lost"] == 2 and h0["before"] is None and np.allclose(h0["after"], hawk.shapes[1]))
     again = v3.Search(S.dir, names, seed=5)
     check("a folder read again has the shapes, which design had which, and the count", len(again.kinds["hawkmoth"].shapes) == 4 and all(np.allclose(u, w, atol=1e-6) for u, w in zip(again.kinds["hawkmoth"].shapes[1:], hawk.shapes[1:]))
           and again.kinds["hawkmoth"].at == hawk.at and again.tally == S.tally and again.kinds["alcid"].shapes == [None])

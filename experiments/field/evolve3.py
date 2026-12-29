@@ -590,7 +590,8 @@ class Search:
         of its shape place by place (several readings, and the lot), each goes through the flow beside it, and the best takes the place of
         the start's shape if the flow reads it better (`observe3.grow`, one round of it).  The next round's designs are then drawn as
         before and made with the new shape.  Which reading gets how many of the changes is dealt by how often its changes have read better,
-        over all starts and rounds (``tally``); every change tried is written to shapes.jsonl with what it read.
+        over all starts and rounds (``tally``); every change tried is written to shapes.jsonl with what it read, and where each lay to
+        shapes/tried_<round>.npz (since 2026-12-29: `draw_grown.py` draws a round of a search from the two).
 
         What the search has learned of a start (its draws' spread, its models) was learned with the shape the start had: a kept change is
         some hundredths of a sheet's material and is taken as the same landscape moved a little.  Each row says which shape it was made
@@ -608,9 +609,11 @@ class Search:
             n, i = job
             k = self.kinds[n]
             return grow(k.G, k.X[i], b, CELLS, rounds=1, each=SHAPED, seed=self.seed + 7919 * self.round + i, beats=o3.GROWN, free=k.shapes[-1], tally={a: list(v) for a, v in self.tally.items()}, say=False)        # (a count of its own to deal by: what it tried is added to the search's here, once)
-        kept = []
+        kept, tried = [], {}
         for (n, i), r in zip(jobs, [one(q) for q in jobs] if grow_ else t3.side_by_side(one, jobs, b)):
             k = self.kinds[n]
+            if r.get("picks") is not None and len(r["picks"]):
+                tried[n] = np.asarray(r["picks"])                   # where each change that was put to the flow lay, kept or not (bits, a row a change, in the order of the rows' moves)
             took = [q.get("took") for q in r["rounds"] if q.get("took")]
             for m in (m for q in r["rounds"] for m in q.get("moves", [])):
                 t = self.tally.setdefault((m["source"], m["way"]), [0, 0])
@@ -621,6 +624,9 @@ class Search:
                 kept.append(f"{n} ({took[0]})")
             with (self.dir / "shapes.jsonl").open("a") as f:
                 f.write(json.dumps(dict(name=n, round=self.round, design=i, shape=len(k.shapes) - 1, took=took[0] if took else None, rounds=r["rounds"], read=r.get("read")), default=s3.plain) + "\n")
+        if tried:                                                   # beside the rows: a picture of what was tried needs them, and the rows alone say only what each read (CLAUDE.md, measurement rule 12)
+            (self.dir / "shapes").mkdir(exist_ok=True)
+            np.savez_compressed(self.dir / "shapes" / f"tried_{self.round:03d}.npz", **tried)
         print(f"shape: {len(jobs)} starts' leading designs, kept a change on {len(kept)}" + (": " + ", ".join(kept) if kept else ""), flush=True)
 
     def step(self, b, each=16, try_=None, surface=0, grow_=None):

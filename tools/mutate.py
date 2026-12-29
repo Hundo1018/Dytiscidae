@@ -1331,6 +1331,20 @@ MUTATIONS: tuple = (
         defect='rows read with no machine built whole are ranked with rows whose worth counts a side and a turn',
         suites=('test_evolve3::test_a_swimmer_that_takes_no_notice_reads_nothing_and_one_that_is_told_does',), item="3D search"),
     Mutation(
+        id='evolve3-where-a-tried-change-lay-is-not-kept',
+        path='experiments/field/evolve3.py',
+        find='        if tried:                                                   # beside the rows',
+        replace='        if False:                                                   # beside the rows',
+        defect="the search keeps what each change of shape read and not where it lay: a round's shape step cannot be drawn",
+        suites=('test_evolve3::test_a_start_carries_the_shape_the_flow_kept_and_its_rows_say_which',), item="3D search"),
+    Mutation(
+        id='draw-grown-a-search-is-drawn-from-the-shape-after-the-step',
+        path='experiments/field/draw_grown.py',
+        find='before=k.shapes[at - 1 if r["took"] else at], after=k.shapes[at],',
+        replace='before=k.shapes[at], after=k.shapes[at],',
+        defect="the picture of a search's shape step takes the shape the step left for the one it found: no kept change shows",
+        suites=('test_evolve3::test_a_start_carries_the_shape_the_flow_kept_and_its_rows_say_which',), item="3D search"),
+    Mutation(
         id='trial3-a-force-near-nought-is-held-to-itself',
         path='experiments/field/trial3.py',
         find='    for bar in (None, scale) if scale else (None,):',
