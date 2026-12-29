@@ -628,8 +628,11 @@ def test_a_machine_that_is_told_nothing_neither_takes_off_nor_goes_in():
         M, u = real(*a, **k)
         return M, dict(u, mass=0.15 * u["mass"])
     try:
-        for f, name in ((t3.takes_off, "takes_off"), (t3.goes_in, "goes_in")):
-            a, q = f([D, c3.quiet(D)], [T, T], None, cells=6.0)
+        # (going in, the beetle's beating took it 0.0086 of the way further than told nothing until 2026-12-29, and 0.0004 less since:
+        # what it had of that was its wings' momentum given to its body as it was let go, which `free` now owes (RESULT_STEER3.md).
+        # The alcid's beating still takes it 0.0016 further, so the told and the untold run are told apart on it)
+        for f, name, E in ((t3.takes_off, "takes_off", D), (t3.goes_in, "goes_in", t3.begin("alcid"))):
+            a, q = f([E, c3.quiet(E)], [T, T], None, cells=6.0)
             check(f"{name}: a machine whose drives are held still reads 0, exactly: it goes the same way told and not told", q[name] == 0.0 and q["by"]["way"] == q["by"]["way_untold"] and q["by"]["way"] != 0.0, f"{q[name]}, both runs {q['by']['way']:+.4f} of the way")
             check("  the one that beats goes another way than it does told nothing", abs(a["by"]["way"] - a["by"]["way_untold"]) > 1e-3 and a[name] is not None, f"{a['by']['way']:+.4f} and {a['by']['way_untold']:+.4f}: {a[name]:+.4f}")
             check("  the row says how it was read", a["read"]["cells"] == 6.0 and abs(a["read"]["seconds"] - 0.04) < 0.002 and a["read"]["whole"] is True and a["read"]["beats_own"] > 0, str({k: round(v, 3) for k, v in a["read"].items()}))
