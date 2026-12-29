@@ -311,3 +311,14 @@ reading is shown to beat the lot here (adding by lot was sure twice in eight).
 
 What a shape still cannot do: the number of sheets a start has is fixed (a hole can open in a sheet and a sheet can grow past its rim, but no
 new sheet appears and none splits in two for the solver), and a sheet has at most 255 points.
+
+## A removal that reads the same is taken (2026-12-30, the user)
+
+A change that takes material away and reads the same as the design it was made from is taken; one that adds is taken only for a gain, as
+before.  "The same" is by the test a gain is held to, turned round: the chance of a reading this low or lower if the change did
+nothing, times the changes tried, is not under `SURE` (`grow`'s ``same``).  One that reads better beyond its scatter is still taken
+first.  In round 0's stored shape rows (11 rounds, 17 removals and 27 additions tried, 4 changes taken) 3 of the 7 rounds that took
+nothing had a removal that reads the same, and would have taken it.
+
+What it does not guard against: each such step may lose up to what the beats scatter, and steps add up.  A start's best is read
+once more every round (`evolve3`), which is where a slide would show.

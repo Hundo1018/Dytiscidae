@@ -1387,6 +1387,13 @@ MUTATIONS: tuple = (
         defect='a reading whose beats scatter counts as its mean, with nothing taken off for how little is known of it',
         suites=('test_evolve3::test_the_lift_that_is_told_is_the_lower_of_the_last_beats_and_those_before',), item="3D search"),
     Mutation(
+        id='observe3-a-change-that-adds-and-reads-the-same-is-taken',
+        path='experiments/field/observe3.py',
+        find='c["same"] = bool(sure is not None and c["way"] == "less" and w is not None',
+        replace='c["same"] = bool(sure is not None and w is not None',
+        defect='a change that adds material and cannot be told from the design is taken, as only one that takes material away may be',
+        suites=('test_observe3::test_the_places_of_a_round_go_to_the_sources_whose_changes_read_better',), item="3D search"),
+    Mutation(
         id='flow3-sheets-ahead-and-behind-are-not-told-apart',
         path='experiments/field/flow3.h',
         find='return B[28] + H.side * B[99] + H.fore * B[146]; }',

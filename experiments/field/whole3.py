@@ -42,9 +42,12 @@ import machine3 as m3                                               # noqa: E402
 S = np.array([1.0, -1.0, 1.0])
 
 
-def why_not(D):
-    """"" if the design can be built whole, or why not."""
+def why_not(D, round_too=False):
+    """"" if the design can be built whole with a left and a right side, or why not.  ``round_too``: one whose sheets stand round its up
+    counts as well (`around`: built with every sheet its own, `Run.about`; in air, by `trial3.trial`), unless it turns about its axis."""
     if around(D):
+        if not round_too:
+            return f"{D.kind}: its images stand round an axis, not across a mirror; it has no left and right side to tell apart"
         return f"{D.kind}, turning: its sheets go round its axis as it flies, and what stands ahead of it does not stay ahead" if getattr(D, "turn", 0.0) else ""
     return "" if "mirror-y" in D.kind.split("+") else f"{D.kind}: no mirror across y"
 

@@ -608,70 +608,90 @@ def flown(R, every, designs, k, rows, band=None, whole=False, ways=("ahead", "as
         if not any(out[d]["holds"] for d in every):
             return [dict({k: v for k, v in q.items() if not k.startswith("_")}, aloft=None, **{dict(ahead="steer", aside="veer")[w]: None for w in ways}) for q in out]
     R.to(first, marks, then)                                        # all that the flights have in common
-    K, flights = R.mark(), []
-    sends = [(key, sign) for key in ways for sign in (1.0, -1.0)] if whole else [(None, 1.0), (None, -1.0)]
-    for i, (key, sign) in enumerate(sends):
-        if i > 0:
-            K.back()
-        now = {m: list(f) for m, f in then.items() if m > first}
+    K = R.mark()
+    # Which way a machine leans to go where it is sent is read of the machine itself, let go (the user, 2026-12-30).  The rule leans its
+    # lift the way it is sent; one that holds its pitch by its fore and aft told apart is also pushed by that telling itself, and the
+    # jellyfish start, sent ahead, went back at 0.49 g.  So the pairs are flown as the rule has it, and a machine of that kind that went
+    # against every way it was sent has the sign of the lean it wants turned round (``leans`` -1) and all is flown once more from the
+    # one state.  What cannot be told from the machine held: how hard it rights itself, which is what keeps the telling on.
+    for again in (False, True):
+        flights = []
+        sends = [(key, sign) for key in ways for sign in (1.0, -1.0)] if whole else [(None, 1.0), (None, -1.0)]
+        for i, (key, sign) in enumerate(sends):
+            if i > 0 or again:
+                K.back()
+            now = {m: list(f) for m, f in then.items() if m > first}
+            for d in every:
+                way = key or ("ahead" if out[d]["pitches"] else "upward")
+                if at(d, a) > first:
+                    now.setdefault(at(d, a), []).append(lambda d=d, way=way, sign=sign: send(d, way, sign))
+                else:
+                    send(d, way, sign)
+            R.to(last, marks, now)
+            steps, gone, stood = np.array(R.at, float), np.array(R.gone), np.array(R.stood)
+            flights.append(dict(steps=steps, gone=gone, pitch=[R.pitch(d) for d in every], pace=[[R.pace(d, 1.0, e, t0) for e in (a, b)] for d in every], after=steps > first, stood=stood,
+                                stance=[R.stance(d, ups[d]) for d in every] if whole else None))
         for d in every:
-            way = key or ("ahead" if out[d]["pitches"] else "upward")
-            if at(d, a) > first:
-                now.setdefault(at(d, a), []).append(lambda d=d, way=way, sign=sign: send(d, way, sign))
-            else:
-                send(d, way, sign)
-        R.to(last, marks, now)
-        steps, gone, stood = np.array(R.at, float), np.array(R.gone), np.array(R.stood)
-        flights.append(dict(steps=steps, gone=gone, pitch=[R.pitch(d) for d in every], pace=[[R.pace(d, 1.0, e, t0) for e in (a, b)] for d in every], after=steps > first, stood=stood,
-                            stance=[R.stance(d, ups[d]) for d in every] if whole else None))
+            D, q = designs[d], out[d]
+            if whole and not q["holds"]:
+                q.update(aloft=None, **{dict(ahead="steer", aside="veer")[w]: None for w in ways})
+                continue
+            dx, dt, _ = d3.units(D, "air", R.cells, R.T[d])
+            to = np.array([ups[d][2], 0.0, -ups[d][0]]) if q["pitches"] else ups[d]
+            fore = np.array([ups[d][2], 0.0, -ups[d][0]])
+            # (it is sent as far as its most lift carries it, `lean_sent`: it has turned over when its up points below level, and has sunk when it has lost a wing length)
+            shares, ends, sank, rose, leant, asked, turned = [], [], 0.0, 0.0, 0.0, [0.0, 0.0], 0.0
+            for f in flights:
+                own = (f["steps"] > at(d, go) - 1e-6) & (f["steps"] < at(d, b) + 1e-6)      # its own flight: a batch runs on until its slowest machine is done
+                gone = (f["gone"][own][:, d, 3:6] - f["gone"][own][0, d, 3:6]) / R.cells      # where it has gone since it was let go, wing lengths
+                way, off, pitch = gone @ ups[d], gone @ fore, f["pitch"][d][own]
+                if whole:                                               # how far its up leans, whichever way, in the place of its pitch
+                    pitch = np.concatenate([f["stance"][d][own][:, 3:4], pitch[:, 1:]], 1)
+                    turned = max(turned, float(np.abs(f["stance"][d][own][:, 2]).max()))
+                t = (f["steps"][own] - at(d, go)) / max(at(d, b) - at(d, go), 1)
+                # A machine that sinks a wing length is not aloft at all, however long the sinking took: one with its drives still takes 0.6 of
+                # the flight to fall that far (the hawkmoth start at 12 cells, 2026-12-26), and how near a machine is to carrying itself is told
+                # by its lift already.
+                held = np.ones(len(t), bool) if q["pitches"] else f["steps"][own] < at(d, a) - 1e-6
+                bad = (np.abs(pitch[:, 0]) > 0.5 * np.pi) | (held & (way >= 1.0)) | ((np.abs(off) >= 1.0) & (not q["pitches"])) | ~np.isfinite(way)
+                shares.append(0.0 if (way <= -1.0).any() else float(t[np.argmax(bad)]) if bad.any() else 1.0)
+                ends.append([float(gone[-1] @ to), float(way[-1])])
+                sank, rose, leant = max(sank, float(-way.min())), max(rose, float(way.max())), max(leant, float(np.abs(pitch[:, 0]).max()))
+                asked = [max(asked[0], float(np.abs(pitch[:, 1]).max())), max(asked[1], float(np.abs(pitch[:, 2]).max()))]
+            q["aloft"], q["alofts"], q["went"] = min(shares), shares, ends
+            q["pitch"], q["sank"], q["rose"], q["asked"] = leant, sank, rose, asked
+            seen = lambda one: dict(steps=one["steps"][one["after"]].astype(np.float32), gone=one["gone"][one["after"]][:, d].astype(np.float32), stood=one["stood"][one["after"]][:, d].astype(np.float32))
+            pair = lambda key: [f for f, (way, _) in zip(flights, sends) if way == key]      # the two flights of a pair: sent one way, and the other
+            if not whole or "ahead" in ways:
+                one, other = pair("ahead" if whole else None)
+                v = [float(one["pace"][d][0] @ to), float(one["pace"][d][1] @ to), float(other["pace"][d][1] @ to)]
+                q["paces"] = v
+                q["steer"] = sent(v, F["send"] * R.T[d] * dt, weighed=False) if q["aloft"] >= 1.0 else None
+                q["drifts"] = drifted(v, F["send"] * R.T[d] * dt)
+                q["_one"] = seen(one)
+            if whole:
+                q["tilted"], q["turned"] = q["pitch"], turned
+            if whole and "aside" in ways:
+                one, other = pair("aside")
+                beside = np.cross(ups[d], fore)
+                v = [float(one["pace"][d][0] @ beside), float(one["pace"][d][1] @ beside), float(other["pace"][d][1] @ beside)]
+                q["paces_side"] = v
+                q["veer"] = sent(v, F["send"] * R.T[d] * dt, weighed=False) if q["aloft"] >= 1.0 else None
+                q["veers"] = drifted(v, F["send"] * R.T[d] * dt)
+                q["_side"] = seen(one)
+        turn = [d for d in every if "steers" in out[d] and out[d].get("by_fore") and not again
+                and all(out[d].get(w) is not None and out[d][w] < 0.0 for w in ("steer", "veer") if w in out[d]) and any(w in out[d] for w in ("steer", "veer"))]
+        for d in every:
+            out[d].setdefault("leans", 1.0)
+        if not turn:
+            break
+        for d in turn:
+            out[d]["leans"], out[d]["against"] = -1.0, {w: out[d][w] for w in ("steer", "veer") if w in out[d]}
+            out[d]["steers"] = dict(out[d]["steers"], lean=-out[d]["steers"]["lean"], over=-out[d]["steers"]["over"])
     for d in every:
-        D, q = designs[d], out[d]
-        if whole and not q["holds"]:
-            q.update(aloft=None, **{dict(ahead="steer", aside="veer")[w]: None for w in ways})
+        q = out[d]
+        if "steers" not in q:
             continue
-        dx, dt, _ = d3.units(D, "air", R.cells, R.T[d])
-        to = np.array([ups[d][2], 0.0, -ups[d][0]]) if q["pitches"] else ups[d]
-        fore = np.array([ups[d][2], 0.0, -ups[d][0]])
-        # (it is sent as far as its most lift carries it, `lean_sent`: it has turned over when its up points below level, and has sunk when it has lost a wing length)
-        shares, ends, sank, rose, leant, asked, turned = [], [], 0.0, 0.0, 0.0, [0.0, 0.0], 0.0
-        for f in flights:
-            own = (f["steps"] > at(d, go) - 1e-6) & (f["steps"] < at(d, b) + 1e-6)      # its own flight: a batch runs on until its slowest machine is done
-            gone = (f["gone"][own][:, d, 3:6] - f["gone"][own][0, d, 3:6]) / R.cells      # where it has gone since it was let go, wing lengths
-            way, off, pitch = gone @ ups[d], gone @ fore, f["pitch"][d][own]
-            if whole:                                               # how far its up leans, whichever way, in the place of its pitch
-                pitch = np.concatenate([f["stance"][d][own][:, 3:4], pitch[:, 1:]], 1)
-                turned = max(turned, float(np.abs(f["stance"][d][own][:, 2]).max()))
-            t = (f["steps"][own] - at(d, go)) / max(at(d, b) - at(d, go), 1)
-            # A machine that sinks a wing length is not aloft at all, however long the sinking took: one with its drives still takes 0.6 of
-            # the flight to fall that far (the hawkmoth start at 12 cells, 2026-12-26), and how near a machine is to carrying itself is told
-            # by its lift already.
-            held = np.ones(len(t), bool) if q["pitches"] else f["steps"][own] < at(d, a) - 1e-6
-            bad = (np.abs(pitch[:, 0]) > 0.5 * np.pi) | (held & (way >= 1.0)) | ((np.abs(off) >= 1.0) & (not q["pitches"])) | ~np.isfinite(way)
-            shares.append(0.0 if (way <= -1.0).any() else float(t[np.argmax(bad)]) if bad.any() else 1.0)
-            ends.append([float(gone[-1] @ to), float(way[-1])])
-            sank, rose, leant = max(sank, float(-way.min())), max(rose, float(way.max())), max(leant, float(np.abs(pitch[:, 0]).max()))
-            asked = [max(asked[0], float(np.abs(pitch[:, 1]).max())), max(asked[1], float(np.abs(pitch[:, 2]).max()))]
-        q["aloft"], q["alofts"], q["went"] = min(shares), shares, ends
-        q["pitch"], q["sank"], q["rose"], q["asked"] = leant, sank, rose, asked
-        seen = lambda one: dict(steps=one["steps"][one["after"]].astype(np.float32), gone=one["gone"][one["after"]][:, d].astype(np.float32), stood=one["stood"][one["after"]][:, d].astype(np.float32))
-        pair = lambda key: [f for f, (way, _) in zip(flights, sends) if way == key]      # the two flights of a pair: sent one way, and the other
-        if not whole or "ahead" in ways:
-            one, other = pair("ahead" if whole else None)
-            v = [float(one["pace"][d][0] @ to), float(one["pace"][d][1] @ to), float(other["pace"][d][1] @ to)]
-            q["paces"] = v
-            q["steer"] = sent(v, F["send"] * R.T[d] * dt, weighed=False) if q["aloft"] >= 1.0 else None
-            q["drifts"] = drifted(v, F["send"] * R.T[d] * dt)
-            q["_one"] = seen(one)
-        if whole:
-            q["tilted"], q["turned"] = q["pitch"], turned
-        if whole and "aside" in ways:
-            one, other = pair("aside")
-            beside = np.cross(ups[d], fore)
-            v = [float(one["pace"][d][0] @ beside), float(one["pace"][d][1] @ beside), float(other["pace"][d][1] @ beside)]
-            q["paces_side"] = v
-            q["veer"] = sent(v, F["send"] * R.T[d] * dt, weighed=False) if q["aloft"] >= 1.0 else None
-            q["veers"] = drifted(v, F["send"] * R.T[d] * dt)
-            q["_side"] = seen(one)
         q.pop("steers")
     return out
 
@@ -775,9 +795,11 @@ def landed(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72, 72)
     beats at a time: once with its drives left asleep (the null: whatever it does then, it slides or rolls or rocks, is not its going); and
     at each flap of `LAND`'s ``flaps`` (or ``flaps``: how much wider than built it beats, -1 not at all) five times: its drives woken,
     beating; beating with its flaps' middle shifted one way, and the other; beating with one side's flaps wider and the other's narrower,
-    and the opposite.  Its speed along the floor is read over the last ``read`` beats of each, and is what counts, walking or jumping
-    (the user, 2026-12-29): ``gait`` tells of each run the share of the looks read in which a limb (a sheet) was on the floor, walking,
-    and in which none was, jumping, and in which the floor bore the body (``belly``).  With several flaps each has its own reading
+    and the opposite.  What counts is its speed over the ground, walking or running, over the last ``read`` beats of each: what it
+    covered along the floor in the strides (beats) in which a limb, a sheet, was on the floor, over all the time read; a stride with no
+    limb on the floor is a jump, and counts nothing (the user, 2026-12-30).  ``gait`` tells of each run how many strides were read
+    and how many were on the floor, and the share of the looks in which a limb was on the floor, in which none was, and in which the
+    floor bore the body (``belly``); ``paces_all`` its speed whatever it stood on.  With several flaps each has its own reading
     under ``flaps``, and the machine's is the one at the flap at which it goes fastest over the floor (``flap``).
     ``crawl``: how fast it goes over the floor by its beating, m/s: its speed along the way it went, less what it has of that way
       with its drives asleep.  ``way``: that way, a unit vector along the floor in the box's axes (x ahead as it is built).
@@ -847,7 +869,7 @@ def landed(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72, 72)
             runs.update({f"beat{tag}": (0.0, 0.0, w), f"ahead{tag}": (A["shift"], 0.0, w), f"back{tag}": (-A["shift"], 0.0, w), f"left{tag}": (0.0, A["more"], w), f"right{tag}": (0.0, -A["more"], w)})
         marks = R.span(0, A["read"], A["send"], start)
         per = rho * dx ** 4 / dt ** 2 / W                           # of the machine's weight, what a unit of the lattice's momentum a step is
-        got, heads, tips, bore, press, gait = {}, {}, {}, {}, {}, {}
+        got, flown_too, heads, tips, bore, press, gait = {}, {}, {}, {}, {}, {}, {}
         for j, (name, told) in enumerate(runs.items()):
             if j:
                 K.back()
@@ -858,7 +880,7 @@ def landed(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72, 72)
                 for e in range(1, 9):
                     then.setdefault(start + R.own(0, 0.5 * e / 8), []).append(lambda f=e / 8, shift=told[0], apart=told[1], w=told[2]: R.B.ask(0, A["heed"] * f * shift, w, apart=(0.0, A["heed"] * f * apart)))
             R.to(last, sorted(set(marks) | set(then)), then)
-            got[name] = np.asarray(R.pace(0, A["read"], A["send"], start), float)
+            flown_too[name] = np.asarray(R.pace(0, A["read"], A["send"], start), float)
             stance = R.stance(0, (0.0, 0.0, 1.0))
             heads[name], tips[name] = float(stance[-1, 2]), float(stance[:, 3].max())
             t, sums = np.array(R.at, float), np.array([s[0][11] for s in R.stood], float)
@@ -867,7 +889,17 @@ def landed(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72, 72)
             # its gait over the looks read (the user, 2026-12-29): walking while a limb, a sheet, is on the floor; jumping while none is;
             # ``belly``: the looks in which the floor bore its body (a body is no limb: lying on it with no sheet down is not walking)
             limb, belly = sheets[read] > 0.0, np.diff(np.concatenate([[np.interp(marks[0], t, sums)], sums[read]])) > 0.0
-            gait[name] = dict(walking=float(limb.mean()), jumping=float((~limb).mean()), belly=float(belly.mean()))
+            # Going over the ground is walking or running; a jump is not (the user, 2026-12-30: at most it is a take-off).  Stride by
+            # stride, a beat of its drives each: one in which a limb was on the floor is a stride of a walk or a run, and how far it
+            # went along the floor in it counts; one in which none was is a jump or a flight, and counts nothing.  Its speed over the
+            # ground is what the strides on it covered, over all the time read.
+            edges = np.arange(marks[0], marks[1] + 0.5 * R.T[0], R.T[0])
+            edges = edges if len(edges) > 1 else np.array([marks[0], marks[1]], float)
+            place = np.array([g[0][3:6] for g in R.gone], float)
+            at_edge = np.stack([np.interp(edges, t, place[:, c]) for c in range(3)], 1)
+            on = np.array([bool((sheets[(t > a) & (t <= c)] > 0.0).any()) for a, c in zip(edges[:-1], edges[1:])])
+            got[name] = (np.diff(at_edge, axis=0)[on].sum(0) if on.any() else np.zeros(3)) * dx / ((edges[-1] - edges[0]) * dt)
+            gait[name] = dict(strides=int(len(on)), on_floor=int(on.sum()), walking=float(limb.mean()), jumping=float((~limb).mean()), belly=float(belly.mean()))
             if name == "still" or name.startswith("beat"):          # what the floor bore over the beats read: of the body by its sum at their ends, of the sheets by the looks between
                 bore[name] = [float((np.interp(marks[1], t, sums) - np.interp(marks[0], t, sums)) / (marks[1] - marks[0]) * per), float(sheets[read].sum() / (marks[1] - marks[0]) * per)]
                 if name != "still":
@@ -884,7 +916,8 @@ def landed(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72, 72)
                      walk=abs(0.5 * float(got["ahead" + tag][0] - got["back" + tag][0])), walks=0.5 * float(got["ahead" + tag][0] + got["back" + tag][0]) - float(got["beat" + tag][0]),
                      swerve=abs(0.5 * float(got["left" + tag][1] - got["right" + tag][1])), swerves=0.5 * float(got["left" + tag][1] + got["right" + tag][1]) - float(got["beat" + tag][1]),
                      headed=0.5 * (heads["left" + tag] - heads["right" + tag]), bore=bore["beat" + tag], press=max(press[k] for k in press if k.endswith(tag) or not tag),
-                     tipped=max(tips[k] for k in tips if k != "still" and (k.endswith(tag) or not tag)), gait={(k[:-len(tag)] if tag else k): v for k, v in gait.items() if k != "still" and (k.endswith(tag) or not tag)}, paces={k[:-len(tag)] if tag else k: v.tolist() for k, v in got.items() if k != "still" and (k.endswith(tag) or not tag)})
+                     tipped=max(tips[k] for k in tips if k != "still" and (k.endswith(tag) or not tag)), gait={(k[:-len(tag)] if tag else k): v for k, v in gait.items() if k != "still" and (k.endswith(tag) or not tag)},
+                     paces_all={(k[:-len(tag)] if tag else k): v.tolist() for k, v in flown_too.items() if k != "still" and (k.endswith(tag) or not tag)}, paces={k[:-len(tag)] if tag else k: v.tolist() for k, v in got.items() if k != "still" and (k.endswith(tag) or not tag)})
             return r
 
         if len(flaps) == 1:
@@ -1164,7 +1197,7 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=None, parts=("air", "water"), b
                 if steer and whole:
                     import whole3 as w3
                     for i in at:
-                        T[i]["sided"] = not w3.why_not(designs[i])
+                        T[i]["sided"] = not w3.why_not(designs[i], round_too=True)
                     # (one whose sheets stand round its up has no hold on its pitch as a half, which cannot pitch in its box: built whole it is asked for one, and sent ahead as well)
                     rnd = w3.around(designs[at[0]])
                     up = [d for d in every if T[at[d]]["sided"] and (rnd or T[at[d]]["flown"].get("pitches")) and (T[at[d]]["flown"].get("aloft") or 0.0) >= 1.0]
@@ -1222,7 +1255,7 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=None, parts=("air", "water"), b
                 if steer and whole and "swim" in way:
                     import whole3 as w3
                     for i in at:
-                        T[i]["sided"] = not w3.why_not(designs[i])
+                        T[i]["sided"] = not w3.why_not(designs[i], round_too=True)
                     up = [d for d in every if T[at[d]]["sided"] and T[at[d]].get("speed") is not None and not w3.around(designs[at[d]])]      # (one whose sheets stand round its up is not yet swum whole)
                     held_for = int(T[at[0]]["held"]["told"]["beats"])
                     if say:

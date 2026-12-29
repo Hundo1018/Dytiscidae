@@ -1383,11 +1383,20 @@ def growing(G, x0, cells=12.0, rounds=4, each=6, seed=0, beats=None, free=None, 
             t[0], t[1] = t[0] + int(c["better"]), t[1] + 1
             picks.append(np.packbits(c["pick"]))
         may = [i + 1 for i, c in enumerate(C) if c["better"] and c["sure"] is not False]      # the flow's word, and nothing else: what reads better, and (``sure``) by more than its own beats scatter
+        # A change that takes material away and reads the same as the design is taken as well (the user, 2026-12-30; of a change that adds,
+        # nothing but a gain).  The same: its beats do not tell it from the design, by the very test a gain is held to, turned round: the
+        # chance of a reading this low or lower if the change did nothing, over the changes tried, is not under ``sure``.  One that reads
+        # better is taken first; among those that read the same, the one that reads highest.
+        for c in C:
+            w = c["gain"]
+            c["same"] = bool(sure is not None and c["way"] == "less" and w is not None and c["numbers"] is not None and N[0] is not None and (1.0 - w["chance"]) * len(C) >= sure)
+        if not may:
+            may = [i + 1 for i, c in enumerate(C) if c["same"]]
         best = max(may, key=lambda i: got[i]) if may else int(np.argmax(got[1:])) + 1
         kept = bool(may)
         series = lambda q: None if not isinstance(q, dict) else {part: dict(force=(q.get(part) or {}).get("by_beat"), watt=(q.get(part) or {}).get("watt_by_beat"), since=((q.get(part) or {}).get("stood") or {}).get("since")) for part in PARTS.values()}
         rows.append(dict(round=r, share=share, now=N[0], settled=settled(T[0]), raw=[None if raw(q) is None else [float(v) for v in raw(q)] for q in T], beats=[series(q) for q in T], moves=[{k: v for k, v in c.items() if k not in ("free", "pick")} for c in C],
-                         took=f"{C[best - 1]['source']} {C[best - 1]['way']}" if kept else None, runs=runs))
+                         took=f"{C[best - 1]['source']} {C[best - 1]['way']}" if kept else None, took_worth=float(got[best]) if kept else None, runs=runs))
         if say:
             say(f"round {r}: stands at {got[0]:.4f}; " + ", ".join(f"{c['source']} {c['way']} {g:.4f}" for c, g in zip(C, got[1:])) + (f"; takes {rows[-1]['took']}" if kept else "; keeps what it has") + f"; share {share:.3f}, {runs} runs so far")
         if kept:
@@ -1410,7 +1419,7 @@ def grown(folders, say=print):
                 t[0], t[1] = t[0] + int(m["better"]), t[1] + 1
         if rounds:
             last = rounds[-1]
-            end = max([last["now"][3]] + [m["numbers"][3] for m in last["moves"] if m["numbers"]]) if last["took"] else last["now"][3]
+            end = (last["took_worth"] if last.get("took_worth") is not None else max([last["now"][3]] + [m["numbers"][3] for m in last["moves"] if m["numbers"]])) if last["took"] else last["now"][3]
             starts.append((r["name"], rounds[0]["now"][3], end, sum(q["took"] is not None for q in rounds), len(rounds)))
     say(f"{'source':9s} {'way':5s} better of tried")
     for (a, w), (g, n) in sorted(tally.items(), key=lambda kv: -kv[1][0] / max(kv[1][1], 1)):

@@ -422,3 +422,14 @@ pushes the machine away from itself more than the lean it makes brings the lift 
 The rule's sign is the rule's, not the machine's: one that leant the other way to go ahead would go where it is sent.  It reads as
 it stands (`steer` and `side` below nought count the least); whether which way a machine leans to go somewhere should be read of the
 machine held, or be the genome's, is asked of the user.  In water it is not yet swum whole.
+
+### Which way it leans, read of the machine (2026-12-30, the user's decision)
+
+`trial3.flown`: the pairs are flown as the rule has it; a machine that holds its pitch by its fore and aft told apart and went against
+every way it was sent has the sign of the lean it wants turned round (``leans`` -1, what it read before under ``against``), and all is
+flown once more from the one state.  Not from the machine held, as was proposed: how hard a machine rights itself, which is what
+keeps the telling on while it leans, cannot be read of it held.  It costs such a machine its flights twice.
+
+The jellyfish start at 12 cells: against, -0.490 and -0.497 g; with the sign turned, **+0.453 g ahead and +0.456 g to the side**, aloft
+through all four flights, its up at most 0.21 rad off, drifting 0.009 and 0.025 g whatever it is told.  It heads off by 0.53 rad, which
+nothing holds.
