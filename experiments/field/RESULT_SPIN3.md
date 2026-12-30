@@ -26,3 +26,23 @@ sheet and the body together keep their momentum about the axis through this has 
 motion made whatever it takes (no limit on its force) keep up once started: a wing that flaps once a turn goes round in a tilted plane.
 Whether 12 cells started at -1 would stay there (setting the body's rate at the start, `bodies[0, 22]`, did not take: the run began near
 rest).  Which of the two rates, if either, a finer grid gives.
+
+## The same day, later: its pitch was not the paper's either
+
+An audit of the starts' table against its sources (`/home/claude/results/audit_starts.md`, not in the repository; 42 rows: 31 agree,
+4 do not, 7 not read) found that the rotor's wing stood 40 degrees to the level in both strokes: the paper's 20 going down and 60 going
+up had been made into a turn of the whole sheet that `frame` then took out again.  `seen3.py` reads a start's motion off its points with
+no fluid: the chord stood +39 and -39 degrees at the middle of the two strokes, 53 degrees to its path both ways.  With ``pitch=20`` in
+its stroke (new: the chord's turn in the middle of both strokes alike) it stands 20 and 59 degrees, 72 and 33 to its path.
+`design3.fitted` keeps that turn when it loads the drives that were set in the flow.
+
+Let free again with that pitch (the start as the search takes it up, `trial3.begin(best=True)`):
+
+| grid | turns a beat | as eta |
+|---|---|---|
+| 12 cells | -0.087, standing from beat 12 to 31 | 0.22 |
+| 24 cells | -0.89 at beat 10 and still gaining | 2.3 |
+| the paper's balance | 0.428 | 1.10 |
+
+Both grids now turn the same way, and 12 cells twice as fast as before.  They still differ tenfold, with the paper's rate between them.
+Not settled: which a finer grid gives; whether 24 cells is on its way to one turn a beat again.
