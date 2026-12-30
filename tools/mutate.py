@@ -1394,6 +1394,13 @@ MUTATIONS: tuple = (
         defect='a change that adds material and cannot be told from the design is taken, as only one that takes material away may be',
         suites=('test_observe3::test_the_places_of_a_round_go_to_the_sources_whose_changes_read_better',), item="3D search"),
     Mutation(
+        id='surf3-the-gas-pressure-holds-at-the-links-of-a-node-that-weighs-whole',
+        path='experiments/field/surf3.h',
+        find='            f[q] = (1.0f + on) * (E[q] + E[26 - q]) - back_;',
+        replace='            f[q] = (E[q] + E[26 - q]) - back_;',
+        defect='every surface node holds up the water under it as if it were full: a tank reads half a node deeper than its water stands, and rings',
+        suites=('test_surf3::test_a_blob_falls_at_g_and_a_tank_stands_where_its_water_is',), item="3D search"),
+    Mutation(
         id='flow3-sheets-ahead-and-behind-are-not-told-apart',
         path='experiments/field/flow3.h',
         find='return B[28] + H.side * B[99] + H.fore * B[146]; }',

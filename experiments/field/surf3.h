@@ -28,10 +28,8 @@
 // surface node hold up the water under it as if full: a tank's depth read half a node off, and rang.  So the gas's density is carried from the
 // surface, which stands e - 1/2 of a node out from the node's middle, to each link along the slope of the water's own density (a plane
 // through the water nodes within two steps): water at rest has the slope of its weight and a blob in fall has none.  RESULT_SURF3.md.
-// SURF3_BY_FILL: as before.
-#ifndef SURF3_BY_FILL
-#define SURF3_PLACED
-#endif
+// Behind -DSURF3_PLACED and not the way things are done yet: with it a tank's first wave swings 3 % faster than it should on a coarse grid
+// (RESULT_SURF3.md, last section).  -DSURF3_TRY_G, -DSURF3_TRY_N: the slope of the weight alone, straight up for the way out, to tell what does that.
 enum { S_GAS = 0, S_WATER = 1, S_FACE = 2, S_BODY = 4, S_DROP = 8 };         // `kind & 3`: wet; `kind & 11`: it holds water.  To the water round it a drop is gas
 #ifndef KAPPA
 #define KAPPA 1e-3f                                             // how far past full or empty a node goes before it changes
@@ -240,9 +238,15 @@ HD void sea_move(const Level& L, const Sym& Y, const Sea& S, const float* g, con
                     d[0] += w * dx * fe; d[1] += w * dy * fe; d[2] += w * dz * fe;
                 }
                 plane4(M, v, G); slope[0] = (float)G[0]; slope[1] = (float)G[1]; slope[2] = (float)G[2];
+#ifdef SURF3_TRY_G
+                slope[0] = 3.0f * rho * g[0]; slope[1] = 3.0f * rho * g[1]; slope[2] = 3.0f * rho * g[2];
+#endif
                 solve3(C, d, G);
                 double len = sqrt(G[0] * G[0] + G[1] * G[1] + G[2] * G[2]);
                 for (int c3 = 0; c3 < 3; c3++) out_[c3] = len > 1e-12 ? (float)(-G[c3] / len) : 0.0f;
+#ifdef SURF3_TRY_N
+                out_[0] = out_[1] = 0.0f; out_[2] = 1.0f;
+#endif
                 have = 2;
             }
             // the surface stands e - 1/2 out from this node's middle, the link half a step towards the gas: the gas's density carried from the one to the other

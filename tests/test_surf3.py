@@ -204,13 +204,13 @@ def test_water_that_has_come_loose_falls():
 
 
 def test_a_blob_falls_at_g_and_a_tank_stands_where_its_water_is():
-    """A surface node weighs whole, and the gas's pressure holds at the surface and not at the node's links (surf3.h, SURF3_PLACED)."""
-    a, b = s3._fall(5), s3._fall(5, defines=("-DSURF3_BY_FILL",))
-    check("a ball of water five nodes in radius falls at g, within what a wave's period is held to; weighed by its fill, as until 2026-12-30, it fell a quarter short",
+    """With -DSURF3_PLACED a surface node weighs whole, and the gas's pressure holds at the surface and not at the node's links (surf3.h)."""
+    a, b = s3._fall(5, defines=("-DSURF3_PLACED",)), s3._fall(5)
+    check("a ball of water five nodes in radius falls at g, within what a wave's period is held to; weighed by its fill, as things still stand without the switch, it falls a quarter short",
           abs(a["over_g"] - 1.0) <= 0.03 and b["over_g"] < 0.8 and abs(a["mass_change"]) < 1e-6, f"{a['over_g']:.3f} g, {b['over_g']:.3f} g")
     worst, fast = 0.0, 0.0
     for H in (24.0, 24.02, 24.5):                                   # the surface on a node's edge, just over it, and in its middle
-        T = s3.rest_tank(H=H)
+        T = s3.rest_tank(H=H, defines=("-DSURF3_PLACED",))
         T.step(3000)
         fast = max(fast, T.speed() / (T.g * H) ** 0.5)
         NX, NY, NZ = T.N

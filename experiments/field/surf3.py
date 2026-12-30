@@ -44,7 +44,7 @@ _LIBS = {}
 
 def lib(defines=()):
     """surf3.h by g++ (flow3.h comes with it), plain numbers (PACK=0).  ``SURF3_DEFINES`` in the environment: switches for every tank that is
-    built, beside its own (`-DSURF3_BY_FILL`: all the bars once more with a surface node weighing its fill, as until 2026-12-30, without touching them)."""
+    built, beside its own (`-DSURF3_PLACED`: all the bars once more with a surface node weighing whole and the gas's pressure placed at the surface, without touching them)."""
     defines = tuple(defines) + tuple(os.environ.get("SURF3_DEFINES", "").split())
     if defines in _LIBS:
         return _LIBS[defines]
@@ -119,7 +119,7 @@ class Tank:
         fill = fill[None] if fill.ndim == 3 else fill
         self.D, (NZ, NY, NX) = len(fill), fill.shape[1:]
         self.lib, self.kindname, self.g, self.nu, self.t = lib(defines), kind, float(g), float(nu), 0
-        self.whole = not any("SURF3_BY_FILL" in d for d in (*defines, *os.environ.get("SURF3_DEFINES", "").split()))   # a surface node weighs all it would full (surf3.h, SURF3_PLACED)
+        self.whole = any("SURF3_PLACED" in d for d in (*defines, *os.environ.get("SURF3_DEFINES", "").split()))   # a surface node weighs all it would full (surf3.h, SURF3_PLACED)
         L = f3.Level()
         L.nx, L.ny, L.nz = -(-NX // 8), -(-NY // 8), -(-NZ // 4)
         L.nt, L.NX, L.NY, L.NZ = L.nx * L.ny * L.nz, NX, NY, NZ
