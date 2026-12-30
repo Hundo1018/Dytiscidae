@@ -119,6 +119,7 @@ class Tank:
         fill = fill[None] if fill.ndim == 3 else fill
         self.D, (NZ, NY, NX) = len(fill), fill.shape[1:]
         self.lib, self.kindname, self.g, self.nu, self.t = lib(defines), kind, float(g), float(nu), 0
+        self.whole = any(w in d for d in (*defines, *os.environ.get("SURF3_DEFINES", "").split()) for w in ("SURF3_PLACED", "SURF3_WHOLE_WEIGHT"))   # a face node weighs all it would full
         L = f3.Level()
         L.nx, L.ny, L.nz = -(-NX // 8), -(-NY // 8), -(-NZ // 4)
         L.nt, L.NX, L.NY, L.NZ = L.nx * L.ny * L.nz, NX, NY, NZ
@@ -183,7 +184,7 @@ class Tank:
         """The greatest speed of the water, the half step of its weight counted in."""
         k, s, e = self.field("kind", d), self.state(d), self.fill(d)
         u = s[..., 1:4].astype(np.float64).copy()
-        u[..., 2] -= 0.5 * self.g * e
+        u[..., 2] -= 0.5 * self.g * (1.0 if self.whole else e)
         v = np.sqrt((u * u).sum(-1))[(k & 3) > 0]
         return float(v.max()) if v.size else 0.0
 

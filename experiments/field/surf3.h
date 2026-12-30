@@ -177,22 +177,20 @@ HD void sea_move(const Level& L, const Sym& Y, const Sea& S, const float* g, con
             touch = 1;
         } else {                                               // from the gas: the equilibrium at its density and this node's velocity, both ways, less what left
 #ifdef SURF3_PLACED
-#ifndef SURF3_AT
-#define SURF3_AT 1.0f
-#endif
             // The gas's pressure holds at the surface, which stands 1 - e of a step short of where this link meets the gas: what the link is
             // given is the gas's density carried on to there along the water's own slope (this node's density less that of the wet node
             // behind it).  Water at rest has the slope of its weight and a falling blob none, so every node can weigh all it would full.
             if (!have) { St a = {0, s.x + 0.5f * g[0], s.y + 0.5f * g[1], s.z + 0.5f * g[2], 0, 0, 0, 0, 0, 0}; post27(a, L.tau0, L.smag, E); have = 1; }
             float on = 0.0f;
-            { i64 ob, oc; int op = 26 - q, oq = 26 - q;
-              if (beside(L, Y, i + cx, j + cy, k + cz, ob, op) && (S.kind[ob] & 3)) {
-                  float r1 = mass_at(S.src, ob / NC, (int)(ob % NC));
-#ifdef SURF3_BEHIND
-                  if (beside(L, Y, i + 2 * cx, j + 2 * cy, k + 2 * cz, oc, oq) && (S.kind[oc] & 3)) on = (r1 - mass_at(S.src, oc / NC, (int)(oc % NC))) * (SURF3_AT - e);   // the slope of the two nodes behind: this node's own density is the one the link sets
-                  else
-#endif
-                  on = (rho - r1) * (SURF3_AT - e); } }
+            for (int way = 0; way < 7 && on == 0.0f; way++) {          // behind this link the water; where a wall or a body stands there, the same without the part that leads into it
+                int ax = (way == 1 || way == 4 || way == 5) ? 0 : cx, ay = (way == 2 || way == 4 || way == 6) ? 0 : cy, az = (way == 3 || way == 5 || way == 6) ? 0 : cz, o1 = 13, o2 = 13;
+                i64 ob, oc;
+                if (!(ax | ay | az) || !beside(L, Y, i + ax, j + ay, k + az, ob, o1) || !(S.kind[ob] & 3)) continue;
+                float r1 = mass_at(S.src, ob / NC, (int)(ob % NC));
+                if (beside(L, Y, i + 2 * ax, j + 2 * ay, k + 2 * az, oc, o2) && (S.kind[oc] & 3)) on = (r1 - mass_at(S.src, oc / NC, (int)(oc % NC))) * (1.0f - e);
+                else on = (rho - r1) * (1.0f - e);
+                if (on == 0.0f) break;
+            }
             f[q] = (1.0f + on) * (E[q] + E[26 - q]) - back_;
 #else
             if (!have) { St a = {0, s.x + 0.5f * e * g[0], s.y + 0.5f * e * g[1], s.z + 0.5f * e * g[2], 0, 0, 0, 0, 0, 0}; post27(a, L.tau0, L.smag, E); have = 1; }
@@ -251,6 +249,10 @@ HD void sea_turn(const Level& L, const Sym& Y, const Sea& S, i64 at, int i, int 
             int p = q, ii = i + dirs(q, 0), jj = j + dirs(q, 1), kk = k + dirs(q, 2);
             if (!beside(L, Y, ii, jj, kk, nb, p) || !(S.kind[nb] & 3)) continue;
             St b = fetch(S.dst, L, Y, 0, ii, jj, kk);
+#ifdef SURF3_PLACED
+            { i64 n2; int p2 = q, i2 = i + 2 * dirs(q, 0), j2 = j + 2 * dirs(q, 1), k2 = k + 2 * dirs(q, 2);        // the water's density carried on to here along its own slope: at its
+              if (beside(L, Y, i2, j2, k2, n2, p2) && (S.kind[n2] & 3)) b.r = 2.0f * b.r - fetch(S.dst, L, Y, 0, i2, j2, k2).r; }   // neighbours' mean a new node stood a step deeper than it is, and the tank rang
+#endif
             A[0] += cut(b.r); A[1] += cut(b.x); A[2] += cut(b.y); A[3] += cut(b.z); n += 1.0;
         }
         n = 1.0 / (n > 0 ? n : 1.0);
