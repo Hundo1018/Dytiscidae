@@ -156,6 +156,22 @@ HD void solve3(const double* A_, const double* b, double* x) {
     x[1] = (A[0] * (b[1] * A[2] - A[5] * b[2]) - b[0] * (A[3] * A[2] - A[5] * A[4]) + A[4] * (A[3] * b[2] - b[1] * A[4])) / det;
     x[2] = (A[0] * (A[1] * b[2] - b[1] * A[5]) - A[3] * (A[3] * b[2] - b[1] * A[4]) + b[0] * (A[3] * A[5] - A[1] * A[4])) / det;
 }
+// The slope (x, y, z) of the plane r = r0 + slope . d through points, from the sums M (the upper half of sum c c', c = (1, dx, dy, dz), row by
+// row) and v (sum c r).  A way the points do not reach along gets a thousandth of the mean diagonal, as in `solve3`; no points: no slope.
+HD void plane4(const double* M, const double* v, double* x) {
+    double A[4][5] = {{M[0], M[1], M[2], M[3], v[0]}, {M[1], M[4], M[5], M[6], v[1]}, {M[2], M[5], M[7], M[8], v[2]}, {M[3], M[6], M[8], M[9], v[3]}};
+    double lift = 1e-3 * (M[4] + M[7] + M[9]) / 3.0;
+    x[0] = x[1] = x[2] = 0.0;
+    if (!(M[0] > 0.0) || !(lift > 0.0)) return;
+    for (int a = 1; a < 4; a++) A[a][a] += lift;
+    for (int a = 0; a < 4; a++) {                              // symmetric and positive: no rows need changing places
+        if (!(A[a][a] > 0.0)) return;
+        for (int r = a + 1; r < 4; r++) { double m = A[r][a] / A[a][a]; for (int c = a; c < 5; c++) A[r][c] -= m * A[a][c]; }
+    }
+    double y[4];
+    for (int a = 3; a >= 0; a--) { double t = A[a][4]; for (int c = a + 1; c < 4; c++) t -= A[a][c] * y[c]; y[a] = t / A[a][a]; }
+    x[0] = y[1]; x[1] = y[2]; x[2] = y[3];
+}
 // ---- move.  ``B``: the body's place, velocity, ..
 HD void sea_move(const Level& L, const Sym& Y, const Sea& S, const float* g, const float* B, i64* sums, i64 at, int i, int j, int k) {
     int kind = S.kind[at];
@@ -197,25 +213,23 @@ HD void sea_move(const Level& L, const Sym& Y, const Sea& S, const float* g, con
             // behind it).  Water at rest has the slope of its weight and a falling blob none, so every node can weigh all it would full.
             if (!have) { St a = {0, s.x + 0.5f * g[0], s.y + 0.5f * g[1], s.z + 0.5f * g[2], 0, 0, 0, 0, 0, 0}; post27(a, L.tau0, L.smag, E); have = 1; }
             if (have == 1) {                                   // once a node: the slope of the water's density about it, and the way out of the water (the fill's slope, turned round)
-                double A[6] = {0, 0, 0, 0, 0, 0}, b[3] = {0, 0, 0}, C[6] = {0, 0, 0, 0, 0, 0}, d[3] = {0, 0, 0}, G[3];
-                for (int u = 0; u < 27; u++) if (u != 13) {
-                    int dx = dirs(u, 0), dy = dirs(u, 1), dz = dirs(u, 2), pu = u;
+                // The slope: a plane through the densities of the nodes within two steps that are water through and through.  Not this node's own density
+                // nor its fellow surface nodes': those are what the links set.  A film on a body's flank has no such node near, and no slope.
+                double M[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, v[4] = {0, 0, 0, 0}, C[6] = {0, 0, 0, 0, 0, 0}, d[3] = {0, 0, 0}, G[3];
+                for (int dz = -2; dz <= 2; dz++) for (int dy = -2; dy <= 2; dy++) for (int dx = -2; dx <= 2; dx++) if (dx | dy | dz) {
+                    int pu = 13, near = (dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1 && dz >= -1 && dz <= 1);
                     i64 nu;
                     if (!beside(L, Y, i + dx, j + dy, k + dz, nu, pu) || S.kind[nu] == S_BODY) continue;      // a wall or a body: nothing is known there, and the fits do without it
-                    double w = weigh_of(u), fe = -e;
-                    if (S.kind[nu] & 3) {
-                        float rn = mass_at(S.src, nu / NC, (int)(nu % NC));
-                        double dr = rn - rho;
-                        if (S.kind[nu] == S_WATER) {           // the slope is read towards nodes that are water through and through: a film on a body's flank has none, and no slope
-                            A[0] += w * dx * dx; A[1] += w * dy * dy; A[2] += w * dz * dz; A[3] += w * dx * dy; A[4] += w * dx * dz; A[5] += w * dy * dz;
-                            b[0] += w * dx * dr; b[1] += w * dy * dr; b[2] += w * dz * dr;
-                        }
-                        fe = fill_of(S.kind[nu], S.m[nu], rn) - e;
+                    if (S.kind[nu] == S_WATER) {
+                        double r = mass_at(S.src, nu / NC, (int)(nu % NC)) - 1.0, c[4] = {1.0, (double)dx, (double)dy, (double)dz};
+                        for (int a = 0, n = 0; a < 4; a++) { v[a] += c[a] * r; for (int bb = a; bb < 4; bb++) M[n++] += c[a] * c[bb]; }
                     }
+                    if (!near) continue;
+                    double w = weigh_of((dz + 1) * 9 + (dy + 1) * 3 + dx + 1), fe = ((S.kind[nu] & 3) ? fill_of(S.kind[nu], S.m[nu], mass_at(S.src, nu / NC, (int)(nu % NC))) : 0.0) - e;
                     C[0] += w * dx * dx; C[1] += w * dy * dy; C[2] += w * dz * dz; C[3] += w * dx * dy; C[4] += w * dx * dz; C[5] += w * dy * dz;
                     d[0] += w * dx * fe; d[1] += w * dy * fe; d[2] += w * dz * fe;
                 }
-                solve3(A, b, G); slope[0] = (float)G[0]; slope[1] = (float)G[1]; slope[2] = (float)G[2];
+                plane4(M, v, G); slope[0] = (float)G[0]; slope[1] = (float)G[1]; slope[2] = (float)G[2];
                 solve3(C, d, G);
                 double len = sqrt(G[0] * G[0] + G[1] * G[1] + G[2] * G[2]);
                 for (int c3 = 0; c3 < 3; c3++) out_[c3] = len > 1e-12 ? (float)(-G[c3] / len) : 0.0f;
