@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "experiments" / "field"))
 import evaluate3 as e3                                              # noqa: E402
 import machine3 as m3                                               # noqa: E402
+import trial3 as t3                                                 # noqa: E402
 
 FAILURES: list[str] = []
 G = 1e-4                                                            # cells a step a step: small, so that nothing goes past a cell in a step
@@ -216,6 +217,30 @@ def test_sheets_ahead_and_behind_told_apart_flap_wider_and_narrower():
     check("told apart by a half, a sheet ahead of the middle flaps half as wide again, one behind half as wide, one that is neither as it is built",
           abs(built) > 1e-3 and abs(ahead / built - np.sin(0.45) / np.sin(0.3)) < 1e-3 and abs(behind / built - np.sin(0.15) / np.sin(0.3)) < 1e-3 and neither == built,
           f"the row's height at the top of the flap, against as built: {ahead / built:.4f}, {behind / built:.4f}, {neither / built:.4f}")
+
+
+def test_a_stride_with_no_limb_down_is_a_jump_and_counts_nothing():
+    """`trial3.strode` (the user, 2026-12-30: walking and running are going over the ground, a jump is at most a take-off)."""
+    t = np.arange(0.0, 41.0)                                        # four strides of ten steps; it goes a cell a step along x and rises in the third
+    place = np.stack([t, np.zeros(41), np.where((t > 20) & (t < 30), 5.0, 0.0)], 1)
+    down = np.where((t > 20) & (t <= 30), 0.0, 1.0)                 # a limb on the floor in all but the third
+    way, on = t3.strode(t, place, down, 0.0, 40.0, 10.0)
+    check("three of four strides had a limb down, and what they covered is the way gone over the ground: three quarters of a cell a step", on.tolist() == [True, True, False, True] and np.allclose(way, [0.75, 0.0, 0.0]), f"{on.tolist()}, {way}")
+    way, on = t3.strode(t, place, np.zeros(41), 0.0, 40.0, 10.0)
+    check("  with no limb down in any it has gone nowhere over the ground, however far it flew", not on.any() and np.allclose(way, 0.0))
+    one = np.zeros(41)
+    one[25] = 1e-9
+    check("  and one touch in a stride makes it a stride on the ground", t3.strode(t, place, one, 0.0, 40.0, 10.0)[1].tolist() == [False, False, True, False])
+
+
+def test_a_machine_that_went_against_every_way_it_was_sent_is_flown_again():
+    """`trial3.against` (2026-12-30: which way a machine leans to go ahead is read of its own flight)."""
+    q = dict(by_fore=True, steers=dict(lean=0.3, over=0.2), steer=-0.4, veer=-0.5)
+    check("one that holds its pitch by its fore and aft and went against both ways it was sent", t3.against(q))
+    check("  not one that went with either, was not read one way, has no such hold, or was not sent at all",
+          not any(t3.against(dict(q, **c)) for c in (dict(steer=0.1), dict(veer=0.0), dict(steer=None), dict(by_fore=False))) and not t3.against({k: v for k, v in q.items() if k != "steers"})
+          and not t3.against(dict(by_fore=True, steers={})))
+    check("  sent one way only, that way decides", t3.against(dict(by_fore=True, steers={}, steer=-0.1)) and not t3.against(dict(by_fore=True, steers={}, steer=0.1)))
 
 
 def main() -> int:

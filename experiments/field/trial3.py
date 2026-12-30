@@ -732,8 +732,7 @@ def flown(R, every, designs, k, rows, band=None, whole=False, ways=("ahead", "as
                 q["veer"] = sent(v, F["send"] * R.T[d] * dt, weighed=False) if q["aloft"] >= 1.0 else None
                 q["veers"] = drifted(v, F["send"] * R.T[d] * dt)
                 q["_side"] = seen(one)
-        turn = [d for d in every if "steers" in out[d] and out[d].get("by_fore") and not again
-                and all(out[d].get(w) is not None and out[d][w] < 0.0 for w in ("steer", "veer") if w in out[d]) and any(w in out[d] for w in ("steer", "veer"))]
+        turn = [d for d in every if not again and against(out[d])]
         for d in every:
             out[d].setdefault("leans", 1.0)
         if not turn:
@@ -747,6 +746,26 @@ def flown(R, every, designs, k, rows, band=None, whole=False, ways=("ahead", "as
             continue
         q.pop("steers")
     return out
+
+
+def against(q):
+    """Whether a machine flown whole is to be flown once more with the lean it wants turned round (`flown`): it holds its pitch by its fore
+    and aft told apart, it was read every way it was sent, and it went against every one of them."""
+    ways = [w for w in ("steer", "veer") if w in q]
+    return bool(q.get("by_fore")) and "steers" in q and bool(ways) and all(q[w] is not None and q[w] < 0.0 for w in ways)
+
+
+def strode(t, place, sheets, start, end, beat):
+    """(how far a machine went in the strides in which a limb was on the floor, over all the time read: cells a step, 3; which strides
+    those were).  ``t``: the steps looked at; ``place``: where its body stood at each (n, 3); ``sheets``: what the floor bore of its
+    sheets at each look; read from ``start`` to ``end``, a stride every ``beat`` steps.  A stride with no limb down is a jump, and what it
+    covered counts nothing (the user, 2026-12-30)."""
+    t, place, sheets = np.asarray(t, float), np.asarray(place, float), np.asarray(sheets, float)
+    edges = np.arange(start, end + 0.5 * beat, beat)
+    edges = edges if len(edges) > 1 else np.array([start, end], float)
+    at_edge = np.stack([np.interp(edges, t, place[:, c]) for c in range(3)], 1)
+    on = np.array([bool((sheets[(t > a) & (t <= c)] > 0.0).any()) for a, c in zip(edges[:-1], edges[1:])])
+    return (np.diff(at_edge, axis=0)[on].sum(0) if on.any() else np.zeros(3)) / (edges[-1] - edges[0]), on
 
 
 def whole_flown(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72, 72)), settle=None, band=None, say=False, looks=None, ways=("ahead", "aside")):
@@ -946,12 +965,8 @@ def landed(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72, 72)
             # stride, a beat of its drives each: one in which a limb was on the floor is a stride of a walk or a run, and how far it
             # went along the floor in it counts; one in which none was is a jump or a flight, and counts nothing.  Its speed over the
             # ground is what the strides on it covered, over all the time read.
-            edges = np.arange(marks[0], marks[1] + 0.5 * R.T[0], R.T[0])
-            edges = edges if len(edges) > 1 else np.array([marks[0], marks[1]], float)
-            place = np.array([g[0][3:6] for g in R.gone], float)
-            at_edge = np.stack([np.interp(edges, t, place[:, c]) for c in range(3)], 1)
-            on = np.array([bool((sheets[(t > a) & (t <= c)] > 0.0).any()) for a, c in zip(edges[:-1], edges[1:])])
-            got[name] = (np.diff(at_edge, axis=0)[on].sum(0) if on.any() else np.zeros(3)) * dx / ((edges[-1] - edges[0]) * dt)
+            way, on = strode(t, np.array([g[0][3:6] for g in R.gone], float), sheets, marks[0], marks[1], R.T[0])
+            got[name] = way * dx / dt
             gait[name] = dict(strides=int(len(on)), on_floor=int(on.sum()), walking=float(limb.mean()), jumping=float((~limb).mean()), belly=float(belly.mean()))
             if name == "still" or name.startswith("beat"):          # what the floor bore over the beats read: of the body by its sum at their ends, of the sheets by the looks between
                 bore[name] = [float((np.interp(marks[1], t, sums) - np.interp(marks[0], t, sums)) / (marks[1] - marks[0]) * per), float(sheets[read].sum() / (marks[1] - marks[0]) * per)]

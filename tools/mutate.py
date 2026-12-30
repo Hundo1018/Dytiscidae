@@ -1394,6 +1394,20 @@ MUTATIONS: tuple = (
         defect='a change that adds material and cannot be told from the design is taken, as only one that takes material away may be',
         suites=('test_observe3::test_the_places_of_a_round_go_to_the_sources_whose_changes_read_better',), item="3D search"),
     Mutation(
+        id='trial3-a-jump-counts-as-going-over-the-ground',
+        path='experiments/field/trial3.py',
+        find='    on = np.array([bool((sheets[(t > a) & (t <= c)] > 0.0).any()) for a, c in zip(edges[:-1], edges[1:])])\n    return (np.diff(at_edge, axis=0)[on].sum(0)',
+        replace='    on = np.array([bool((sheets[(t > a) & (t <= c)] > 0.0).any()) for a, c in zip(edges[:-1], edges[1:])])\n    return (np.diff(at_edge, axis=0).sum(0)',
+        defect='what a machine covers in the air counts as walking: a machine thrown off the floor by its wings is paid for the throw',
+        suites=('test_land3::test_a_stride_with_no_limb_down_is_a_jump_and_counts_nothing',), item="3D search"),
+    Mutation(
+        id='trial3-a-machine-that-went-with-its-sending-is-turned-round-too',
+        path='experiments/field/trial3.py',
+        find='all(q[w] is not None and q[w] < 0.0 for w in ways)',
+        replace='all(q[w] is not None for w in ways)',
+        defect='every machine that holds its pitch by its fore and aft is flown again with its lean turned round, and the ones that were right are left going backwards',
+        suites=('test_land3::test_a_machine_that_went_against_every_way_it_was_sent_is_flown_again',), item="3D search"),
+    Mutation(
         id='trial3-the-halves-stay-as-written-whatever-rows-are-read',
         path='experiments/field/trial3.py',
         find='    if BY_ROWS:\n        NOW.update(scales(rows))\n',
