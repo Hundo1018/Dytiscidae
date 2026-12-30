@@ -3,7 +3,7 @@
     python experiments/field/whole3.py read OUT.json [cells=12] [names=hawkmoth,bat]     # roll and yaw of the starts, their two sides told apart (`trial3.apart`)
     python experiments/field/whole3.py same OUT.json [cells=12] [names=..] [beats=4] [nudges=1e-6,-1e-6]      # each start built whole against its half with the mirror, told nothing (`same`)
     python experiments/field/whole3.py trial OUT.json [cells=12] [names=..] [heed=1] [together=0] [surface=CELLS] [whole=1]      # the starts through the search's own trial, the sided ones run whole as well; with ``surface`` through the water's surface all three ways
-    python experiments/field/whole3.py landed OUT.json [cells=12] [names=..] [heed=1] [grip=0.5] [send=4] [read=2] [flaps=-0.5,0]      # each start set on a floor and told (`trial3.landed`)
+    python experiments/field/whole3.py landed OUT.json [cells=12] [names=..] [heed=1] [grip=0.5] [least=6] [most=12] [flaps=-0.5,0]      # each start set on a floor and told (`trial3.landed`)
     python experiments/field/whole3.py swum OUT.json [cells=12] [names=..] [held=N] [swim=N] [heed=1]      # each start swum free to turn about z, sides told apart (`trial3.whole_swum`)
     python experiments/field/whole3.py flown OUT.json [cells=12] [names=..] [hover=8] [heed=1] [hold=3] [send=5]      # each start flown with every axis free, sent four ways from one state (`trial3.whole_flown`); the looks to OUT_<name>.npz
 
@@ -368,9 +368,9 @@ if __name__ == "__main__":
                               **({w: q.get(w) for w in ("leave", "takes_off", "goes_in")} if "surface" in k else {})), flush=True)
             out.write_text(json.dumps(got, default=plain))
         sys.exit()
-    if sys.argv[1] == "landed":                                     # whole3.py landed OUT.json [cells=12] [names=..] [heed=1] [grip=0.5] [send=4] [read=2] [flaps=-0.5,0]: each start set on a floor and told (`trial3.landed`); the looks to OUT_<name>.npz
+    if sys.argv[1] == "landed":                                     # whole3.py landed OUT.json [cells=12] [names=..] [heed=1] [grip=0.5] [least=6] [most=12] [flaps=-0.5,0]: each start set on a floor and told (`trial3.landed`); the looks to OUT_<name>.npz
         b, got = t3.ready(sheets=4), json.loads(out.read_text()) if out.exists() else {}
-        t3.LAND.update({w: float(k[w]) for w in ("heed", "grip", "send", "read") if w in k})
+        t3.LAND.update({w: float(k[w]) for w in ("heed", "grip", "least", "most") if w in k})
         for name in (k["names"].split(",") if "names" in k else d3.HOW):
             keep = {}
             flaps = tuple(float(w) for w in k["flaps"].split(",")) if "flaps" in k else None

@@ -224,9 +224,9 @@ def test_a_stride_with_no_limb_down_is_a_jump_and_counts_nothing():
     t = np.arange(0.0, 41.0)                                        # four strides of ten steps; it goes a cell a step along x and rises in the third
     place = np.stack([t, np.zeros(41), np.where((t > 20) & (t < 30), 5.0, 0.0)], 1)
     down = np.where((t > 20) & (t <= 30), 0.0, 1.0)                 # a limb on the floor in all but the third
-    way, on = t3.strode(t, place, down, 0.0, 40.0, 10.0)
-    check("three of four strides had a limb down, and what they covered is the way gone over the ground: three quarters of a cell a step", on.tolist() == [True, True, False, True] and np.allclose(way, [0.75, 0.0, 0.0]), f"{on.tolist()}, {way}")
-    way, on = t3.strode(t, place, np.zeros(41), 0.0, 40.0, 10.0)
+    way, on, each = t3.strode(t, place, down, 0.0, 40.0, 10.0)
+    check("three of four strides had a limb down, and what they covered is the way gone over the ground: three quarters of a cell a step", on.tolist() == [True, True, False, True] and np.allclose(way, [0.75, 0.0, 0.0]) and np.allclose(each[:, 0], [1.0, 1.0, 0.0, 1.0]), f"{on.tolist()}, {way}")
+    way, on, _ = t3.strode(t, place, np.zeros(41), 0.0, 40.0, 10.0)
     check("  with no limb down in any it has gone nowhere over the ground, however far it flew", not on.any() and np.allclose(way, 0.0))
     one = np.zeros(41)
     one[25] = 1e-9

@@ -1396,8 +1396,8 @@ MUTATIONS: tuple = (
     Mutation(
         id='trial3-a-jump-counts-as-going-over-the-ground',
         path='experiments/field/trial3.py',
-        find='    on = np.array([bool((sheets[(t > a) & (t <= c)] > 0.0).any()) for a, c in zip(edges[:-1], edges[1:])])\n    return (np.diff(at_edge, axis=0)[on].sum(0)',
-        replace='    on = np.array([bool((sheets[(t > a) & (t <= c)] > 0.0).any()) for a, c in zip(edges[:-1], edges[1:])])\n    return (np.diff(at_edge, axis=0).sum(0)',
+        find='    on = np.array([bool((sheets[(t > a) & (t <= c)] > 0.0).any()) for a, c in zip(edges[:-1], edges[1:])])\n    each = np.diff(at_edge, axis=0) * on[:, None] / np.diff(edges)[:, None]\n    return (np.diff(at_edge, axis=0)[on].sum(0)',
+        replace='    on = np.array([bool((sheets[(t > a) & (t <= c)] > 0.0).any()) for a, c in zip(edges[:-1], edges[1:])])\n    each = np.diff(at_edge, axis=0) * on[:, None] / np.diff(edges)[:, None]\n    return (np.diff(at_edge, axis=0).sum(0)',
         defect='what a machine covers in the air counts as walking: a machine thrown off the floor by its wings is paid for the throw',
         suites=('test_land3::test_a_stride_with_no_limb_down_is_a_jump_and_counts_nothing',), item="3D search"),
     Mutation(
