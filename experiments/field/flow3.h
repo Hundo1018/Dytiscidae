@@ -1357,8 +1357,12 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
         if (out) {
             float m = H.share * (P[MS * SN + n] + P[ME * SN + n]);
             addl(out + 11, (i64)(m * (was.x - S0[3 * SN + n]) * QF)); addl(out + 12, (i64)(m * (was.y - S0[4 * SN + n]) * QF)); addl(out + 13, (i64)(m * (was.z - S0[5 * SN + n]) * QF));
-            if (turns(B)) {                                    // and what it gained in moment of momentum about the body's middle
-                V3 l = m * cross(v3(x.x - B[0], x.y - B[1], x.z - B[2]), v3(was.x - S0[3 * SN + n], was.y - S0[4 * SN + n], was.z - S0[5 * SN + n]));
+            if (turns(B)) {                                    // and what it gained in moment of momentum about the body's middle: that of where it now is and how it
+                // now goes, less that of where it was and how it went.  (Until 2026-12-30 its new place cross its gain of velocity, which leaves out
+                // how far it went cross how it went before: of a point whose path bends, the third power of its speed over the bend's radius, a step,
+                // always the same way round.  With no fluid the rotor start, free about its axis, came by a twelfth of its sheets' greatest in two beats.)
+                V3 mid = v3(B[0], B[1], B[2]), now = x - (v - was), old = at(S0, n);
+                V3 l = m * (cross(now - mid, was) - cross(old - mid, v3(S0[3 * SN + n], S0[4 * SN + n], S0[5 * SN + n])));
                 addl(out + 14, (i64)(l.x * QF)); addl(out + 15, (i64)(l.y * QF)); addl(out + 16, (i64)(l.z * QF));
             }
         }
