@@ -1400,6 +1400,7 @@ MUTATIONS: tuple = (
         replace='            f[q] = (E[q] + E[26 - q]) - back_;',
         defect='every surface node holds up the water under it as if it were full: a tank reads half a node deeper than its water stands, and rings',
         suites=('test_surf3::test_a_blob_falls_at_g_and_a_tank_stands_where_its_water_is',), item="3D search"),
+    Mutation(
         id='trial3-the-halves-stay-as-written-whatever-rows-are-read',
         path='experiments/field/trial3.py',
         find='    if BY_ROWS:\n        NOW.update(scales(rows))\n',
