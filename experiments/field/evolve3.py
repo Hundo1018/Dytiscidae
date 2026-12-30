@@ -1,6 +1,6 @@
 """Step 6 of the search in 3D: outline, openings, stiffness and motion of every start evolve together, each design judged in the 3D flow.
 
-    python experiments/field/evolve3.py run DIR [rounds=10] [each=16] [names=alcid,bat] [seconds=S] [price=P]   # goes on where DIR stands
+    python experiments/field/evolve3.py run DIR [rounds=10] [each=16] [names=alcid,bat] [seconds=S] [price=P] [stall=0]   # goes on where DIR stands; ends when no start gains any more (`stall`), or at rounds or seconds, whichever is first
     python experiments/field/evolve3.py tell DIR
     python experiments/field/evolve3.py forget DIR name                                                 # drop all that is known of one start: it begins anew
     python experiments/field/evolve3.py join DIR OTHER                                                  # the starts that OTHER searched take the place of DIR's own
@@ -84,6 +84,64 @@ def halts(S, seconds=None, price=None):
             return f"none of the {len(own)} starts stayed aloft when it was let go"
     if S.round == 2 and price and seconds is not None and seconds * price > STOPS["dollars"]:
         return f"round 1 cost {seconds * price:.2f} dollars ({seconds:.0f} s), more than {STOPS['dollars']:.1f}"
+    return ""
+
+
+ALPHA = 0.05                                                        # `stall`: the chance, at most, of ending a start's search that still gains as it did.  Typed: the usual one in twenty
+
+LOW = 0.2                                                           # `stall`: which low end of how often a search rises its record is taken at.  Set on made-up searches (rising in 10, 20, 30, 50, 80 % of
+                                                                    # rounds, 1,000 runs of 60 rounds each, 2026-12-30) as the highest that ends a rising one wrongly no more often than `ALPHA`: at 0.1 the
+                                                                    # worst was 1.3 %, at 0.2 4.2 %, at 0.3 12.3 %, at 0.5 42 %; the still rounds it then takes after 0, 1, 3, 6 rises: 120, 26, 11, 7 at 0.1;
+                                                                    # 49, 15, 8, 6 at 0.2; 28, 11, 6, 5 at 0.3
+
+
+def stall(best, spread, alpha=ALPHA, low=LOW):
+    """Whether a start's search has stopped gaining, from its best standing after every round so far (None: none yet) and what one reading
+    stands from another by (`scatter`): dict(rises, run, need, often, stalled).  A round rises if its best is told from the best that last
+    counted, by the band `leading` goes by (twice the spread, in the logarithm); a rise within the band is two readings of one worth.
+    ``run``: rounds since the last rise.  ``need``: how long a run ends the search: were it still rising as often as it did before this
+    run, a run so long would come by chance less than ``alpha`` of the times over all the looks there will ever be.  Two things make that
+    hold, and with the plain share of rounds that rose and ``alpha`` at every look it did not (a search rising in three rounds of ten was
+    ended within twenty rounds in 277 of 400 runs, 2026-12-30): how often it rises is taken at the low end of what its record allows
+    (``often``: the `LOW` part of the Beta distribution of rises + 1 and still rounds + 1, so that few rounds say little), and look
+    n is given alpha / (n (n + 1)) of the chance, which sums to alpha over every n.  So the length is the search's own and not a number
+    written in.  A search with no worth yet is not stalled: it has not begun."""
+    from scipy.stats import beta
+    seen = [(r, w) for r, w in enumerate(best) if w is not None]
+    if not seen:
+        return dict(rises=0, run=0, need=None, often=None, stalled=False)
+    (first, held), rises, last = seen[0], 0, seen[0][0]
+    for r, w in seen[1:]:
+        if w > held * math.exp(2.0 * spread):
+            held, rises, last = w, rises + 1, r
+    run, before, looks = len(best) - 1 - last, last - first, len(best) - first
+    often = float(beta.ppf(low, rises + 1, before - rises + 1))
+    need = int(math.ceil(math.log(alpha / (looks * (looks + 1.0))) / math.log(1.0 - often)))
+    return dict(rises=rises, run=run, need=need, often=often, stalled=run >= need)
+
+
+def stalled(S, alpha=ALPHA):
+    """`stall` of every start of a search: {name: dict(.., best: its best standing after every round, spread)}.  The standings are of the
+    rows as they are now worth (`Search.rescale`), so a round's best is on the scales of today and the rounds are held against each other
+    on one scale."""
+    out = {}
+    for n, k in S.kinds.items():
+        spread = scatter(k.Q)["worth"]
+        best, top = [], None
+        for r in range(S.round):
+            w = [standing(q) for q, at in zip(k.Q, k.round) if at == r]
+            w = [v for v in w if v is not None]
+            top = max([top] + w) if top is not None and w else top if not w else max(w)
+            best.append(top)
+        out[n] = dict(stall(best, spread, alpha), best=best, spread=spread)
+    return out
+
+
+def ends(S, alpha=ALPHA):
+    """Why a search does not go on because none of its starts gains any more, as a sentence; nothing while one still does."""
+    st = stalled(S, alpha)
+    if st and all(v["stalled"] for v in st.values()):
+        return "no start has gained beyond what two readings of one design differ by for as long as would be chance less than " + f"{alpha:.0%} of the times: " + ", ".join(f"{n} {v['run']} rounds (needs {v['need']})" for n, v in st.items())
     return ""
 
 
@@ -1225,5 +1283,9 @@ if __name__ == "__main__":
             why = halts(S, t, float(k["price"])) if "price" in k else ""            # .. [price=dollars a second]: a paid run, which its written stops end
             if why:
                 print("stopped by what was written before the run: " + why, flush=True)
+                break
+            why = ends(S) if k.get("stall", "1") != "0" else ""                       # .. [stall=0]: goes on though no start gains any more
+            if why:
+                print("stopped: " + why, flush=True)
                 break
     tell(S)

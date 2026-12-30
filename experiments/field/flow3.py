@@ -17,6 +17,9 @@ from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import layout3                                                      # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 
 
@@ -35,8 +38,7 @@ class Shell(ct.Structure):
                 ("root", ct.c_float * 3), ("e1", ct.c_float * 3), ("e2", ct.c_float * 3), ("flap", ct.c_float * 5), ("lead", ct.c_float * 5), ("fore", ct.c_float), ("side", ct.c_float), ("ground", ct.c_float), ("grip", ct.c_float)]
 
 
-FAR = 8                                                           # numbers a design has of its own, as in flow3.h
-OVER = 1.5                                                        # as in flow3.h
+FAR, OVER = layout3.take("flow3.h", "FAR", "OVER")                 # numbers a design has of its own; and OVER: from the header (`layout3`)
 FACES = {"-x": 0, "+x": 1, "-y": 2, "+y": 3, "-z": 4, "+z": 5}
 
 

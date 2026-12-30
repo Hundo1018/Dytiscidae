@@ -29,15 +29,16 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import flow3 as f3                                                  # noqa: E402
+import layout3                                                      # noqa: E402
 import machine3 as m3                                               # noqa: E402
 import surf3 as s3                                                  # noqa: E402
 
-RATIO = 1.2e-3                                                      # the air's density over the water's, as cross3.h has it
+RATIO = layout3.take("cross3.h", "RATIO")                           # the air's density over the water's, from the header (`layout3`)
 SOURCES = ("cross3.h", "surf3.h", "flow3.h")
 DENSE = (m3.K11, m3.K22, m3.K12, m3.KL1, m3.KL2, m3.KD, m3.MS, m3.MA, m3.ME)      # the numbers of a sheet that are so many times the fluid's density
 ROWS = (*range(m3.ACT, m3.ACT + 15), m3.MS, m3.MA, m3.ME)           # the numbers of a sheet that differ between air and water: its muscles, its mass with the layer it rubs along, the layer it carries
-QF = 2.0 ** 40
-KEEP = 20                                                           # Typed: how many numbers `sea_ride` keeps of a body between steps (18 used), as cross3.h has it
+QF = layout3.take("flow3.h", "QF")
+KEEP = layout3.take("cross3.h", "KEPT")    # from the header (`layout3`): how many numbers `sea_ride` keeps of a body between steps (18 used), as cross3.h has it
 
 
 class Cpu(f3.Cpu):

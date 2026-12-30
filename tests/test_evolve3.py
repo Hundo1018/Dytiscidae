@@ -810,6 +810,35 @@ def test_what_a_number_counts_half_at_comes_from_the_rows_read():
     t3.set_by([])
 
 
+def test_a_search_ends_when_no_start_gains_beyond_what_readings_differ_by():
+    """`evolve3.stall`: the run of still rounds that ends a search is as long as the search's own record makes it, a rise within the
+    readings' scatter is not a rise, and a search that still rises is seldom ended."""
+    up = [1.2 ** r for r in range(7)]
+    a = v3.stall(up, 0.02)
+    check("a start whose best rises every round by more than the band is not stalled", a["rises"] == 6 and a["run"] == 0 and not a["stalled"], str(a))
+    creep, c = list(up), a
+    while not c["stalled"] and len(creep) < 60:
+        creep.append(creep[-1] * 1.002)
+        c = v3.stall(creep, 0.02)
+    check("  after six rises, bests that creep up by a five-hundredth a round (inside a band of twice 0.02) are still rounds, and end it when there are as many as its record asks for",
+          c["stalled"] and c["rises"] == 6 and c["run"] == c["need"] and 4 <= c["run"] <= 12, str(c))
+    d = v3.stall([1.0, 1.3] + [1.3] * 14, 0.02)
+    e = v3.stall([1.0] * 30, 0.02)
+    check("  one that rose once needs more still rounds than one that rose six times, and one that never rose more still", c["need"] < d["need"] < e["need"] and not d["stalled"] and not e["stalled"], f"{c['need']}, {d['need']}, {e['need']}")
+    f, g = v3.stall([None, None, 1.0, 1.0], 0.02), v3.stall([None, None, None], 0.02)
+    check("  rounds before a start has any worth are not still rounds, and one with none yet is not stalled", f["run"] == 1 and not f["stalled"] and not g["stalled"], f"{f}; {g}")
+    rng, ended = np.random.default_rng(3), 0
+    for _ in range(400):                                            # a search that goes on rising in three rounds of ten: how often it is ended wrongly within sixty
+        best, w = [1.0], 1.0
+        for r in range(60):
+            w *= 1.3 if rng.random() < 0.3 else 1.0
+            best.append(w)
+            if v3.stall(best, 0.02)["stalled"]:
+                ended += 1
+                break
+    check("  a search that keeps rising in three rounds of ten is ended within sixty rounds in no more than one run in twenty", ended <= 20, f"{ended} of 400")
+
+
 def main() -> int:
     print("=" * 68)
     print("evolve3: the search in the 3D flow, on made-up landscapes")

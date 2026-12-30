@@ -28,9 +28,10 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import flow3 as f3                                                  # noqa: E402
+import layout3                                                      # noqa: E402
 
-GAS, WATER, FACE, BODY, DROP = 0, 1, 2, 4, 8
-SUMS, WBN, QF = 52, 20, 2.0 ** 40                                   # Typed: how many sums a design has, how many numbers a rigid body (19 used), and the accumulators' unit, as surf3.h has them
+GAS, WATER, FACE, BODY, DROP = layout3.take("surf3.h", "S_GAS", "S_WATER", "S_FACE", "S_BODY", "S_DROP")
+SUMS, WBN, QF = layout3.take("surf3.h", "SEA_SUMS", "WBN") + (layout3.take("flow3.h", "QF"),)   # from the headers (`layout3`): how many sums a design has, how many numbers a rigid body (19 used), and the accumulators' unit, as surf3.h has them
 BOX, ELLIPSOID, CYLINDER = 1, 2, 3
 FAR_OFF = 1.0e6                                                     # a half-axis that reaches through the tank
 

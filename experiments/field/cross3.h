@@ -153,13 +153,13 @@ HD void six(double A[6][6], double* g, const float* f) {
 // `_drive`);  g x sliver: the lift of the water in the slivers that the body's whole cells miss;  pull: its weight.
 //   q [16], sn, o, bo, last: as `body_step` has them (q[0] 0: it is held, and keeps the velocity it was given);  air: the air's state now
 //   bm: the body's markers as `meet_body` left them;  sums: the water's (SEA_SUMS) of this step;  grav [4]
-//   keep [KEEP]: f one and two steps ago (6), what the water was reckoned to give (3); the same of its moment (9)
+//   keep [KEPT]: f one and two steps ago (6), what the water was reckoned to give (3); the same of its moment (9)
 //   told [4]: what the water gave the body, summed (2^40 a unit)
 // A body that may turn has six numbers, (v, w), and six equations: `body_step`'s, with the water's part.  A link whose wall stands at r from the
 // body's middle and whose direction is c takes  b (c, r x c) (c, r x c)^T (v, w)  off what it hands a body at rest (K, 6 x 6), and the water
 // that wall passes through it, m a step, goes with the wall, at v + w x r: m (v + w x r) and its moment are no force on the body (G, with m taken
 // at the velocity before, as c.u is above).  (Mb + r A + C + K - G)(v, w) = (p, l) + r b - s + C (v, w)(before) + f - g x sliver.
-enum { KEEP = 20 };
+enum { KEPT = 20 };
 // ... the end of `sea_ride` for a body that may turn.  f, r: as there, the force's three;  since: steps since it was let go
 HD void sea_turning(const float* q, float* B, const float* sn, const i64* o, const i64* bo, i64* last, const i64* sums, const float* grav, float* keep, i64* told, const i64* acc, const float* f3_, const float* r3_, float since) {
     const float per = 1.0f / q[3], free[6] = {q[4], q[5], q[6], q[12], q[13], q[14]};
@@ -335,7 +335,7 @@ extern "C" __global__ void g_searide(const Level L, const Sym* Y, const char* ai
     __shared__ i64 acc[AN];
     int d = blockIdx.x;
     sea_ride(L, Y[d], air + (i64)d * L.nt * TILE_BYTES, q + QN * d, bodies + BN * d, wb + WBN * d, bm + (i64)d * 8 * bstride, bstride, bn[d], sn + SNN * SHEETS * d, out + SHEETS * NO * d, bout + NO * d, last + LN * d,
-             sums + SEA_SUMS * d, grav + 4 * d, keep + KEEP * d, told + 4 * d, acc);
+             sums + SEA_SUMS * d, grav + 4 * d, keep + KEPT * d, told + 4 * d, acc);
 }
 #else
 extern "C" {
@@ -375,7 +375,7 @@ void c_searide(const Level* L, const Sym* Y, const char* air, const float* q, fl
     for (int d = 0; d < designs; d++) {
         i64 acc[AN];
         sea_ride(*L, Y[d], air + (i64)d * L->nt * TILE_BYTES, q + QN * d, bodies + BN * d, wb + WBN * d, bm + (i64)d * 8 * bstride, bstride, bn[d], sn + SNN * SHEETS * d, out + SHEETS * NO * d, bout + NO * d, last + LN * d,
-                 sums + SEA_SUMS * d, grav + 4 * d, keep + KEEP * d, told + 4 * d, acc);
+                 sums + SEA_SUMS * d, grav + 4 * d, keep + KEPT * d, told + 4 * d, acc);
     }
 }
 // the body's markers against the air, after the sheets: all of them read before any gives (the card's `g_body`, twice)

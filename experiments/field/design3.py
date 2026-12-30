@@ -42,7 +42,8 @@ MEDIA = ("air", "water")
 BUMPS = 3                                                           # where along the span muscles sit: at the root, in the middle, further out
 
 # what the table of starts leaves to the solver: symmetry of the box, the turn that levels the first sheet, stiffness (ratio of along to across; the power of the local mass it goes with; whether it falls towards the tip), and the strokes.
-# flap: degrees from end to end; feather: degrees either way; phase: part of a beat; mid: degrees.  A wing's held rows make the stroke, as one
+# flap: degrees from end to end; feather: degrees either way; phase: part of a beat; mid: degrees; pitch: degrees the chord is turned in the middle of
+# both strokes alike, so that it stands flatter to its path going one way than going the other (`seen3.py` reads what comes of it).  A wing's held rows make the stroke, as one
 # piece (twisting a sheet that is held along a wide root takes twenty times the work of the flow, all of it stretch); a fin that is grown
 # on along its whole root, ``along``, bends and twists by muscles spread along its span, so much of it at each of the three places
 _same = lambda *shells: dict(air=shells, water=shells)
@@ -58,7 +59,9 @@ HOW = dict(
     beetle=dict(kind="mirror-y", frame=65, ratio=8, power=1, strokes=dict(air=(_still, dict(flap=130, feather=45)), water=(dict(flap=70, feather=0), _still))),
     flyingfish=dict(kind="mirror-y", frame=12, ratio=6, power=1, tail=1, body=(0.68, 0.08, 0.09), strokes=dict(air=(dict(flap=30, feather=20, mid=8), _still), water=(_still, dict(flap=60, feather=0)))),
     manta=dict(kind="mirror-y", frame=0, hold=0.17, ratio=3, power=1, strokes=_same(dict(flap=66, feather=30, along=(0.35, 0.35, 0.30)))),
-    rotor=dict(kind="half-turn", frame=20, turn=1.10, ratio=8, power=1, strokes=_same(dict(flap=70, feather=40))),
+    rotor=dict(kind="half-turn", frame=20, turn=0.428, ratio=8, power=1, strokes=_same(dict(flap=70, feather=40, pitch=20))),
+    # (the rotor until 2026-12-30: turn=1.10 and no pitch.  Li & Guo's 1.10 is the rate of turning over 2 Phi f, 0.428 of a turn a beat, and it had been
+    #  taken for turns a beat; and their wing stands 20 degrees to the level going down and 60 going up, where this one stood 40 both ways.  RESULT_SPIN3.md)
 )
 
 
@@ -327,7 +330,7 @@ def start(name):
         for k, q in enumerate(how["strokes"][medium]):
             p, flap, lead = 2 * np.pi * q.get("phase", 0.0), np.radians(q["flap"]) / 2, np.radians(q["feather"])
             # the leading edge goes ahead: turned towards where the wing moves, most in mid stroke
-            bend, ahead = [np.radians(q.get("mid", 0.0)), flap * np.cos(p), flap * np.sin(p), 0, 0], [0, lead * np.sin(p), -lead * np.cos(p), 0, 0]
+            bend, ahead = [np.radians(q.get("mid", 0.0)), flap * np.cos(p), flap * np.sin(p), 0, 0], [np.radians(q.get("pitch", 0.0)), lead * np.sin(p), -lead * np.cos(p), 0, 0]
             if "along" in q:                                        # (a trailing edge turned up is a leading edge that stays behind)
                 D.act[medium][k, 0] = np.outer(q["along"], bend)
                 D.act[medium][k, 1] = -np.outer(q["along"], ahead)
@@ -593,7 +596,10 @@ def fitted(name):
     D, r = start(name), json.loads(FITTED.read_text())[name]
     D.hard = r["hard"]
     if "root" in r:
+        told = {m: D.root[m][:, 1, 0].copy() for m in MEDIA}        # the chord's turn in the middle of both strokes alike (``pitch``) is the table's: setting the drives in the flow sizes what swings, not this
         D.root, D.act = {m: np.array(r["root"][m]) for m in MEDIA}, {m: np.array(r["act"][m]) for m in MEDIA}
+        for m in MEDIA:
+            D.root[m][:, 1, 0] = told[m]
     return D
 
 

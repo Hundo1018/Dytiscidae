@@ -30,6 +30,24 @@ def main() -> int:
     if not ok:
         print("1 FAILED")
         return 1
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "field_concerns.py"), "check"], capture_output=True, text=True, cwd=ROOT, env=dict(__import__("os").environ, PYTHONPATH=str(ROOT), MUJOCO_GL="disable"))
+    ok = r.returncode == 0
+    print("  [ok] no module types again a number the kernels' headers give (`layout3`)" if ok else "  [FAIL] a number of the kernels' headers is typed again in a module:\n" + r.stdout)
+    if not ok:
+        print("1 FAILED")
+        return 1
+    sys.path.insert(0, str(ROOT / "experiments" / "field"))
+    import layout3
+    try:
+        layout3.take("flow3.h", "SN", "NOT_THERE")
+        ok = False
+    except KeyError:
+        h = layout3.of("flow3.h")
+        ok = h["K22"] == h["K11"] + 1 and h["X00"] == h["ACT"] + 15 and isinstance(h["OVER"], float)
+    print("  [ok] a header's enums are counted on as C counts them, and a name it has not is an error" if ok else "  [FAIL] reading a header's numbers")
+    if not ok:
+        print("1 FAILED")
+        return 1
     print("all field-constant checks passed")
     return 0
 

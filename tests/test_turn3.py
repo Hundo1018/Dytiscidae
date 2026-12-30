@@ -240,12 +240,14 @@ def test_a_machine_built_whole_and_free_about_every_axis_keeps_its_moment_of_mom
     swing, most = np.ptp(sheets, axis=0), np.abs(whole[2:]).max(0)
     check("built whole, its sides told apart, let go a quarter into a beat in a vacuum and free about every axis: over two beats the whole has under a fiftieth of the momentum its wings swing by along every axis, and of the moment of momentum about the way ahead and about y",
           bool((most[:5] < 0.02 * swing[:5]).all()) and float(np.abs(Bd[16:19]).max()) > 0.03, f"{np.round(most[:5] / swing[:5], 4).tolist()} of the wings' swing; it has turned by {np.round(2 * np.arcsin(Bd[16:19]), 3).tolist()} rad")
-    # About its up the count drifts.  The sheets' step makes forces that turn nothing about where the points come to stand, and with x(new) = x(old) + v(new)
-    # the sum of m x cross v then changes by m v(new) cross v(old) a step, which a wing whose tip goes round does not sum to nought.  The body
-    # is given what the forces turn, not that; so the count of the whole drifts by it (2026-12-29: 2.5 % of the swing a beat about up).
+    # About its up: the sheets' own step (x(new) = x(old) + v(new)) changes the sum of m x cross v by m v(new) cross v(old) a step beside what its forces
+    # turn, which a wing whose tip goes round does not sum to nought.  Until 2026-12-30 the body was given what the forces turn and not that, and the
+    # count of the whole drifted by it (2.5 % of the swing a beat here; the rotor start at 24 cells, free about its axis, a twelfth of its sheets'
+    # greatest in two beats, which turned it).  The body is now given all that the sheets came by, so the whole keeps what it had.
     late = (whole[2 * T, 3:] - whole[T, 3:]), (slip[2 * T] - slip[T])
-    check("  about its up the count drifts by under a twentieth of the swing a beat, and over the second beat by what the sheets' own steps leave of it (m v(new) cross v(old), summed), within a quarter",
-          most[5] < 0.1 * swing[5] and abs(late[0][2] - late[1][2]) < 0.25 * abs(late[1][2]) + 0.005 * swing[5], f"{most[5] / swing[5]:.3f} of the swing after two beats; over the second {late[0][2]:+.2f} for {late[1][2]:+.2f} summed, of a swing of {swing[5]:.0f}")
+    up = float(np.abs(whole[4:, 5]).max())                           # (about its up the body has what it is owed as it is let go by its fourth step: at the second, a seventeenth of the swing is still to come)
+    check("  and about its up as well, from its fourth step on: under a fiftieth of the swing, and over the second beat it changes by under a tenth of what the sheets' own steps leave (m v(new) cross v(old), summed)",
+          up < 0.02 * swing[5] and abs(late[0][2]) < 0.1 * abs(late[1][2]), f"{up / swing[5]:.4f} of the swing at the most; over the second {late[0][2]:+.2f}, where the steps leave {late[1][2]:+.2f}, of a swing of {swing[5]:.0f}")
 
 
 def test_a_free_machines_flaps_go_no_narrower_than_it_is_told_they_may():

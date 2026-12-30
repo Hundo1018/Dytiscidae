@@ -330,6 +330,12 @@ then films (`dytiscidae/viz/film.py`) into `runs/<run>/media/`, embedded in
   search has read so far, set before every round and again with its rows, and every row is given its worth anew (`evolve3.Search.rescale`;
   `DYTISCIDAE_SCALES_BY_ROWS=0` to undo). A row's `worth` is not comparable across this date, nor between two searches; its readings are.
   `docs/CHOICES_3D_2612.md`, last section; `tools/field_numbers.py kinds` for what is still written in.
+- **What a turning body is given of its sheets' moment of momentum, 2026-12-30 (`experiments/field/RESULT_SPIN3.md`, last section).** The sheets' step
+  (x(new) = x(old) + v(new)) adds m v(new) cross v(old) a step to their moment of momentum beside what its forces turn; `body_step` gave the body
+  what the forces turn only, so a machine free to turn came by moment of momentum from nothing (no fluid: the hawkmoth built whole 2.5 % of its
+  wings' swing a beat about its up; the rotor start at 24 cells a twelfth of its sheets' greatest in two beats). The body is now given all the
+  sheets came by, and the whole keeps what it had (0.1 % at 24 cells over three beats). Every reading of a machine free to turn about any axis
+  (free flight since 2026-12-27, `steer`, the rotor's own turning) is not comparable across it; a machine whose attitude is held reads as before.
 - `sink_rate` is the difference of two endpoints of the late airborne window, so
   it reads zero for a machine that drops and comes back. `station_keeping` sees
   the path between; where they disagree, trust `station_keeping` (arch37: 10x
