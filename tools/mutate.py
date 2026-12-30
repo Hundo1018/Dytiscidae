@@ -1011,8 +1011,8 @@ MUTATIONS: tuple = (
     Mutation(
         id="trial3-a-swimmer-that-takes-no-notice-counts-as-one-never-told",
         path="experiments/field/trial3.py",
-        find="        if q.get(k) is not None:\n            x.append(counts(k, max(q[k], FLOWN[\"floor\"] * HALF[k])))",
-        replace="        if q.get(k):\n            x.append(counts(k, max(q[k], FLOWN[\"floor\"] * HALF[k])))",
+        find="        if q.get(k) is not None:\n            x.append(counts(k, max(q[k], FLOWN[\"floor\"] * half(k))))",
+        replace="        if q.get(k):\n            x.append(counts(k, max(q[k], FLOWN[\"floor\"] * half(k))))",
         defect="a reading of exactly nothing (the machine took no notice of what it was told) is left out of the worth like a missing one: measured zero and could not measure share a value, and deaf swimmers rank with the best",
         suites=("test_evolve3::test_a_swimmer_that_takes_no_notice_reads_nothing_and_one_that_is_told_does",), item="3D search"),
     Mutation(
@@ -1400,6 +1400,26 @@ MUTATIONS: tuple = (
         replace='            f[q] = (E[q] + E[26 - q]) - back_;',
         defect='every surface node holds up the water under it as if it were full: a tank reads half a node deeper than its water stands, and rings',
         suites=('test_surf3::test_a_blob_falls_at_g_and_a_tank_stands_where_its_water_is',), item="3D search"),
+        id='trial3-the-halves-stay-as-written-whatever-rows-are-read',
+        path='experiments/field/trial3.py',
+        find='    if BY_ROWS:\n        NOW.update(scales(rows))\n',
+        replace='    if False:\n        NOW.update(scales(rows))\n',
+        defect='what a number counts half at is never set from the rows a search has read',
+        suites=('test_evolve3::test_what_a_number_counts_half_at_comes_from_the_rows_read',), item="3D search"),
+    Mutation(
+        id='trial3-a-half-is-the-rows-greatest-not-their-median',
+        path='experiments/field/trial3.py',
+        find='            out[k] = float(np.median(v))\n',
+        replace='            out[k] = float(np.max(v))\n',
+        defect='a number counts half at the most any row has of it, so that every design stands under a half',
+        suites=('test_evolve3::test_what_a_number_counts_half_at_comes_from_the_rows_read',), item="3D search"),
+    Mutation(
+        id='evolve3-a-rounds-rows-keep-the-worth-of-the-halves-before-them',
+        path='experiments/field/evolve3.py',
+        find='        self.scales[str(self.round)] = self.rescale(Q)',
+        replace='        self.scales[str(self.round)] = dict(t3.NOW)',
+        defect="a round's rows are written and learnt from with worths by halves that do not know them",
+        suites=('test_evolve3::test_what_a_number_counts_half_at_comes_from_the_rows_read',), item="3D search"),
     Mutation(
         id='flow3-sheets-ahead-and-behind-are-not-told-apart',
         path='experiments/field/flow3.h',
@@ -1844,8 +1864,8 @@ MUTATIONS: tuple = (
     Mutation(
         id="observe3-the-three-count-alike",
         path="experiments/field/observe3.py",
-        find='/ t3.HALF[k]) ** -t3.STEEP[k]) for i, k in enumerate(HELD)]',
-        replace='/ t3.HALF[k]) ** -1.0) for i, k in enumerate(HELD)]',
+        find='/ t3.half(k)) ** -t3.STEEP[k]) for i, k in enumerate(HELD)]',
+        replace='/ t3.half(k)) ** -1.0) for i, k in enumerate(HELD)]',
         defect="the estimate climbs a worth that is not the trial's: carrying half of itself counts half",
         suites=("test_observe3::test_the_three_numbers_are_the_trials_own",), item="3D search"),
     Mutation(

@@ -239,7 +239,7 @@ def test_the_search_reads_a_lift_that_has_settled():
         went = "went on"
     finally:
         v3.t3.trial = was
-    now = dict(contact=v3.t3.CONTACT, told=v3.t3.TOLD, beats={k: list(v) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False, whole=v3.WHOLE if v3.STEER else False)
+    now = dict(contact=v3.t3.CONTACT, told=v3.t3.TOLD, scales=v3.t3.SCALES, beats={k: list(v) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False, whole=v3.WHOLE if v3.STEER else False)
     check("a folder whose designs do not say what beats they were read over is not gone on with: nothing is tried, and the reason is told",
           "other beats" in went and not seen and v3.stale({}) and v3.stale(dict(read=dict(beats=dict(v3.s3.SHORT)))) and not v3.stale(dict(read=now)) and v3.stale(dict(read=dict(beats={k: list(v) for k, v in v3.BEATS.items()}))), went[:60])
     check("nor one read on another grid, with another step, or of a genome that tied stiffness to mass otherwise",
@@ -337,6 +337,10 @@ def test_at_the_same_number_of_designs_it_beats_the_control():
     med, best = 0, 0
     for seed in (0, 1):
         S, _ = _run(["hawkmoth", "manta", "rotor"], 12, seed)
+        t3.set_by([])                                               # judged by one yardstick, the written halves: by the rows' own medians every design stands near a half
+        for k in S.kinds.values():                                  # and a fifth better means something else (2026-12-30; tools/search_fair.py: on eight landscapes the search
+            for q in k.Q:                                           # is as far ahead of its control with its halves by the rows as with them written, 1.61 and 1.63 times)
+                t3.anew(q)
         r = v3.fair(S)["all"]
         med, best = med + (r["search"][0] > r["control"][0]), best + (r["search"][1] > r["control"][1])
         last = max(q["worth"] or 0 for k in S.kinds.values() for q in k.Q)
@@ -689,7 +693,7 @@ def test_a_swimmer_that_takes_no_notice_reads_nothing_and_one_that_is_told_does(
     w = lambda **more: t3.worth(dict(full, **more))
     check("what a swimmer was told counts in its worth: at what counts half it changes nothing, more is more", abs(w(faster=t3.HALF["faster"], veer=t3.HALF["veer"]) - w()) < 1e-12 and w(faster=4 * t3.HALF["faster"], veer=t3.HALF["veer"]) > w())
     check("one that took no notice counts the least there, and is worth less than one that was never told; one that could not be read is not counted", w(faster=0.0, veer=0.0) < w(faster=t3.HALF["faster"]) < 1 and w(faster=0.0) < w() and w(faster=None, veer=None) == w())
-    now = dict(contact=v3.t3.CONTACT, told=v3.t3.TOLD, beats={k: list(map(float, v)) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False, whole=v3.WHOLE if v3.STEER else False)
+    now = dict(contact=v3.t3.CONTACT, told=v3.t3.TOLD, scales=v3.t3.SCALES, beats={k: list(map(float, v)) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False, whole=v3.WHOLE if v3.STEER else False)
     check("rows of designs that were not told while they swam are not ranked with rows of ones that were", not v3.stale(dict(read=now)) and (not v3.STEER or v3.stale(dict(read={k: v for k, v in now.items() if k != "swum"}))))
     check("nor are rows of designs of which none was run built whole ranked with rows of ones that were", not v3.STEER or not v3.WHOLE or v3.stale(dict(read={k: v for k, v in now.items() if k != "whole"})))
     sided = lambda **more: t3.worth(dict(full, aloft=t3.HALF["aloft"], steer=t3.HALF["steer"], sided=True, **more))
@@ -781,6 +785,31 @@ def test_a_starts_best_is_read_once_more_and_what_a_reading_scatters_by_is_measu
           [i for i, _ in v3.leading(Q, 0.02)] == [1, 2] and [i for i, _ in v3.leading(Q)] == [1] and [i for i, _ in v3.leading(Q, 0.06)] == [1, 2, 0], str([i for i, _ in v3.leading(Q, 0.02)]))
 
 
+def test_what_a_number_counts_half_at_comes_from_the_rows_read():
+    """`trial3.set_by`, `anew`, `Search.rescale` (2026-12-30): the halves that are not the world's are the medians of the rows read so far."""
+    rows = [dict({k: 1.0 for k in t3.FIVE}, lift_watt=v, speed=2.0 * v, metre=3.0 * v) for v in (0.01, 0.02, 0.04, 0.08, 0.16)]
+    rows += [dict(lift_weight=1.0, lift_watt=None, speed=0.0)]      # a row without the number, or with nothing of it, says nothing of what designs usually have
+    was = {k: t3.half(k) for k in t3.HALF}
+    now = t3.set_by(rows)
+    check("the median of the rows that have the number above nothing; the four of the world stand as written whatever the rows say",
+          now == dict(lift_watt=0.04, speed=0.08, metre=0.12) and all(t3.half(k) == t3.HALF[k] for k in ("lift_weight", "pull_weight", "aloft", "leave")) and t3.half("steer") == was["steer"], str(now))
+    for q in rows[:5]:
+        t3.anew(q)
+    w = [q["worth"] for q in rows[:5]]
+    full = lambda **k: t3.worth(dict({f: t3.half(f) for f in t3.FIVE}, **k))
+    check("a row at the medians counts a half in each, and a second reading is given its worth by the same halves",
+          abs(t3.counts("lift_watt", 0.04) - 0.5) < 1e-12 and abs(t3.counts("metre", 0.12) - 0.5) < 1e-12 and abs(full() - 0.5) < 1e-12
+          and t3.anew(dict(rows[2], second=dict(lift_watt=0.08, worth=0.1)))["second"]["worth"] > rows[2]["worth"], f"{[round(v, 3) for v in w]}")
+    t3.set_by([])
+    check("with no rows read the written halves stand again", all(t3.half(k) == t3.HALF[k] for k in t3.HALF) and not t3.NOW)
+    S, _ = _run(["hawkmoth"], 2, 5)
+    k = S.kinds["hawkmoth"]
+    got = t3.scales([q for q in k.Q])
+    check("a search sets them from its rows before a round and again with the round's, keeps what each round's were, and every row's worth is by the last",
+          set(S.scales) == {"0", "1"} and S.scales["1"] == got == dict(t3.NOW) and all(q["worth"] is None or abs(q["worth"] - t3.worth(q)) < 1e-12 for q in k.Q), f"{ {a: round(b, 4) for a, b in got.items()} }")
+    t3.set_by([])
+
+
 def main() -> int:
     print("=" * 68)
     print("evolve3: the search in the 3D flow, on made-up landscapes")
@@ -788,6 +817,7 @@ def main() -> int:
     for name, f in list(globals().items()):
         if name.startswith("test_") and callable(f):
             print(f"\n{name[5:].replace('_', ' ')}")
+            t3.set_by([])                                           # (what a search before it set its halves by is not this test's)
             f()
     print()
     if FAILURES:
