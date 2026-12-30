@@ -46,3 +46,30 @@ Let free again with that pitch (the start as the search takes it up, `trial3.beg
 
 Both grids now turn the same way, and 12 cells twice as fast as before.  They still differ tenfold, with the paper's rate between them.
 Not settled: which a finer grid gives; whether 24 cells is on its way to one turn a beat again.
+
+
+## 2026-12-30, evening: with no fluid, where the turning came from
+
+The rotor start held in place and free about z, no fluid, the whole machine let go with no moment of momentum (the count is
+`sum over the sheets' points of m x cross v`, both copies, plus the body's inertia about the box's z times its rate; the body leans 20 degrees
+as it is built, so that inertia is its own about z times cos^2 plus its own about x times sin^2, 1.278 times its own about z).
+
+| cells | beats | the whole's moment of momentum at the most, of the sheets' greatest | mean turns a beat, beats 1, 2, 3 |
+|---|---|---|---|
+| 12, before | 3 | 1.2 % (3.66 of 307) | -0.017, +0.017, -0.019 |
+| 24, before | 6 | 12.8 % (1089 of 8483; nothing in beat 1: 0.08 %; all of it comes in beats 2 and 3) | -0.017, -0.113, -0.254 |
+| 24, after | 3 | 0.10 % (10.2 of 10050) | -0.002, -0.110, -0.201 |
+
+What it was not: the sheets' solver stopping early (40 steps of 150 allowed), and the contact between sheets (switched off, the same numbers
+to 2.4 beats, before which nothing touches). What it was: per eighth of a beat the sheets gained more moment of momentum than `shell_step`
+counted for them (out[14 ..]), by -460 a copy over beats 2 and 3, which is the -920 the whole came by. The count was m x(new) cross
+(v(new) - v(old)); the gain is m (x(new) cross v(new) - x(old) cross v(old)), which has m (x(new) - x(old)) cross v(old) = m v(new) cross
+v(old) beside. With the count made the gain, counted and measured agree to five figures and the whole keeps what it had. This had been seen
+on 2026-12-29 on the hawkmoth and written into `tests/test_turn3.py` as a drift to be expected (2.5 % of the swing a beat); it is a
+conservation law broken, and is mended (`flow3.h`, `shell_step`; mutation `flow3-a-sheets-moment-of-momentum-is-counted-by-its-forces-alone`).
+
+What is left. The sheets' own step still adds that term to the sheets: the body now takes its opposite, so the whole is right and the split
+between body and sheets is off by it. And the body still turns in the mean with no fluid (-0.11, -0.20 turns a beat in beats 2 and 3 at 24
+cells) while the whole has no moment of momentum: its sheets' points go round one way in the mean. Whether that is the machine's or the
+start-up's is not known; the amplitude is still growing at beat 3 (the sheets' greatest 3345, 9231, 10050). None of the free-spin rates
+in the sections above was read with this mended.

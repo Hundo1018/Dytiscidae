@@ -1394,6 +1394,13 @@ MUTATIONS: tuple = (
         defect='a change that adds material and cannot be told from the design is taken, as only one that takes material away may be',
         suites=('test_observe3::test_the_places_of_a_round_go_to_the_sources_whose_changes_read_better',), item="3D search"),
     Mutation(
+        id='flow3-a-sheets-moment-of-momentum-is-counted-by-its-forces-alone',
+        path='experiments/field/flow3.h',
+        find='V3 l = m * (cross(now - mid, was) - cross(old - mid, v3(S0[3 * SN + n], S0[4 * SN + n], S0[5 * SN + n])));',
+        replace='V3 l = m * cross(now - mid, was - v3(S0[3 * SN + n], S0[4 * SN + n], S0[5 * SN + n]));',
+        defect="the body is given what the sheets' forces turn and not what the sheets' own step adds to their moment of momentum: with no fluid the whole machine comes by moment of momentum about its up",
+        suites=('test_turn3::test_a_machine_built_whole_and_free_about_every_axis_keeps_its_moment_of_momentum',), item="3D search"),
+    Mutation(
         id='evolve3-a-rise-within-the-readings-scatter-counts-as-a-rise',
         path='experiments/field/evolve3.py',
         find='        if w > held * math.exp(2.0 * spread):\n            held, rises, last = w, rises + 1, r',
