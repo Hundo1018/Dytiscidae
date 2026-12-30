@@ -110,3 +110,47 @@
   身體的角速度與轉動慣量、每片翼根跟著轉、鏡像對稱的處理，GPU 與處理器兩邊都要改並重過已知答案。
   而且沒有控制的話「給方向」沒有意義：基因要先有「指令怎麼改變拍動」的部分。這兩件是下一步的主體。
 - 主套件的檢查：`test_ppo` 過（1 項略過）；`test_physics` 在這台機器上有 1 項逐位元相同的檢查差 2.3e-13，照自動檢查的容許值（1e-12）重跑是過的；`test_search` 需要 GPU，沒有跑。
+
+## 2026-12-30: numbers that were measured once and written in
+
+The user: a median read once of a few starts and then written into the code is as fixed as a typed number, and there are many such;
+find them, and have each kind come from the data as the search goes, by a method that fits the kind.
+
+**How many.** `tools/field_numbers.py` counts every number written into the 3D field code that could have been chosen (not 0, 1, 2, -1 or
+a half, not a subscript, a shape, a power): 1,623, of which 260 stand in 88 module-level constants (`docs/index/FIELD_CONSTANTS.md` tables
+those, a dictionary as one), 1,291 inside 350 functions and 72 in the three kernels.  A lower bound: a 1 that was chosen (a machine has to
+carry once its weight) is not counted.  `field_numbers.py kinds` gives each a kind by where it stands; 433 are placed by their own place,
+1,190 so far only by their file.
+
+**The kinds, and what each is to be set by.**
+
+| kind | what | set by |
+|---|---|---|
+| score | a scale by which readings are made into one worth | the rows read so far, every round (done, below) |
+| read | how long something is run and read, when it counts as settled | a stopping rule on the series itself |
+| bar | how far two numbers may stand apart and count as the same | what a run made twice with a nudge differs by |
+| nudge | how hard a machine is pushed or told | the machine's own answer over its own scatter |
+| search | how the search spends its designs | what each choice has brought so far |
+| numeric | grids, steps, caps, fitted factors | held against a finer run or a known answer as the search goes |
+| physical | what machines and world are taken to be | not a statistic: the ranking is read again with it changed |
+| given | guards, units, seeds, pictures | nothing to decide |
+
+**Score: done.**  `trial3.worth` is the geometric mean of x / (1 + x), x a reading over its half to a power.  Four halves are the world's
+(carry its weight, pull its weight, stay aloft, leave the water) and stand.  The other eight (`trial3.SCALED`) now count half at the
+median of all rows read so far (`trial3.set_by`; `evolve3.Search.rescale` before a round, and again with the round's rows, after which
+every row has its worth anew, so that no worth is held beside one made by other halves; each round's halves are kept in `state.json`).
+Three ways were held against each other on round 0 of 2026-12-28 (168 rows, `tools/worth_scales.py`):
+
+| halves | ranking against the written ones' (Spearman) | ranking from a fresh draw of the rows against that from all | best ten keep seven |
+|---|---|---|---|
+| as written | 1.000 | 1.0000 | 1.00 |
+| the rows' medians | 0.990 | 0.9996 | 1.00 |
+| none: a reading counts its place among the rows | 0.975 | 0.9951 | 0.97 |
+
+The medians were taken: they change the ranking least, move least with the rows drawn, and keep the form.  Two written halves stood ten
+times off what designs have (`lift_watt` 0.3 against a median of 0.029, `metre` 0.05 against 0.49; `steer` 0.2365 against 0.064), so
+those numbers stood on the flat of their curve and hardly told designs apart.  On eight made-up landscapes the search stands as far ahead
+of its control with its halves by the rows as with them written (last best over the control's best 1.61 and 1.63, both judged by the
+written halves; `tools/search_fair.py`).  `DYTISCIDAE_SCALES_BY_ROWS=0`: as before.  **A row's worth is not comparable across this date**;
+its readings are.  Not looked at: `STEEP` (how steeply a number counts at its half) is typed still; `evolve3.HALVES`, by which the
+search's model scales its five inputs, is the written halves still.

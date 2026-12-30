@@ -19,6 +19,7 @@ the pull in water over the weight in air.  `worth` makes one number of them.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -81,6 +82,58 @@ HALF["veer"], STEEP["veer"] = 0.0011, 1.0
 # was read the number here was 0.0011, `veer`'s, written with a source that did not exist: ten times under what a whole machine turns by.)
 HALF["side"], STEEP["side"] = HALF["steer"], 1.0
 HALF["turn"], STEEP["turn"] = 0.0109, 1.0
+# Which of the halves are the world's and which a search's own (2026-12-30, the user: a median read once of a few starts and written in is as
+# fixed as a typed number; such a number is to come from the data as the search goes).  A machine carries its weight or does not, stays
+# aloft or does not, leaves the water or does not: those four stand as written.  The others say only "as much as designs usually do", and
+# what designs usually do is known better every round: they count half at the median of all the rows read so far that have the number above
+# nothing (`set_by`; the search sets it before a round and again with the round's rows, and gives every row its worth anew, `evolve3.Search.rescale`).
+# On round 0 of 2026-12-28 (168 rows) the ranking by these medians stood with the typed one's at 0.990 (Spearman) and moved less under a
+# fresh draw of the rows than a ranking by place among the rows (0.9996 against 0.9951; tools/worth_scales.py); two typed halves stood ten
+# times off the rows' medians (``lift_watt`` 0.3 against 0.029, ``metre`` 0.05 against 0.49), so that those two numbers hardly told designs apart.
+# With no rows read (a design tried by itself, a search's first round) the written halves stand.
+SCALED = ("lift_watt", "speed", "metre", "steer", "faster", "veer", "side", "turn")
+NOW = {}                                                            # what each of `SCALED` counts half at now (`set_by`, 2026-12-30); empty: as written
+BY_ROWS = os.environ.get("DYTISCIDAE_SCALES_BY_ROWS", "1") != "0"   # 0: the halves stand as written whatever rows are read (as until 2026-12-30)
+SCALES = "the four of the world as written; the rest at the median of the rows read so far"      # stamped on a search's rows since 2026-12-30 (`evolve3.stale`)
+
+
+def half(k):
+    """What number ``k`` counts half at: the world's, or the median of the rows a search has read (`set_by`)."""
+    return NOW.get(k, HALF[k])
+
+
+def scales(rows):
+    """{number: the median of the rows that have it above nothing} for the numbers of `SCALED` that any row has."""
+    out = {}
+    for k in SCALED:
+        v = [q[k] for q in rows if q.get(k) is not None and q[k] > 0]
+        if v:
+            out[k] = float(np.median(v))
+    return out
+
+
+def set_by(rows):
+    """From here on the numbers of `SCALED` count half at these rows' medians; no rows: as written.  Returns what was set."""
+    NOW.clear()
+    if BY_ROWS:
+        NOW.update(scales(rows))
+    return dict(NOW)
+
+
+def anew(q):
+    """A row's worth by the halves that stand now, and with it the worths of its second reading and of its reading at half the step (those
+    keep only some numbers: the rest are the row's own)."""
+    q["worth"] = worth(q)
+    q["worth_high"] = high(q)
+    for part in ("second", "again"):
+        r = q.get(part)
+        if isinstance(r, dict) and "worth" in r:
+            old, r["worth"] = r["worth"], (None if r.get("worth") is None else worth(dict(q, **{k: v for k, v in r.items() if k in HALF})))
+            if r.get("worth_high") is not None and old and r["worth"] is not None:
+                r["worth_high"] = r["worth_high"] * r["worth"] / old
+    return q
+
+
 # How sheets that come near a mirror are kept off it (`flow3.h`, contact), stamped on every reading (`read.contact`).  Since 2026-12-28 a sheet
 # that stands for its image is met as that image is, by the law two sheets are kept apart by: until then a mirror pushed by a law of its own, and
 # a machine built as a half read otherwise than the same one built whole (12 cells: the butterfly's lift by 5 to 13 %, its drives' power by 54 to
@@ -1669,23 +1722,23 @@ def worth(q):
     it went across its way in water with its sides told apart."""
     x = [counts(k, q.get(k)) for k in FIVE]
     if q.get("aloft") is not None:
-        x += [counts("aloft", q["aloft"]), counts("steer", max(q.get("steer") or 0.0, FLOWN["floor"] * HALF["steer"]))]
+        x += [counts("aloft", q["aloft"]), counts("steer", max(q.get("steer") or 0.0, FLOWN["floor"] * half("steer")))]
     for k in ("faster", "veer"):                                    # told while it swam (`swum`): one that took no notice counts the least there; one that could not be read is not counted
         if q.get(k) is not None:
-            x.append(counts(k, max(q[k], FLOWN["floor"] * HALF[k])))
+            x.append(counts(k, max(q[k], FLOWN["floor"] * half(k))))
     if q.get("sided"):                                              # it has two sides and was to be run built whole (`trial` with ``whole``).  In air, one that could be asked to fly
         if q.get("aloft") is not None:                              # counts by the side it went to, and the least if it had none to tell: it fell, as a half or whole, or has no hold on its roll
-            x.append(counts("side", max(q.get("side") or 0.0, FLOWN["floor"] * HALF["side"])))
+            x.append(counts("side", max(q.get("side") or 0.0, FLOWN["floor"] * half("side"))))
         if q.get("turn") is not None:                               # in water, as what it was told as a half: one that could not be read is not counted
-            x.append(counts("turn", max(q["turn"], FLOWN["floor"] * HALF["turn"])))
+            x.append(counts("turn", max(q["turn"], FLOWN["floor"] * half("turn"))))
     return None if any(v is None for v in x) else float(np.exp(np.mean(np.log(x))))
 
 
 def counts(k, v):
-    """What number ``k`` counts at the value ``v``: x / (1 + x), x its ratio to `HALF` to the power `STEEP`."""
+    """What number ``k`` counts at the value ``v``: x / (1 + x), x its ratio to what it counts half at (`half`) to the power `STEEP`."""
     if v is None:
         return None
-    x = np.clip(max(v, 1e-9) / HALF[k], 1e-9, 1e9) ** STEEP[k]
+    x = np.clip(max(v, 1e-9) / half(k), 1e-9, 1e9) ** STEEP[k]
     return max(float(x / (1 + x)), 1e-9)
 
 
