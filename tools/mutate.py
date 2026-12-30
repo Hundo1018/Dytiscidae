@@ -1394,6 +1394,20 @@ MUTATIONS: tuple = (
         defect='a change that adds material and cannot be told from the design is taken, as only one that takes material away may be',
         suites=('test_observe3::test_the_places_of_a_round_go_to_the_sources_whose_changes_read_better',), item="3D search"),
     Mutation(
+        id='evolve3-a-rise-within-the-readings-scatter-counts-as-a-rise',
+        path='experiments/field/evolve3.py',
+        find='        if w > held * math.exp(2.0 * spread):\n            held, rises, last = w, rises + 1, r',
+        replace='        if w > held:\n            held, rises, last = w, rises + 1, r',
+        defect='a best that is higher by less than two readings of one design differ by counts as a gain, and a search that only reads its noise is never ended',
+        suites=('test_evolve3::test_a_search_ends_when_no_start_gains_beyond_what_readings_differ_by',), item="3D search"),
+    Mutation(
+        id='evolve3-a-search-is-ended-by-the-plain-share-of-rounds-that-rose',
+        path='experiments/field/evolve3.py',
+        find='often = float(beta.ppf(low, rises + 1, before - rises + 1))',
+        replace='often = (rises + 1.0) / (before + 2.0)',
+        defect='how often a search rises is taken as the share of rounds that rose, with nothing for how few they are: a search that still rises is ended wrongly far more often than one time in twenty',
+        suites=('test_evolve3::test_a_search_ends_when_no_start_gains_beyond_what_readings_differ_by',), item="3D search"),
+    Mutation(
         id='machine3-a-layout-number-typed-again',
         path='experiments/field/machine3.py',
         find='SN, SF, SS, SE = layout3.take("flow3.h", "SN", "SF", "SS", "SE")',
