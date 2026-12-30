@@ -732,8 +732,7 @@ def flown(R, every, designs, k, rows, band=None, whole=False, ways=("ahead", "as
                 q["veer"] = sent(v, F["send"] * R.T[d] * dt, weighed=False) if q["aloft"] >= 1.0 else None
                 q["veers"] = drifted(v, F["send"] * R.T[d] * dt)
                 q["_side"] = seen(one)
-        turn = [d for d in every if "steers" in out[d] and out[d].get("by_fore") and not again
-                and all(out[d].get(w) is not None and out[d][w] < 0.0 for w in ("steer", "veer") if w in out[d]) and any(w in out[d] for w in ("steer", "veer"))]
+        turn = [d for d in every if not again and against(out[d])]
         for d in every:
             out[d].setdefault("leans", 1.0)
         if not turn:
@@ -747,6 +746,27 @@ def flown(R, every, designs, k, rows, band=None, whole=False, ways=("ahead", "as
             continue
         q.pop("steers")
     return out
+
+
+def against(q):
+    """Whether a machine flown whole is to be flown once more with the lean it wants turned round (`flown`): it holds its pitch by its fore
+    and aft told apart, it was read every way it was sent, and it went against every one of them."""
+    ways = [w for w in ("steer", "veer") if w in q]
+    return bool(q.get("by_fore")) and "steers" in q and bool(ways) and all(q[w] is not None and q[w] < 0.0 for w in ways)
+
+
+def strode(t, place, sheets, start, end, beat):
+    """(how far a machine went in the strides in which a limb was on the floor, over all the time read: cells a step, 3; which strides
+    those were; each stride's own way, cells a step [strides, 3], nothing for one with no limb down).  ``t``: the steps looked at; ``place``: where its body stood at each (n, 3); ``sheets``: what the floor bore of its
+    sheets at each look; read from ``start`` to ``end``, a stride every ``beat`` steps.  A stride with no limb down is a jump, and what it
+    covered counts nothing (the user, 2026-12-30)."""
+    t, place, sheets = np.asarray(t, float), np.asarray(place, float), np.asarray(sheets, float)
+    edges = np.arange(start, end + 0.5 * beat, beat)
+    edges = edges if len(edges) > 1 else np.array([start, end], float)
+    at_edge = np.stack([np.interp(edges, t, place[:, c]) for c in range(3)], 1)
+    on = np.array([bool((sheets[(t > a) & (t <= c)] > 0.0).any()) for a, c in zip(edges[:-1], edges[1:])])
+    each = np.diff(at_edge, axis=0) * on[:, None] / np.diff(edges)[:, None]
+    return (np.diff(at_edge, axis=0)[on].sum(0) if on.any() else np.zeros(3)) / (edges[-1] - edges[0]), on, each
 
 
 def whole_flown(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72, 72)), settle=None, band=None, say=False, looks=None, ways=("ahead", "aside")):
@@ -824,9 +844,11 @@ def whole_swum(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72,
     return out
 
 
+KEEP_STRIDES = 5                                                    # `KEEP`'s own number (set further down; on made-up runs, 2026-12-26, docs/CHOICES_3D_2612.md): the strides `told` wants left after it has cut a reading's start
 LAND = dict(grip=0.5,                                                # what the floor holds by along itself, of what it bears.  Typed: between a smooth and a rough dry floor; what is read is tried at others too (RESULT_LAND3.md)
             rest=(2, 24), calm=0.02,                                # beats it is damped at a time before a beat it is let be, and the most beats in all; how still it must be in the beat let be: no faster than ``calm`` of the speed a wing length's fall gives (root of g times the wing length).  Typed, all three
-            send=4.0, read=2.0,                                     # beats it is told each thing for, and how many at their end its speed over the floor is read over.  Typed
+            least=KEEP_STRIDES + 1, most=12,                        # strides (beats) a run is read over: on from the fewest `told` can judge, a stride at a time, until its way over the floor stride by stride stands still
+                                                                    # (`told`, as a lift is read beat by beat; until 2026-12-30 every run was 4 beats and the last 2 were read, both typed); the most is a cap on what is paid
             shift=0.1, more=0.1,                                    # as a held machine in air is asked (`FLOWN`): radians its flaps' middle is shifted either way, and the share one side's flaps are widened and the other's narrowed
             heed=1.0,                                               # how much of what it is told it takes.  1; 0 is the same run with the telling left out, which must read nothing
             flaps=(0.0,),                                           # how much wider than built its flaps beat on the floor (-1: not at all): one reading at each, from the one state.  Typed
@@ -914,26 +936,37 @@ def landed(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72, 72)
                 looks(i, dict(kept_looks, units=np.array([dx, dt, rho], float), period=np.array([R.T[0]], float)))
             continue
         start = R.own(0, k)
-        K, last = R.mark(), start + R.own(0, A["send"])
+        K = R.mark()
+        a_stride = R.cells / float(R.own(0, 1))                        # a wing length a stride, cells a step: what a way over the floor that is next to nothing is held against in `told`
         flaps = tuple(A["flaps"] if flaps is None else flaps)
         runs = dict(still=None)
         for w in flaps:                                             # (one flap: the names are the plain ones; several: each is named by its flap)
             tag = "" if len(flaps) == 1 else f"@{w:+.2f}"
             runs.update({f"beat{tag}": (0.0, 0.0, w), f"ahead{tag}": (A["shift"], 0.0, w), f"back{tag}": (-A["shift"], 0.0, w), f"left{tag}": (0.0, A["more"], w), f"right{tag}": (0.0, -A["more"], w)})
-        marks = R.span(0, A["read"], A["send"], start)
         per = rho * dx ** 4 / dt ** 2 / W                           # of the machine's weight, what a unit of the lattice's momentum a step is
-        got, flown_too, heads, tips, bore, press, gait = {}, {}, {}, {}, {}, {}, {}
-        for j, (name, told) in enumerate(runs.items()):
+        got, flown_too, heads, tips, bore, press, gait, tolds = {}, {}, {}, {}, {}, {}, {}, {}
+        for j, (name, ask) in enumerate(runs.items()):
             if j:
                 K.back()
             then = {}
-            if told is not None:                                    # the drives wake here and come on over their own ramp; what it is told comes on with them, in eight parts
+            if ask is not None:                                     # the drives wake here and come on over their own ramp; what it is told comes on with them, in eight parts
                 R.B.wake(0, float(start))
-                R.B.ask(0, 0.0, told[2])                            # (how wide it beats is how it is built to walk, not something it is told: it is set as the drives wake)
+                R.B.ask(0, 0.0, ask[2])                            # (how wide it beats is how it is built to walk, not something it is told: it is set as the drives wake)
                 for e in range(1, 9):
-                    then.setdefault(start + R.own(0, 0.5 * e / 8), []).append(lambda f=e / 8, shift=told[0], apart=told[1], w=told[2]: R.B.ask(0, A["heed"] * f * shift, w, apart=(0.0, A["heed"] * f * apart)))
-            R.to(last, sorted(set(marks) | set(then)), then)
-            flown_too[name] = np.asarray(R.pace(0, A["read"], A["send"], start), float)
+                    then.setdefault(start + R.own(0, 0.5 * e / 8), []).append(lambda f=e / 8, shift=ask[0], apart=ask[1], w=ask[2]: R.B.ask(0, A["heed"] * f * shift, w, apart=(0.0, A["heed"] * f * apart)))
+            # stride by stride until its way over the floor stands still, along the floor's two axes both (`told`), or the cap
+            for n in range(int(A["least"]), int(A["most"]) + 1):
+                R.to(start + R.own(0, n), sorted({start + R.own(0, m) for m in range(1, n + 1)} | set(then)), then)
+                then = {}
+                t = np.array(R.at, float)
+                _, _, each = strode(t, np.array([g[0][3:6] for g in R.gone], float), np.array([l[0, :-1, 19].sum() for l in R.log], float), start, start + R.own(0, n), R.own(0, 1))
+                two = [told(each[:, c], scale=a_stride) for c in (0, 1)]
+                if all(x["settled"] for x in two):
+                    break
+            since = max(int(x["since"] or 0) for x in two) if all(x["settled"] for x in two) else None
+            tolds[name] = dict(strides=n, since=since, settled=since is not None, x=two[0], y=two[1])
+            marks = (start + R.own(0, since or 0), start + R.own(0, n))
+            flown_too[name] = (np.array(R.gone[-1][0][3:6], float) - np.array([np.interp(marks[0], t, [g[0][c] for g in R.gone]) for c in (3, 4, 5)])) / (marks[1] - marks[0]) * dx / dt
             stance = R.stance(0, (0.0, 0.0, 1.0))
             heads[name], tips[name] = float(stance[-1, 2]), float(stance[:, 3].max())
             t, sums = np.array(R.at, float), np.array([s[0][11] for s in R.stood], float)
@@ -946,12 +979,8 @@ def landed(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72, 72)
             # stride, a beat of its drives each: one in which a limb was on the floor is a stride of a walk or a run, and how far it
             # went along the floor in it counts; one in which none was is a jump or a flight, and counts nothing.  Its speed over the
             # ground is what the strides on it covered, over all the time read.
-            edges = np.arange(marks[0], marks[1] + 0.5 * R.T[0], R.T[0])
-            edges = edges if len(edges) > 1 else np.array([marks[0], marks[1]], float)
-            place = np.array([g[0][3:6] for g in R.gone], float)
-            at_edge = np.stack([np.interp(edges, t, place[:, c]) for c in range(3)], 1)
-            on = np.array([bool((sheets[(t > a) & (t <= c)] > 0.0).any()) for a, c in zip(edges[:-1], edges[1:])])
-            got[name] = (np.diff(at_edge, axis=0)[on].sum(0) if on.any() else np.zeros(3)) * dx / ((edges[-1] - edges[0]) * dt)
+            way, on, _ = strode(t, np.array([g[0][3:6] for g in R.gone], float), sheets, marks[0], marks[1], R.own(0, 1))
+            got[name] = way * dx / dt if since is not None else None      # a way that did not come to stand still is no reading, which is not a slow one
             gait[name] = dict(strides=int(len(on)), on_floor=int(on.sum()), walking=float(limb.mean()), jumping=float((~limb).mean()), belly=float(belly.mean()))
             if name == "still" or name.startswith("beat"):          # what the floor bore over the beats read: of the body by its sum at their ends, of the sheets by the looks between
                 bore[name] = [float((np.interp(marks[1], t, sums) - np.interp(marks[0], t, sums)) / (marks[1] - marks[0]) * per), float(sheets[read].sum() / (marks[1] - marks[0]) * per)]
@@ -963,6 +992,10 @@ def landed(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72, 72)
         flat = lambda v: np.asarray(v, float) * (1.0, 1.0, 0.0)
 
         def reading(tag):
+            lost = [k for k in ("still", "beat" + tag, "ahead" + tag, "back" + tag, "left" + tag, "right" + tag) if got[k] is None]
+            if lost:                                                # (told which: a machine that tumbles about the floor has no speed over it to tell)
+                return dict(why=f"its way over the floor did not come to stand still in {A['most']} strides: {', '.join(lost)}", crawl=None, walk=None, swerve=None, told={k: tolds[k] for k in tolds if k == "still" or k.endswith(tag) or not tag},
+                            gait={(k[:-len(tag)] if tag else k): v for k, v in gait.items() if k != "still" and (k.endswith(tag) or not tag)}, tipped=max(tips[k] for k in tips if k != "still" and (k.endswith(tag) or not tag)))
             gone = flat(got["beat" + tag])
             way = gone / np.linalg.norm(gone) if np.linalg.norm(gone) > 0 else np.array([1.0, 0.0, 0.0])
             r = dict(crawl=float((got["beat" + tag] - got["still"]) @ way), way=way.tolist(),
@@ -977,9 +1010,10 @@ def landed(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72, 72)
             q = reading("")
         else:
             q = dict(flaps={f"{w:+.2f}": reading(f"@{w:+.2f}") for w in flaps})
-            best = max(flaps, key=lambda w: q["flaps"][f"{w:+.2f}"]["crawl"])            # the flap at which it goes fastest over the floor
+            best = max(flaps, key=lambda w: -np.inf if q["flaps"][f"{w:+.2f}"]["crawl"] is None else q["flaps"][f"{w:+.2f}"]["crawl"])            # the flap at which it goes fastest over the floor
             q.update(q["flaps"][f"{best:+.2f}"], flap=best)
-        q.update(still=got["still"].tolist(), bore_still=bore["still"], tipped_still=tips["still"], lift=float(lift), rested=k, calmed=fastest, made=made(),
+        q.setdefault("told", tolds)
+        q.update(still=None if got["still"] is None else got["still"].tolist(), bore_still=bore["still"], tipped_still=tips["still"], lift=float(lift), rested=k, calmed=fastest, made=made(),
                  read=dict(cells=float(cells), tip=float(tip), contact=CONTACT, whole=True, **dict(A, flaps=list(flaps))), cost=cost())
         q.setdefault("why", None)
         if looks is not None:
@@ -1563,6 +1597,7 @@ def side_by_side(f, jobs, b):
 KEEP = 5                                                            # beats that are left at least after a reading's start is cut (`told`).  On made-up runs of 12 beats (2026-12-26, docs/CHOICES_3D_2612.md): with 3 a reading
                                                                     # that drifts 2 % a beat for ever passed as settled 72 times in 100 and one that only jumps about (30 %) 15; with 5, 0.1 and 6, while 96 in 100 of those
                                                                     # that do settle were let stop, at beat 10, 1.4 % above where they end.  Not yet held against long runs of real designs.
+assert KEEP_STRIDES == KEEP                                         # (one number: `LAND` stands above this line and names it there)
 REPEATS = 0.05                                                      # by how much the lift of the last beats may differ from that of the beats before and still be said to repeat
 
 
