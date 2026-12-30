@@ -277,7 +277,7 @@ def numbers(r):
     """The three numbers and what they count together, of rows of `RAW` [..., 5]: [..., 4]."""
     r = np.asarray(r, float)
     v = np.stack([r[..., 0] / r[..., 4], r[..., 0] / np.maximum(r[..., 1], 1e-9), r[..., 2] / r[..., 4]], -1)
-    c = [1 / (1 + (np.maximum(v[..., i], 1e-9) / t3.HALF[k]) ** -t3.STEEP[k]) for i, k in enumerate(HELD)]
+    c = [1 / (1 + (np.maximum(v[..., i], 1e-9) / t3.half(k)) ** -t3.STEEP[k]) for i, k in enumerate(HELD)]
     return np.concatenate([v, np.exp(np.mean(np.log(np.maximum(c, 1e-12)), 0))[..., None]], -1)
 
 
@@ -301,7 +301,7 @@ def beat_by_beat(q):
             return None
         f, w = np.asarray(f, float)[int(t["since"]):], np.asarray(w, float)[int(t["since"]):]
         v = dict(lift_weight=f / q["weight"], lift_watt=f / np.maximum(w, 1e-9), pull_weight=f / q["weight"])
-        out.append(sum(-np.log1p((np.maximum(v[k], 1e-9) / t3.HALF[k]) ** -t3.STEEP[k]) for k in names))
+        out.append(sum(-np.log1p((np.maximum(v[k], 1e-9) / t3.half(k)) ** -t3.STEEP[k]) for k in names))
     return tuple(out)
 
 

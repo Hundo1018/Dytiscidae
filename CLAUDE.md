@@ -325,6 +325,11 @@ then films (`dytiscidae/viz/film.py`) into `runs/<run>/media/`, embedded in
   contacts) is centred half a chord behind the leading edge, on the wing the fluid sees; it was a quarter chord ahead
   of it (`DYTISCIDAE_WING_BOX=0` to undo). Centre of mass, inertia and ground contact of every winged machine move, so
   no score of a machine with a lifting surface is comparable across it.
+- **The 3D search's worth, 2026-12-30 (the user: a number measured once and written in is as fixed as a typed one).** Of the twelve halves by
+  which `trial3.worth` makes readings into one number, four are the world's and stand; eight (`trial3.SCALED`) are the medians of the rows the
+  search has read so far, set before every round and again with its rows, and every row is given its worth anew (`evolve3.Search.rescale`;
+  `DYTISCIDAE_SCALES_BY_ROWS=0` to undo). A row's `worth` is not comparable across this date, nor between two searches; its readings are.
+  `docs/CHOICES_3D_2612.md`, last section; `tools/field_numbers.py kinds` for what is still written in.
 - `sink_rate` is the difference of two endpoints of the late airborne window, so
   it reads zero for a machine that drops and comes back. `station_keeping` sees
   the path between; where they disagree, trust `station_keeping` (arch37: 10x

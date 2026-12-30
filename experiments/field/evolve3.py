@@ -102,10 +102,10 @@ def stale(q):
     """Whether a design's numbers were read over other beats than the search's own are now, on another grid or with another step, or of a
     genome that ties the stiffness to the mass otherwise (`genome3.THIN`: the same numbers were another machine), or do not say
     (`trial3.trial` stamps them since 2026-12-26), or were read with no machine built whole (until 2026-12-29; `WHOLE`), or while a mirror kept sheets off by a law of its own (until 2026-12-28;
-    `trial3.CONTACT`), or told a reading that scattered as none (until 2026-12-29; `trial3.TOLD`), or has a way out of the water that was read as a height alone (until 2026-12-28; `SHORED`): such
+    `trial3.CONTACT`), or told a reading that scattered as none (until 2026-12-29; `trial3.TOLD`), or was given its worth by halves that were written in (until 2026-12-30; `trial3.SCALES`), or has a way out of the water that was read as a height alone (until 2026-12-28; `SHORED`): such
     a row is not ranked with ones that were, nor taken to the water's surface by what it says of the air."""
     r = q.get("read") or {}
-    return r.get("beats") != {k: list(map(float, v)) for k, v in BEATS.items()} or r.get("settle") != {k: list(map(float, v)) for k, v in SETTLE.items()} or r.get("cells") != float(CELLS) or r.get("tip") != float(TIP) or r.get("thin") != g3.THIN or r.get("steer", False) != (STEERED if STEER else False) or r.get("swum", False) != (SWUM if STEER else False) or r.get("whole", False) != (WHOLE if STEER else False) or r.get("contact") != t3.CONTACT or r.get("told") != t3.TOLD or (q.get("leave") is not None and r.get("shore") != SHORED)
+    return r.get("beats") != {k: list(map(float, v)) for k, v in BEATS.items()} or r.get("settle") != {k: list(map(float, v)) for k, v in SETTLE.items()} or r.get("cells") != float(CELLS) or r.get("tip") != float(TIP) or r.get("thin") != g3.THIN or r.get("steer", False) != (STEERED if STEER else False) or r.get("swum", False) != (SWUM if STEER else False) or r.get("whole", False) != (WHOLE if STEER else False) or r.get("contact") != t3.CONTACT or r.get("told") != t3.TOLD or r.get("scales") != t3.SCALES or (q.get("leave") is not None and r.get("shore") != SHORED)
 
 
 GUIDED = 0.15                                                       # of a guided draw's squared length, the share along the way it was given (RESULT_OBSERVE3.md: of 0.5, 0.3, 0.15 the one that cost nothing with a useless way)
@@ -511,9 +511,11 @@ class Search:
         self.round, self.log, self.models, self.rng = 0, self.dir / "designs.jsonl", Models(), np.random.default_rng(seed)
         self.seed = int(seed)
         self.mended = {}                                            # of the last round, by start: draws that could not be built as drawn (`mend`)
+        self.scales = {}                                            # {round: what the scaled numbers counted half at once that round's rows were in} (`rescale`)
         self.tally = {}                                             # {(source, way): [read better, tried]} of every change of shape put to the flow so far (`reshape`)
         if self.log.exists():
             self._again()
+        self.rescale()
 
     def _again(self):
         """Up to where the folder stands (whole rounds only)."""
@@ -530,11 +532,21 @@ class Search:
             self.kinds[n].cma.load(r["cma"])
             self.kinds[n].rng.bit_generator.state = r["rng"]
         self.tally = {tuple(a.split(" ")): list(v) for a, v in done.get("tally", {}).items()}
+        self.scales = done.get("scales", {})
         for n, k in self.kinds.items():
             f = self.dir / "shapes" / f"{n}.npz"
             if f.exists():
                 z = np.load(f)
                 k.shapes = [None] + [z[f"s{j}"] for j in range(1, len(z.files) + 1)]
+
+    def rescale(self, more=()):
+        """What the numbers that have no mark of the world's count half at is set from every row read so far and ``more`` (`trial3.set_by`),
+        and every row is given its worth anew by it: a worth is never held beside one made by other halves.  Returns what was set."""
+        rows = [q for k in self.kinds.values() for q in k.Q if "read" not in q or not stale(q)] + list(more)      # (a row read another way says nothing of what designs do as they are read now; a made-up trial stamps none)
+        now = t3.set_by(rows)
+        for q in [q for k in self.kinds.values() for q in k.Q] + list(more):
+            t3.anew(q)
+        return now
 
     def forget(self, name):
         """All that is known of one start is dropped (what it was judged by has changed): it begins anew in the next round."""
@@ -556,7 +568,7 @@ class Search:
 
     def save(self):
         t = self.dir / "state.tmp"
-        t.write_text(json.dumps(dict(round=self.round, tally={" ".join(a): v for a, v in self.tally.items()}, models=[None if p is None else np.asarray(p).tolist() for p in self.models.p], kinds={n: dict(cma=k.cma.state(), rng=k.rng.bit_generator.state) for n, k in self.kinds.items()})))
+        t.write_text(json.dumps(dict(round=self.round, scales=self.scales, tally={" ".join(a): v for a, v in self.tally.items()}, models=[None if p is None else np.asarray(p).tolist() for p in self.models.p], kinds={n: dict(cma=k.cma.state(), rng=k.rng.bit_generator.state) for n, k in self.kinds.items()})))
         t.replace(self.dir / "state.json")
 
     def mend(self, kind, asked, lead=0, can=None):
@@ -636,6 +648,7 @@ class Search:
         water's surface (`trial3.ashore`)."""
         t = time.time()
         self.fresh(try_)
+        self.rescale()                                              # the halves the round's bars and its early ends go by: the rows so far
         if self.round:
             self.models.learn(list(self.kinds.values()), self.rng)
         asked = {}
@@ -676,10 +689,11 @@ class Search:
             if some:
                 for i, q in zip(some, t3.trial([D[i] for i in some], b, cells=CELLS, tip=0.5 * TIP, say=True, beats=BEATS, settle=SETTLE, steer=STEER, whole=bool(WHOLE) and STEER)):
                     Q[i]["again"] = dict({f: q.get(f) for f in (*t3.FIVE, "aloft", "steer", "worth", "settled")}, tip=0.5 * TIP)
+        self.scales[str(self.round)] = self.rescale(Q)              # with the round's own rows: what they are written with, learnt from and judged by
         rows, k = [], 0
         for (n, h, x), d, q in zip(jobs, D, Q):
             if "read" in q:
-                q["read"] = dict(q["read"], thin=g3.THIN, steer=STEERED if STEER and not try_ else False, swum=SWUM if STEER and not try_ else False, whole=WHOLE if STEER and not try_ else False)        # (of which genome the numbers were this machine: `stale`)
+                q["read"] = dict(q["read"], thin=g3.THIN, scales=t3.SCALES, steer=STEERED if STEER and not try_ else False, swum=SWUM if STEER and not try_ else False, whole=WHOLE if STEER and not try_ else False)        # (of which genome the numbers were this machine: `stale`)
             if not try_:
                 q["cell"], (q["holes"], q["lobes"]) = s3.cell(q, d), g3.count(d)
             q["shape"] = len(self.kinds[n].shapes) - 1              # which of the start's shapes it was made with (`Kind.made`)
