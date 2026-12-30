@@ -1,6 +1,6 @@
 """The rotor start held in place and let turn about its own axis by what its flapping does: does it turn, and how fast?
 
-    python experiments/field/spin3.py OUT.json [cells=12] [beats=16] [from=0,0.428,1.10] [looks=LOOKS.npz]
+    python experiments/field/spin3.py OUT.json [cells=12] [beats=16] [from=0,0.428,1.10] [looks=LOOKS.npz] [dry=1]
 
 The machine it is taken from (Li & Guo 2018, R. Soc. Open Sci. 5:171307) flaps its two wings up and down and is turned by the air: its
 turning is not driven.  Until 2026-12-30 the start was turned at a rate written in (`design3.HOW`, ``turn``), and that rate was the paper's
@@ -27,7 +27,7 @@ import evaluate3 as e3    # noqa: E402
 import trial3 as t3       # noqa: E402
 
 
-def turned(rate, cells=12.0, beats=16, b=None, name="rotor", say=False, looks=None):
+def turned(rate, cells=12.0, beats=16, b=None, name="rotor", say=False, looks=None, dry=False):
     """The turns a beat of the start held in place and free about z, started at ``rate`` turns a beat: a list, a beat each, and what it cost.
     ``looks``: a file that is given its sheets' points at every look (`draw_spin.py`)."""
     b = b or t3.ready(sheets=2)
@@ -40,6 +40,16 @@ def turned(rate, cells=12.0, beats=16, b=None, name="rotor", say=False, looks=No
     R.free([W / t3.G - d3.RHO["air"] * 4 / 3 * np.pi * np.prod(D.body) * D.size ** 3], axes=(0, 0, 0), turn=(0, 0, 1))
     R.B.bodies[0, 22] = 2 * np.pi * rate / float(R.T[0])           # its rate of turn about z, radians a step
     out, last = [], 0.0
+    if dry:                                                         # with no fluid at all: nothing turns it but what its own wings ask of it, and about its axis that sums to nothing
+        for n in range(1, beats + 1):
+            rates = []
+            for _ in range(24):
+                R.B.dry(R.own(0, 1) // 24)
+                rates.append(float(R.B.stands()[0][6]))
+            out.append(float(np.mean(rates) * R.T[0] / (2 * np.pi)))
+            if say:
+                print(f"dry, from {rate:.3f}: beat {n}: {out[-1]:+.4f} turns a beat", flush=True)
+        return dict(start=rate, turns=out, dry=True, read=dict(cells=float(cells), beats=beats))
     for n in range(1, beats + 1):
         R.to(R.own(0, n))
         t, w = np.array(R.at, float), np.array([s[0][6] for s in R.stood], float)
@@ -58,5 +68,5 @@ if __name__ == "__main__":
     out = Path(sys.argv[1])
     got = json.loads(out.read_text()) if out.exists() else {}
     for rate in [float(v) for v in k.get("from", "0,0.428,1.10").split(",")]:
-        got[f"{rate:g}"] = turned(rate, float(k.get("cells", 12.0)), int(k.get("beats", 16)), say=True, looks=k.get("looks"))
+        got[f"{rate:g}"] = turned(rate, float(k.get("cells", 12.0)), int(k.get("beats", 16)), say=True, looks=k.get("looks"), dry=k.get("dry") == "1")
         out.write_text(json.dumps(got))
