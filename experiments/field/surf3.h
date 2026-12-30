@@ -22,6 +22,16 @@
 #define SURF3_H
 #include "flow3.h"
 
+// How a surface node weighs, and where the gas's pressure holds (2026-12-30).  Until then a surface node weighed its fill of g and the gas's
+// density stood at its links: water at rest was exact, but a node's populations go as if it were full, so a blob in the air fell at its mean
+// fill of g (balls of 3, 5, 8 nodes' radius: 0.63, 0.75, 0.83 g).  Weighing every node whole lets them fall (0.94, 0.98, 0.99) and makes each
+// surface node hold up the water under it as if full: a tank's depth read half a node off, and rang.  So the gas's density is carried from the
+// surface, which stands e - 1/2 of a node out from the node's middle, to each link along the slope of the water's own density (a plane
+// through the water nodes within two steps): water at rest has the slope of its weight and a blob in fall has none.  RESULT_SURF3.md.
+// SURF3_BY_FILL: as before.
+#ifndef SURF3_BY_FILL
+#define SURF3_PLACED
+#endif
 enum { S_GAS = 0, S_WATER = 1, S_FACE = 2, S_BODY = 4, S_DROP = 8 };         // `kind & 3`: wet; `kind & 11`: it holds water.  To the water round it a drop is gas
 #ifndef KAPPA
 #define KAPPA 1e-3f                                             // how far past full or empty a node goes before it changes
@@ -92,7 +102,7 @@ HD void sea_post(const Level& L, const Sea& S, const float* g, i64 at) {
     int k = S.kind[at];
     if (!(k & 3)) return;
     St s = get(S.src, at / NC, (int)(at % NC));
-#if defined(SURF3_WHOLE_WEIGHT) || defined(SURF3_PLACED)
+#ifdef SURF3_PLACED
     float e = 1.0f, f[27];
 #else
     float e = fill_of(k, S.m[at], 1.0f + s.r), f[27];
