@@ -144,11 +144,14 @@ HD void sea_link(const Level& L, const Sym& Y, const Sea& S, const float* B, i64
     for (int n = 0; n < (turn ? 41 : 12); n++) if (n != 12) addl(sums + 8 + n, part_of(T[n], h));
 }
 
-// x of A x = b for a symmetric A = (xx, yy, zz, xy, xz, yz); none (0, 0, 0) where the nodes that made A lie in a plane or a line
-HD void solve3(const double* A, const double* b, double* x) {
+// x of A x = b for a symmetric A = (xx, yy, zz, xy, xz, yz).
+// A way the nodes do not reach along has no slope to tell: a thousandth of A's mean diagonal is added to it, so that what is found there is
+// nothing and not the quotient of two rounding errors (a body afloat was thrown out of the water by such a slope, 2026-12-30).
+HD void solve3(const double* A_, const double* b, double* x) {
+    double lift = 1e-3 * (A_[0] + A_[1] + A_[2]) / 3.0, A[6] = {A_[0] + lift, A_[1] + lift, A_[2] + lift, A_[3], A_[4], A_[5]};
     double det = A[0] * (A[1] * A[2] - A[5] * A[5]) - A[3] * (A[3] * A[2] - A[5] * A[4]) + A[4] * (A[3] * A[5] - A[1] * A[4]);
     x[0] = x[1] = x[2] = 0.0;
-    if (!(det > 1e-9)) return;
+    if (!(lift > 0.0) || !(det > 0.0)) return;
     x[0] = (b[0] * (A[1] * A[2] - A[5] * A[5]) - A[3] * (b[1] * A[2] - A[5] * b[2]) + A[4] * (b[1] * A[5] - A[1] * b[2])) / det;
     x[1] = (A[0] * (b[1] * A[2] - A[5] * b[2]) - b[0] * (A[3] * A[2] - A[5] * A[4]) + A[4] * (A[3] * b[2] - b[1] * A[4])) / det;
     x[2] = (A[0] * (A[1] * b[2] - b[1] * A[5]) - A[3] * (A[3] * b[2] - b[1] * A[4]) + b[0] * (A[3] * A[5] - A[1] * A[4])) / det;
@@ -203,8 +206,10 @@ HD void sea_move(const Level& L, const Sym& Y, const Sea& S, const float* g, con
                     if (S.kind[nu] & 3) {
                         float rn = mass_at(S.src, nu / NC, (int)(nu % NC));
                         double dr = rn - rho;
-                        A[0] += w * dx * dx; A[1] += w * dy * dy; A[2] += w * dz * dz; A[3] += w * dx * dy; A[4] += w * dx * dz; A[5] += w * dy * dz;
-                        b[0] += w * dx * dr; b[1] += w * dy * dr; b[2] += w * dz * dr;
+                        if (S.kind[nu] == S_WATER) {           // the slope is read towards nodes that are water through and through: a film on a body's flank has none, and no slope
+                            A[0] += w * dx * dx; A[1] += w * dy * dy; A[2] += w * dz * dz; A[3] += w * dx * dy; A[4] += w * dx * dz; A[5] += w * dy * dz;
+                            b[0] += w * dx * dr; b[1] += w * dy * dr; b[2] += w * dz * dr;
+                        }
                         fe = fill_of(S.kind[nu], S.m[nu], rn) - e;
                     }
                     C[0] += w * dx * dx; C[1] += w * dy * dy; C[2] += w * dz * dz; C[3] += w * dx * dy; C[4] += w * dx * dz; C[5] += w * dy * dz;

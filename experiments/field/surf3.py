@@ -361,6 +361,8 @@ def bench_rest(steps=8000, defines=()):
 
 
 def _crossings(q, period):
+    q = np.asarray(q, float)                                        # the middle of every three: in the step a node changes kind what it gives away is on its way and the fills' sum is short
+    q = np.concatenate([q[:1], np.median(np.stack([q[:-2], q[1:-1], q[2:]]), 0), q[-1:]])   # by it for that one step (2026-12-30: 0.02 of a cell, once before a crossing, read as two crossings more)
     z = [i + q[i] / (q[i] - q[i + 1]) for i in range(len(q) - 1) if (q[i] < 0) != (q[i + 1] < 0)]
     return (float(2.0 * np.mean(np.diff(z)) / period), len(z)) if len(z) > 1 else (float("nan"), len(z))
 
