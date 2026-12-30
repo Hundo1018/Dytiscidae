@@ -92,7 +92,7 @@ HD void sea_post(const Level& L, const Sea& S, const float* g, i64 at) {
     int k = S.kind[at];
     if (!(k & 3)) return;
     St s = get(S.src, at / NC, (int)(at % NC));
-#ifdef SURF3_WHOLE_WEIGHT
+#if defined(SURF3_WHOLE_WEIGHT) || defined(SURF3_PLACED)
     float e = 1.0f, f[27];
 #else
     float e = fill_of(k, S.m[at], 1.0f + s.r), f[27];
@@ -176,8 +176,28 @@ HD void sea_move(const Level& L, const Sym& Y, const Sea& S, const float* g, con
             sent += cut(more * part);
             touch = 1;
         } else {                                               // from the gas: the equilibrium at its density and this node's velocity, both ways, less what left
+#ifdef SURF3_PLACED
+#ifndef SURF3_AT
+#define SURF3_AT 1.0f
+#endif
+            // The gas's pressure holds at the surface, which stands 1 - e of a step short of where this link meets the gas: what the link is
+            // given is the gas's density carried on to there along the water's own slope (this node's density less that of the wet node
+            // behind it).  Water at rest has the slope of its weight and a falling blob none, so every node can weigh all it would full.
+            if (!have) { St a = {0, s.x + 0.5f * g[0], s.y + 0.5f * g[1], s.z + 0.5f * g[2], 0, 0, 0, 0, 0, 0}; post27(a, L.tau0, L.smag, E); have = 1; }
+            float on = 0.0f;
+            { i64 ob, oc; int op = 26 - q, oq = 26 - q;
+              if (beside(L, Y, i + cx, j + cy, k + cz, ob, op) && (S.kind[ob] & 3)) {
+                  float r1 = mass_at(S.src, ob / NC, (int)(ob % NC));
+#ifdef SURF3_BEHIND
+                  if (beside(L, Y, i + 2 * cx, j + 2 * cy, k + 2 * cz, oc, oq) && (S.kind[oc] & 3)) on = (r1 - mass_at(S.src, oc / NC, (int)(oc % NC))) * (SURF3_AT - e);   // the slope of the two nodes behind: this node's own density is the one the link sets
+                  else
+#endif
+                  on = (rho - r1) * (SURF3_AT - e); } }
+            f[q] = (1.0f + on) * (E[q] + E[26 - q]) - back_;
+#else
             if (!have) { St a = {0, s.x + 0.5f * e * g[0], s.y + 0.5f * e * g[1], s.z + 0.5f * e * g[2], 0, 0, 0, 0, 0, 0}; post27(a, L.tau0, L.smag, E); have = 1; }
             f[q] = E[q] + E[26 - q] - back_;
+#endif
         }
     }
     St t = even27(f);
