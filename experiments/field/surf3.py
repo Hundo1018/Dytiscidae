@@ -44,7 +44,7 @@ _LIBS = {}
 
 def lib(defines=()):
     """surf3.h by g++ (flow3.h comes with it), plain numbers (PACK=0).  ``SURF3_DEFINES`` in the environment: switches for every tank that is
-    built, beside its own (`-DSURF3_WHOLE_WEIGHT`: all the bars once more under another way of weighing a face node, without touching them)."""
+    built, beside its own (`-DSURF3_PLACED`: all the bars once more with a surface node weighing whole and the gas's pressure placed at the surface, without touching them)."""
     defines = tuple(defines) + tuple(os.environ.get("SURF3_DEFINES", "").split())
     if defines in _LIBS:
         return _LIBS[defines]
@@ -119,6 +119,7 @@ class Tank:
         fill = fill[None] if fill.ndim == 3 else fill
         self.D, (NZ, NY, NX) = len(fill), fill.shape[1:]
         self.lib, self.kindname, self.g, self.nu, self.t = lib(defines), kind, float(g), float(nu), 0
+        self.whole = any("SURF3_PLACED" in d for d in (*defines, *os.environ.get("SURF3_DEFINES", "").split()))   # a surface node weighs all it would full (surf3.h, SURF3_PLACED)
         L = f3.Level()
         L.nx, L.ny, L.nz = -(-NX // 8), -(-NY // 8), -(-NZ // 4)
         L.nt, L.NX, L.NY, L.NZ = L.nx * L.ny * L.nz, NX, NY, NZ
@@ -183,7 +184,7 @@ class Tank:
         """The greatest speed of the water, the half step of its weight counted in."""
         k, s, e = self.field("kind", d), self.state(d), self.fill(d)
         u = s[..., 1:4].astype(np.float64).copy()
-        u[..., 2] -= 0.5 * self.g * e
+        u[..., 2] -= 0.5 * self.g * (1.0 if self.whole else e)
         v = np.sqrt((u * u).sum(-1))[(k & 3) > 0]
         return float(v.max()) if v.size else 0.0
 
@@ -360,6 +361,8 @@ def bench_rest(steps=8000, defines=()):
 
 
 def _crossings(q, period):
+    q = np.asarray(q, float)                                        # the middle of every three: in the step a node changes kind what it gives away is on its way and the fills' sum is short
+    q = np.concatenate([q[:1], np.median(np.stack([q[:-2], q[1:-1], q[2:]]), 0), q[-1:]])   # by it for that one step (2026-12-30: 0.02 of a cell, once before a crossing, read as two crossings more)
     z = [i + q[i] / (q[i] - q[i + 1]) for i in range(len(q) - 1) if (q[i] < 0) != (q[i + 1] < 0)]
     return (float(2.0 * np.mean(np.diff(z)) / period), len(z)) if len(z) > 1 else (float("nan"), len(z))
 
@@ -599,6 +602,32 @@ def layers(L, nu, square=False):
     return (3.0 if square else 1.0) * math.sqrt(nu * w / 2.0) / L / w
 
 
+def _fall(R, g=1e-4, steps=440, defines=()):
+    """A ball of water of radius ``R`` nodes let go in a box: the acceleration of its centre of mass over g, by a parabola through its heights."""
+    N, NZ = 2 * R + 8, 2 * R + 40
+    N, NZ = N + (-N % 8), NZ + (-NZ % 4)
+    z, y, x = np.mgrid[:NZ, :N, :N] + 0.5
+    d = R - np.sqrt((x - N / 2) ** 2 + (y - N / 2) ** 2 + (z - (NZ - R - 4)) ** 2)
+    T = Tank(np.clip(d + 0.5, 0, 1), g, 0.005, kind="open", defines=defines)
+    m0, ts, zs = T.mass(), [], []
+    for _ in range(steps // 40 + 1):
+        m = T.field("m").astype(np.float64)
+        ts.append(T.t); zs.append(float((m * z).sum() / m.sum()))
+        T.step(40)
+    return dict(R=R, g=g, steps=T.t, over_g=float(-2.0 * np.polyfit(np.array(ts, float), zs, 2)[0] / g), mass_change=T.mass() / m0 - 1.0)
+
+
+def bench_fall(defines=()):
+    """G: a blob of water with nothing under it falls at g.  Balls of 3, 5 and 8 nodes' radius; the largest within what the standing wave's
+    period is held to (3 %), and what the others fall short by no more than in step with their size (a shortfall that went as the share of
+    surface nodes, 1 / R, would say that those do not fall: it has to shrink faster than that from the smallest to the largest)."""
+    runs = [_fall(R, defines=defines) for R in (3, 5, 8)]
+    short = [1.0 - r["over_g"] for r in runs]
+    out = dict(runs=runs, short=short, largest_within=abs(short[2]), shrinks_by=abs(short[2]) / max(abs(short[0]), 1e-12), as_the_surface_would=3.0 / 8.0)
+    out["passed"] = bool(out["largest_within"] <= 0.03 and out["shrinks_by"] <= out["as_the_surface_would"] and all(abs(r["mass_change"]) <= 1e-4 for r in runs))
+    return out
+
+
 def bench_same():
     """NOT a bar of PREREG_SURF3.md: asked after its results were seen.  Bars C and D compare two grids at one viscosity in grid units, so
     the smaller grid is the more viscous fluid.  Here the finer grid has twice the viscosity: the same fluid on two grids, so what is left
@@ -615,7 +644,7 @@ def bench_same():
                 dam_same_fluid=d, dam_gap=float(np.max(np.abs(za / zb - 1.0))), dam_mean_gap=float(np.mean(za / zb - 1.0)))
 
 
-BENCH = dict(block=bench_block, rest=bench_rest, wave=bench_wave, dam=bench_dam, float=bench_float, entry=bench_entry, same=bench_same)
+BENCH = dict(block=bench_block, rest=bench_rest, wave=bench_wave, dam=bench_dam, float=bench_float, entry=bench_entry, fall=bench_fall, same=bench_same)
 SHORT = lambda r: {k: (SHORT(v) if isinstance(v, dict) else [SHORT(q) if isinstance(q, dict) else q for q in v] if isinstance(v, list) and len(v) <= 4 else v) for k, v in r.items() if not (isinstance(v, list) and len(v) > 24)}
 
 if __name__ == "__main__":

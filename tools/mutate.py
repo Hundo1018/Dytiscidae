@@ -1408,6 +1408,13 @@ MUTATIONS: tuple = (
         defect='every machine that holds its pitch by its fore and aft is flown again with its lean turned round, and the ones that were right are left going backwards',
         suites=('test_land3::test_a_machine_that_went_against_every_way_it_was_sent_is_flown_again',), item="3D search"),
     Mutation(
+        id='surf3-the-gas-pressure-holds-at-the-links-of-a-node-that-weighs-whole',
+        path='experiments/field/surf3.h',
+        find='            f[q] = (1.0f + on) * (E[q] + E[26 - q]) - back_;',
+        replace='            f[q] = (E[q] + E[26 - q]) - back_;',
+        defect='every surface node holds up the water under it as if it were full: a tank reads half a node deeper than its water stands, and rings',
+        suites=('test_surf3::test_a_blob_falls_at_g_and_a_tank_stands_where_its_water_is',), item="3D search"),
+    Mutation(
         id='trial3-the-halves-stay-as-written-whatever-rows-are-read',
         path='experiments/field/trial3.py',
         find='    if BY_ROWS:\n        NOW.update(scales(rows))\n',

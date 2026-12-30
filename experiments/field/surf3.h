@@ -22,6 +22,14 @@
 #define SURF3_H
 #include "flow3.h"
 
+// How a surface node weighs, and where the gas's pressure holds (2026-12-30).  Until then a surface node weighed its fill of g and the gas's
+// density stood at its links: water at rest was exact, but a node's populations go as if it were full, so a blob in the air fell at its mean
+// fill of g (balls of 3, 5, 8 nodes' radius: 0.63, 0.75, 0.83 g).  Weighing every node whole lets them fall (0.94, 0.98, 0.99) and makes each
+// surface node hold up the water under it as if full: a tank's depth read half a node off, and rang.  So the gas's density is carried from the
+// surface, which stands e - 1/2 of a node out from the node's middle, to each link along the slope of the water's own density (a plane
+// through the water nodes within two steps): water at rest has the slope of its weight and a blob in fall has none.  RESULT_SURF3.md.
+// Behind -DSURF3_PLACED and not the way things are done yet: with it a tank's first wave swings 3 % faster than it should on a coarse grid
+// (RESULT_SURF3.md, last section).  -DSURF3_TRY_G, -DSURF3_TRY_N: the slope of the weight alone, straight up for the way out, to tell what does that.
 enum { S_GAS = 0, S_WATER = 1, S_FACE = 2, S_BODY = 4, S_DROP = 8 };         // `kind & 3`: wet; `kind & 11`: it holds water.  To the water round it a drop is gas
 #ifndef KAPPA
 #define KAPPA 1e-3f                                             // how far past full or empty a node goes before it changes
@@ -92,7 +100,7 @@ HD void sea_post(const Level& L, const Sea& S, const float* g, i64 at) {
     int k = S.kind[at];
     if (!(k & 3)) return;
     St s = get(S.src, at / NC, (int)(at % NC));
-#ifdef SURF3_WHOLE_WEIGHT
+#ifdef SURF3_PLACED
     float e = 1.0f, f[27];
 #else
     float e = fill_of(k, S.m[at], 1.0f + s.r), f[27];
@@ -144,6 +152,34 @@ HD void sea_link(const Level& L, const Sym& Y, const Sea& S, const float* B, i64
     for (int n = 0; n < (turn ? 41 : 12); n++) if (n != 12) addl(sums + 8 + n, part_of(T[n], h));
 }
 
+// x of A x = b for a symmetric A = (xx, yy, zz, xy, xz, yz).
+// A way the nodes do not reach along has no slope to tell: a thousandth of A's mean diagonal is added to it, so that what is found there is
+// nothing and not the quotient of two rounding errors (a body afloat was thrown out of the water by such a slope, 2026-12-30).
+HD void solve3(const double* A_, const double* b, double* x) {
+    double lift = 1e-3 * (A_[0] + A_[1] + A_[2]) / 3.0, A[6] = {A_[0] + lift, A_[1] + lift, A_[2] + lift, A_[3], A_[4], A_[5]};
+    double det = A[0] * (A[1] * A[2] - A[5] * A[5]) - A[3] * (A[3] * A[2] - A[5] * A[4]) + A[4] * (A[3] * A[5] - A[1] * A[4]);
+    x[0] = x[1] = x[2] = 0.0;
+    if (!(lift > 0.0) || !(det > 0.0)) return;
+    x[0] = (b[0] * (A[1] * A[2] - A[5] * A[5]) - A[3] * (b[1] * A[2] - A[5] * b[2]) + A[4] * (b[1] * A[5] - A[1] * b[2])) / det;
+    x[1] = (A[0] * (b[1] * A[2] - A[5] * b[2]) - b[0] * (A[3] * A[2] - A[5] * A[4]) + A[4] * (A[3] * b[2] - b[1] * A[4])) / det;
+    x[2] = (A[0] * (A[1] * b[2] - b[1] * A[5]) - A[3] * (A[3] * b[2] - b[1] * A[4]) + b[0] * (A[3] * A[5] - A[1] * A[4])) / det;
+}
+// The slope (x, y, z) of the plane r = r0 + slope . d through points, from the sums M (the upper half of sum c c', c = (1, dx, dy, dz), row by
+// row) and v (sum c r).  A way the points do not reach along gets a thousandth of the mean diagonal, as in `solve3`; no points: no slope.
+HD void plane4(const double* M, const double* v, double* x) {
+    double A[4][5] = {{M[0], M[1], M[2], M[3], v[0]}, {M[1], M[4], M[5], M[6], v[1]}, {M[2], M[5], M[7], M[8], v[2]}, {M[3], M[6], M[8], M[9], v[3]}};
+    double lift = 1e-3 * (M[4] + M[7] + M[9]) / 3.0;
+    x[0] = x[1] = x[2] = 0.0;
+    if (!(M[0] > 0.0) || !(lift > 0.0)) return;
+    for (int a = 1; a < 4; a++) A[a][a] += lift;
+    for (int a = 0; a < 4; a++) {                              // symmetric and positive: no rows need changing places
+        if (!(A[a][a] > 0.0)) return;
+        for (int r = a + 1; r < 4; r++) { double m = A[r][a] / A[a][a]; for (int c = a; c < 5; c++) A[r][c] -= m * A[a][c]; }
+    }
+    double y[4];
+    for (int a = 3; a >= 0; a--) { double t = A[a][4]; for (int c = a + 1; c < 4; c++) t -= A[a][c] * y[c]; y[a] = t / A[a][a]; }
+    x[0] = y[1]; x[1] = y[2]; x[2] = y[3];
+}
 // ---- move.  ``B``: the body's place, velocity, ..
 HD void sea_move(const Level& L, const Sym& Y, const Sea& S, const float* g, const float* B, i64* sums, i64 at, int i, int j, int k) {
     int kind = S.kind[at];
@@ -152,6 +188,9 @@ HD void sea_move(const Level& L, const Sym& Y, const Sea& S, const float* g, con
     St s = get(S.src, at / NC, (int)(at % NC));
     float rho = 1.0f + s.r, e = fill_of(kind, S.m[at], rho), f[27], E[27], part = kind == S_FACE ? e : 1.0f;
     int have = 0, touch = 0;
+#ifdef SURF3_PLACED
+    float slope[3] = {0, 0, 0}, out_[3] = {0, 0, 0};
+#endif
     i64 dm = 0, sent = 0, push[3] = {0, 0, 0};
     f[13] = S.F[pop(at, 13)];
     for (int q = 0; q < 27; q++) if (q != 13) {
@@ -176,8 +215,47 @@ HD void sea_move(const Level& L, const Sym& Y, const Sea& S, const float* g, con
             sent += cut(more * part);
             touch = 1;
         } else {                                               // from the gas: the equilibrium at its density and this node's velocity, both ways, less what left
+#ifdef SURF3_PLACED
+            // The gas's pressure holds at the surface, which stands 1 - e of a step short of where this link meets the gas: what the link is
+            // given is the gas's density carried on to there along the water's own slope (this node's density less that of the wet node
+            // behind it).  Water at rest has the slope of its weight and a falling blob none, so every node can weigh all it would full.
+            if (!have) { St a = {0, s.x + 0.5f * g[0], s.y + 0.5f * g[1], s.z + 0.5f * g[2], 0, 0, 0, 0, 0, 0}; post27(a, L.tau0, L.smag, E); have = 1; }
+            if (have == 1) {                                   // once a node: the slope of the water's density about it, and the way out of the water (the fill's slope, turned round)
+                // The slope: a plane through the densities of the nodes within two steps that are water through and through.  Not this node's own density
+                // nor its fellow surface nodes': those are what the links set.  A film on a body's flank has no such node near, and no slope.
+                double M[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, v[4] = {0, 0, 0, 0}, C[6] = {0, 0, 0, 0, 0, 0}, d[3] = {0, 0, 0}, G[3];
+                for (int dz = -2; dz <= 2; dz++) for (int dy = -2; dy <= 2; dy++) for (int dx = -2; dx <= 2; dx++) if (dx | dy | dz) {
+                    int pu = 13, near = (dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1 && dz >= -1 && dz <= 1);
+                    i64 nu;
+                    if (!beside(L, Y, i + dx, j + dy, k + dz, nu, pu) || S.kind[nu] == S_BODY) continue;      // a wall or a body: nothing is known there, and the fits do without it
+                    if (S.kind[nu] == S_WATER) {
+                        double r = mass_at(S.src, nu / NC, (int)(nu % NC)) - 1.0, c[4] = {1.0, (double)dx, (double)dy, (double)dz};
+                        for (int a = 0, n = 0; a < 4; a++) { v[a] += c[a] * r; for (int bb = a; bb < 4; bb++) M[n++] += c[a] * c[bb]; }
+                    }
+                    if (!near) continue;
+                    double w = weigh_of((dz + 1) * 9 + (dy + 1) * 3 + dx + 1), fe = ((S.kind[nu] & 3) ? fill_of(S.kind[nu], S.m[nu], mass_at(S.src, nu / NC, (int)(nu % NC))) : 0.0) - e;
+                    C[0] += w * dx * dx; C[1] += w * dy * dy; C[2] += w * dz * dz; C[3] += w * dx * dy; C[4] += w * dx * dz; C[5] += w * dy * dz;
+                    d[0] += w * dx * fe; d[1] += w * dy * fe; d[2] += w * dz * fe;
+                }
+                plane4(M, v, G); slope[0] = (float)G[0]; slope[1] = (float)G[1]; slope[2] = (float)G[2];
+#ifdef SURF3_TRY_G
+                slope[0] = 3.0f * rho * g[0]; slope[1] = 3.0f * rho * g[1]; slope[2] = 3.0f * rho * g[2];
+#endif
+                solve3(C, d, G);
+                double len = sqrt(G[0] * G[0] + G[1] * G[1] + G[2] * G[2]);
+                for (int c3 = 0; c3 < 3; c3++) out_[c3] = len > 1e-12 ? (float)(-G[c3] / len) : 0.0f;
+#ifdef SURF3_TRY_N
+                out_[0] = out_[1] = 0.0f; out_[2] = 1.0f;
+#endif
+                have = 2;
+            }
+            // the surface stands e - 1/2 out from this node's middle, the link half a step towards the gas: the gas's density carried from the one to the other
+            float on = slope[0] * (-0.5f * cx - (e - 0.5f) * out_[0]) + slope[1] * (-0.5f * cy - (e - 0.5f) * out_[1]) + slope[2] * (-0.5f * cz - (e - 0.5f) * out_[2]);
+            f[q] = (1.0f + on) * (E[q] + E[26 - q]) - back_;
+#else
             if (!have) { St a = {0, s.x + 0.5f * e * g[0], s.y + 0.5f * e * g[1], s.z + 0.5f * e * g[2], 0, 0, 0, 0, 0, 0}; post27(a, L.tau0, L.smag, E); have = 1; }
             f[q] = E[q] + E[26 - q] - back_;
+#endif
         }
     }
     St t = even27(f);
@@ -225,16 +303,24 @@ HD void sea_turn(const Level& L, const Sym& Y, const Sea& S, i64 at, int i, int 
     } else if (kind == S_GAS && round_(L, Y, S.keep, i, j, k, 1)) {                              // it begins at its wet neighbours' mean, with nothing in it
         St a = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
         i64 A[4] = {0, 0, 0, 0};
-        double n = 0.0;
+        double n = 0.0, P[6] = {0, 0, 0, 0, 0, 0};          // (the neighbours' second moments, for a node that weighs whole from its first step)
         for (int q = 0; q < 27; q++) if (q != 13) {
             i64 nb;
             int p = q, ii = i + dirs(q, 0), jj = j + dirs(q, 1), kk = k + dirs(q, 2);
             if (!beside(L, Y, ii, jj, kk, nb, p) || !(S.kind[nb] & 3)) continue;
             St b = fetch(S.dst, L, Y, 0, ii, jj, kk);
+#ifdef SURF3_PLACED
+            { i64 n2; int p2 = q, i2 = i + 2 * dirs(q, 0), j2 = j + 2 * dirs(q, 1), k2 = k + 2 * dirs(q, 2);        // the water's density carried on to here along its own slope: at its
+              if (beside(L, Y, i2, j2, k2, n2, p2) && (S.kind[n2] & 3)) b.r = 2.0f * b.r - fetch(S.dst, L, Y, 0, i2, j2, k2).r; }   // neighbours' mean a new node stood a step deeper than it is, and the tank rang
+#endif
             A[0] += cut(b.r); A[1] += cut(b.x); A[2] += cut(b.y); A[3] += cut(b.z); n += 1.0;
+            P[0] += b.xx; P[1] += b.yy; P[2] += b.zz; P[3] += b.xy; P[4] += b.xz; P[5] += b.yz;
         }
         n = 1.0 / (n > 0 ? n : 1.0);
         a.r = (float)(n * real(A[0])); a.x = (float)(n * real(A[1])); a.y = (float)(n * real(A[2])); a.z = (float)(n * real(A[3]));
+#ifdef SURF3_PLACED
+        a.xx = (float)(n * P[0]); a.yy = (float)(n * P[1]); a.zz = (float)(n * P[2]); a.xy = (float)(n * P[3]); a.xz = (float)(n * P[4]); a.yz = (float)(n * P[5]);
+#endif
         put(S.dst, tile, c, a);
         to = S_FACE; S.n[at] = 0.0f;
     } else if (kind == S_WATER && round_(L, Y, S.keep, i, j, k, 2)) to = S_FACE;

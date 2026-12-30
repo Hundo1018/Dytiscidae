@@ -8,7 +8,7 @@ its water to the seventh figure; a tank's first wave swings at the period of its
 bed lets it and keeps its water; a box held in the water feels the weight of what it displaces, also when its underside lies
 between two rows of nodes; a box carried along with the water is not pushed by it, and one let go there keeps its speed; a thin
 light plate under water does not run away; a box let go settles at Archimedes' draught; the water outside a moving body's outline stays the
-same; water that has come loose falls; half a tank against a mirror is the whole tank to the last bit.
+same; water that has come loose falls, and a ball of it at g, while a tank at rest stands at the depth of the water in it wherever its surface is; half a tank against a mirror is the whole tank to the last bit.
 """
 from __future__ import annotations
 
@@ -201,6 +201,24 @@ def test_water_that_has_come_loose_falls():
     m0 = T.mass()
     T.step(300)
     check("a node of water that stands on the floor does not fall: it is still there", abs(T.mass() / m0 - 1) < 1e-6 and T.field("m")[0].sum() > 0.99 * m0, f"{T.field('m')[0].sum():.4f} of {m0:.4f} in the lowest row")
+
+
+def test_a_blob_falls_at_g_and_a_tank_stands_where_its_water_is():
+    """With -DSURF3_PLACED a surface node weighs whole, and the gas's pressure holds at the surface and not at the node's links (surf3.h)."""
+    a, b = s3._fall(5, defines=("-DSURF3_PLACED",)), s3._fall(5)
+    check("a ball of water five nodes in radius falls at g, within what a wave's period is held to; weighed by its fill, as things still stand without the switch, it falls a quarter short",
+          abs(a["over_g"] - 1.0) <= 0.03 and b["over_g"] < 0.8 and abs(a["mass_change"]) < 1e-6, f"{a['over_g']:.3f} g, {b['over_g']:.3f} g")
+    worst, fast = 0.0, 0.0
+    for H in (24.0, 24.02, 24.5):                                   # the surface on a node's edge, just over it, and in its middle
+        T = s3.rest_tank(H=H, defines=("-DSURF3_PLACED",))
+        T.step(3000)
+        fast = max(fast, T.speed() / (T.g * H) ** 0.5)
+        NX, NY, NZ = T.N
+        rho, e = 1.0 + T.state()[:, NY // 2, NX // 2, 0].astype(np.float64), T.fill()[:, NY // 2, NX // 2]
+        rows = np.arange(14, 22)
+        worst = max(worst, float(np.abs(np.log(rho[rows]) / (3 * T.g) - (e.sum() - (rows + 0.5))).max()))
+    check("a tank at rest keeps still wherever in a node its surface stands, and the density under it says the depth of the water that is there to within a fiftieth of a node",
+          fast <= 0.002 and worst <= 0.02, f"speed {fast:.5f} of a wave's, depth off by {worst:.4f} nodes")
 
 
 def test_half_a_tank_against_a_mirror_is_the_whole_tank():
