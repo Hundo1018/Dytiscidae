@@ -50,7 +50,7 @@ Not settled: which a finer grid gives; whether 24 cells is on its way to one tur
 
 ## 2026-12-30, evening: with no fluid, where the turning came from
 
-The rotor start held in place and free about z, no fluid, the whole machine let go with no moment of momentum (`/tmp`-free: the count is
+The rotor start held in place and free about z, no fluid, the whole machine let go with no moment of momentum (the count is
 `sum over the sheets' points of m x cross v`, both copies, plus the body's inertia about the box's z times its rate; the body leans 20 degrees
 as it is built, so that inertia is its own about z times cos^2 plus its own about x times sin^2, 1.278 times its own about z).
 
