@@ -1394,6 +1394,13 @@ MUTATIONS: tuple = (
         defect='a change that adds material and cannot be told from the design is taken, as only one that takes material away may be',
         suites=('test_observe3::test_the_places_of_a_round_go_to_the_sources_whose_changes_read_better',), item="3D search"),
     Mutation(
+        id='machine3-a-layout-number-typed-again',
+        path='experiments/field/machine3.py',
+        find='SN, SF, SS, SE = layout3.take("flow3.h", "SN", "SF", "SS", "SE")',
+        replace='SN, SF, SS, SE = 256, 41, 6, 24',
+        defect="a number of the kernels' layout is typed in a module again, where the header and the module can be changed apart",
+        suites=('test_field_constants',), item="3D search"),
+    Mutation(
         id='trial3-a-jump-counts-as-going-over-the-ground',
         path='experiments/field/trial3.py',
         find='    on = np.array([bool((sheets[(t > a) & (t <= c)] > 0.0).any()) for a, c in zip(edges[:-1], edges[1:])])\n    each = np.diff(at_edge, axis=0) * on[:, None] / np.diff(edges)[:, None]\n    return (np.diff(at_edge, axis=0)[on].sum(0)',

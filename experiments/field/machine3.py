@@ -12,15 +12,16 @@ import hashlib
 import numpy as np
 
 import flow3 as f3
+import layout3
 
-SN, SF, SS, SE = 256, 41, 6, 24
-R11, R22, R12, K11, K22, K12, L1, KL1, L2, KL2, LD, LE, KD, MS, MA, ME, FIX, ACT, X00 = 0, 3, 6, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 38
+SN, SF, SS, SE = layout3.take("flow3.h", "SN", "SF", "SS", "SE")           # the kernels' own numbers, from their header (`layout3`)
+R11, R22, R12, K11, K22, K12, L1, KL1, L2, KL2, LD, LE, KD, MS, MA, ME, FIX, ACT, X00 = layout3.take("flow3.h", "R11", "R22", "R12", "K11", "K22", "K12", "L1", "KL1", "L2", "KL2", "LD", "LE", "KD", "MS", "MA", "ME", "FIX", "ACT", "X00")
 SKIN = 1.4                                                        # times the friction of a laminar layer: the markers meet a fluid that the sheet has slowed already.  With it a
                                                                   # plate along the stream has the drag of Blasius (1.01 at Re 6,000, 0.93 at 1,600; with 1.0 it had 0.75 and 0.70)
 EDGE = 1.3                                                        # cells by which the fluid sees a sheet reach past its last markers' area (see `drawn_in`)
 _INVERSES, INVERSES_KEPT = {}, 1.0e9                                # `Sheet.inverse` of the sheets last asked for, and how many bytes of them are kept
 ENDS = 2.0 / 3.0                                                    # the share of the solver's steps within which a point's own part has to end for a sheet to be given no more (`Sheet.choose`)
-OUT, BN, QN, SNN, LN = 20, 148, 47, 39, 15                           # as flow3.h has them (the three after: numbers a design, a sheet and a body have in `q`, `sn` and `last`)
+OUT, BN, QN, SNN, LN = layout3.take("flow3.h", "NO", "BN", "QN", "SNN", "LN")   # (`OUT` is the header's NO; (the three after: numbers a design, a sheet and a body have in `q`, `sn` and `last`)
 
 
 
