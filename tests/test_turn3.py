@@ -481,6 +481,12 @@ def test_a_mirror_pushes_as_what_stands_behind_it_and_a_sheet_across_it_once():
         n = len(q.M[0]["sheets"])
         if not hasattr(q, "began"):
             q.began, q.pushed = [np.array(x) for x in q.B.places(0)], [q.B.H[s].push for s in range(n)]
+            # The sheets' steps are solved a hundred times closer than a trial solves them.  What is held here is the law of the contact, and
+            # at a trial's tolerance the whole machine's two wings part from each other's image by what the solver leaves over: 4e-5 to 9e-5
+            # cells on one machine, 1.4e-3 on the hosted runner (2027-01-02, where this check then failed its thousandth); at a hundredth
+            # of the tolerance 1e-5, at ten times it 2e-4 to 5e-4 (`RESULT_WHOLE3.md`, last section).
+            for s in range(n):
+                q.B.H[s].tol *= 0.01
         for s in range(n):
             q.B.H[s].gap, q.B.H[s].push = GAP, q.pushed[s] if push is None else push
         q.B.H[1].on = tail                                          # (the tail is the second sheet of both)
