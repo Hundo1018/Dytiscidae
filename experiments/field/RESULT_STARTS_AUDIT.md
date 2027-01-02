@@ -69,3 +69,28 @@ hawkmoth at some 40 degrees) is not its attitude: the sources' tables here give 
 The alcid's outline, camber and thickness (the NASA memorandum was not opened), the stiffness distributions of the hawkmoth and the
 dragonfly, the DelFly's 44 degrees, the manta's amplitude; and no measured frequency reaches the solver (every start is brought to one
 wing length and one tip speed).
+
+## 2027-01-02, evening: the drives set again, rehearsed on the processor at 12 cells
+
+`python experiments/field/trial3.py strokes OUT.json cells=12` (all eleven, five rounds, 2.6 beats each, gain 0.7; code fb9689c; 2,332 s on
+one core; no bar was written before it: it was run to time the driver and to see whether it ends). What the tip sweeps and how far the
+chord leads in air after the last round, against the table (degrees):
+
+| start | sweep, got of wanted | lead, got of wanted | middle, got of wanted |
+|---|---|---|---|
+| alcid | 88.0 of 88 | 22.0 of 22 | +5.0 of +5 |
+| hawkmoth | 115.0 of 115 | 48.1 of 48 | 0.0 of 0 |
+| dragonfly (fore, hind) | 69.1, 69.0 of 69 | 67.2, 67.1 of 67 | 0.0 of 0 |
+| bat | 110.0 of 110 | 35.0 of 35 | +5.0 of +5 |
+| flyingfish | 30.0 of 30 | 20.0 of 20 | +8.0 of +8 |
+| manta | 60.0 of 66 | 21.4 of 30 | -0.3 of 0 |
+| butterfly | 104.6 of 120 | 28.6 of 30 | +19.5 of +25 |
+| rotor | 87.7 of 70 | 33.7 of 40 | +3.6 of 0 |
+| beetle (hind wing) | 159.4 of 130 | 62.4 of 45 | +8.1 of 0 |
+| delfly | 21.8 of 44 | 7.4 of 0 | +19.6 of +9 |
+| jellyfish (two sheets) | 30.5, 72.8 of 50 | none | +10.7, -4.3 of 0 |
+
+Five starts come to their tables and the manta nearly; five do not after five rounds. Why is not known (one grid, one run): the wings of
+the butterfly and the delfly meet, which a drive at the root cannot undo; for the rotor, the beetle and the jellyfish nothing has been
+tried. Not to be paid for on a card before it is known whether the rule ends for them at all; the stored drives stay unused, and all
+eleven go by their tables.

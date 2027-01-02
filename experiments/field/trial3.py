@@ -1,6 +1,6 @@
 """What a design of the 3D search is put through, and what it is worth.
 
-    python experiments/field/trial3.py strokes OUT.json        # the starts' muscles, set so that in the flow they make the strokes of their table
+    python experiments/field/trial3.py strokes OUT.json [cells=12] [START ...]   # the starts' muscles, set so that in the flow they make the strokes of their table
     python experiments/field/trial3.py steady OUT.json         # beats, boxes and grids: when does a reading stay
 
 Every machine carries the same body, `VOLUME` of it and as heavy as the water it pushes aside, in the proportions of its start; so what
@@ -1549,7 +1549,8 @@ if __name__ == "__main__":
     what, out, *arg = sys.argv[1:]
     b = ready()
     if what == "strokes":
-        r = strokes(b, arg or None)
+        own = dict(x.split("=") for x in arg if "=" in x)               # [cells=12] for a rehearsal on the processor; then the starts' names, all if none
+        r = strokes(b, [x for x in arg if "=" not in x] or None, **({"cells": float(own["cells"])} if "cells" in own else {}))
         Path(out).write_text(json.dumps(r))
         for n, q in r.items():
             for m in d3.MEDIA:
