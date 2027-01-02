@@ -1018,8 +1018,8 @@ MUTATIONS: tuple = (
     Mutation(
         id='flow3-what-a-machine-is-told-does-not-reach-its-muscles',
         path='experiments/field/flow3.h',
-        find='return (1.0f + wider(H, B)) * muscle(P, n, c, H, t - B[145]); }',
-        replace='return muscle(P, n, c, H, t - B[145]); }',
+        find='return (1.0f + wider(H, B)) * muscle(P, n, c, H, t - B[B_WAKE]); }',
+        replace='return muscle(P, n, c, H, t - B[B_WAKE]); }',
         defect="told to beat wider, a sheet's own muscles do what they did: a machine that swims by them (manta, jellyfish) reads exactly 0 for what it was told, as it did until 2026-12-28",
         suites=('test_flow3::test_what_the_muscles_spend_the_fluid_gets',), item="3D search"),
     Mutation(
@@ -1032,22 +1032,22 @@ MUTATIONS: tuple = (
     Mutation(
         id='flow3-what-the-two-sides-are-told-apart-shifts-both-the-same-way',
         path='experiments/field/flow3.h',
-        find='return B[27] + H.side * B[98]; }',
-        replace='return B[27] + B[98]; }',
+        find='return B[B_SHIFT] + H.side * B[B_SHIFT_APART]; }',
+        replace='return B[B_SHIFT] + B[B_SHIFT_APART]; }',
         defect='a shift the two sides of a whole machine are to take opposite ways is taken the same way by both: nothing yaws or rolls it',
         suites=('test_turn3::test_a_machine_built_whole_is_its_own_mirror_image',), item="3D search"),
     Mutation(
         id='flow3-what-the-two-sides-are-told-apart-widens-neither',
         path='experiments/field/flow3.h',
-        find='return B[28] + H.side * B[99] + H.fore * B[146]; }',
-        replace='return B[28] + H.fore * B[146]; }',
+        find='return B[B_WIDER] + H.side * B[B_WIDER_APART] + H.fore * B[B_WIDER_FORE]; }',
+        replace='return B[B_WIDER] + H.fore * B[B_WIDER_FORE]; }',
         defect='a widening told to one side and taken from the other reaches neither',
         suites=('test_turn3::test_a_machine_built_whole_is_its_own_mirror_image',), item="3D search"),
     Mutation(
         id='flow3-the-root-takes-no-notice-of-its-side',
         path='experiments/field/flow3.h',
         find='const float more = wider(H, B), shift = shifted(H, B);',
-        replace='const float more = B[28], shift = B[27];',
+        replace='const float more = B[B_WIDER], shift = B[B_SHIFT];',
         defect='the flap at the root is told what the whole machine is told and nothing of its own side',
         suites=('test_turn3::test_a_machine_built_whole_is_its_own_mirror_image',), item="3D search"),
     Mutation(
@@ -1186,15 +1186,15 @@ MUTATIONS: tuple = (
     Mutation(
         id='flow3-a-machine-let-go-starts-owing-nothing',
         path='experiments/field/flow3.h',
-        find='B[11 + c] = q[4 + c] * ((since > 1.5f ? B[11 + c] - took : B[11 + c]) +',
-        replace='B[11 + c] = q[4 + c] * ((since > 1.5f ? B[11 + c] - took : 0.0f) +',
+        find='B[B_OWED + c] = q[4 + c] * ((since > 1.5f ? B[B_OWED + c] - took : B[B_OWED + c]) +',
+        replace='B[B_OWED + c] = q[4 + c] * ((since > 1.5f ? B[B_OWED + c] - took : 0.0f) +',
         defect="a machine let go in mid stroke keeps its wings' momentum of that moment: the alcid start went off at 0.23 m/s in its first free beat and its drives spent the flight on that",
         suites=('test_turn3::test_a_machine_let_go_in_mid_stroke_keeps_none_of_its_wings_momentum',), item="3D search"),
     Mutation(
         id='flow3-a-machine-let-go-starts-owing-no-turn',
         path='experiments/field/flow3.h',
-        find='B[23 + c] = q[12 + c] * ((since > 1.5f ? B[23 + c] - took : B[23 + c]) + fr[c]);',
-        replace='B[23 + c] = q[12 + c] * ((since > 1.5f ? B[23 + c] - took : 0.0f) + fr[c]);',
+        find='B[B_OWED_TURN + c] = q[12 + c] * ((since > 1.5f ? B[B_OWED_TURN + c] - took : B[B_OWED_TURN + c]) + fr[c]);',
+        replace='B[B_OWED_TURN + c] = q[12 + c] * ((since > 1.5f ? B[B_OWED_TURN + c] - took : 0.0f) + fr[c]);',
         defect="a machine let go in mid stroke keeps its wings' moment of momentum of that moment and pitches by it from its first free beat",
         suites=('test_turn3::test_a_machine_let_go_in_mid_stroke_keeps_none_of_its_wings_momentum',), item="3D search"),
     Mutation(
@@ -1207,8 +1207,8 @@ MUTATIONS: tuple = (
     Mutation(
         id='flow3-a-free-machines-flaps-go-no-narrower-than-wider',
         path='experiments/field/flow3.h',
-        find='            B[35] = kept_between(q[31] + q[24] * (now[2] - q[26]), q[34], q[29]);',
-        replace='            B[35] = kept_in(q[31] + q[24] * (now[2] - q[26]), q[29]);',
+        find='            B[B_ASK_WIDER] = kept_between(q[31] + q[24] * (now[2] - q[26]), q[34], q[29]);',
+        replace='            B[B_ASK_WIDER] = kept_in(q[31] + q[24] * (now[2] - q[26]), q[29]);',
         defect="a machine that lifts twice its weight cannot narrow its flaps to where it carries itself: 113 of round 0's 176 designs flew with them at the end of their reach and rose throughout",
         suites=('test_turn3::test_a_free_machines_flaps_go_no_narrower_than_it_is_told_they_may',), item="3D search"),
     Mutation(
@@ -1249,15 +1249,15 @@ MUTATIONS: tuple = (
     Mutation(
         id='flow3-a-roll-is-held-the-wrong-way-round',
         path='experiments/field/flow3.h',
-        find='B[102] = kept_in(q[35] * (now[3] + dot(want, beside)) + q[36] * rolls, q[39]);',
-        replace='B[102] = kept_in(q[35] * (now[3] - dot(want, beside)) + q[36] * rolls, q[39]);',
+        find='B[B_ASK_APART] = kept_in(q[35] * (now[3] + dot(want, beside)) + q[36] * rolls, q[39]);',
+        replace='B[B_ASK_APART] = kept_in(q[35] * (now[3] - dot(want, beside)) + q[36] * rolls, q[39]);',
         defect='the roll a machine wants is taken for the lean to the side it wants, not minus it: sent to one side it leans to the other',
         suites=('test_turn3::test_a_machine_free_about_every_axis_is_held_by_which_way_its_up_points',), item="3D search"),
     Mutation(
         id='flow3-a-machine-with-no-hold-on-its-roll-is-told-apart-all-the-same',
         path='experiments/field/flow3.h',
-        find='    if (q[39] > 0.0f) B[99] += q[27] * (B[102] - B[99]);',
-        replace='    B[99] += q[27] * (B[102] - B[99]);',
+        find='    if (q[39] > 0.0f) B[B_WIDER_APART] += q[27] * (B[B_ASK_APART] - B[B_WIDER_APART]);',
+        replace='    B[B_WIDER_APART] += q[27] * (B[B_ASK_APART] - B[B_WIDER_APART]);',
         defect='a machine with no hold on its roll has what its sides were told apart by hand taken from it',
         suites=('test_turn3::test_a_machine_free_about_every_axis_is_held_by_which_way_its_up_points',), item="3D search"),
     Mutation(
@@ -1354,14 +1354,14 @@ MUTATIONS: tuple = (
     Mutation(
         id='flow3-what-the-floor-bore-of-the-body-is-not-told',
         path='experiments/field/flow3.h',
-        find='B[103] = (float)J[2]; B[104] += (float)J[2];',
-        replace='B[103] = 0.0f; B[104] += (float)J[2];',
+        find='B[B_BORE] = (float)J[2]; B[B_BORE_ALL] += (float)J[2];',
+        replace='B[B_BORE] = 0.0f; B[B_BORE_ALL] += (float)J[2];',
         defect='what the floor bore of the body is told as nothing',
         suites=('test_land3::test_a_body_on_the_floor_is_borne_and_lands_without_bouncing',), item="3D search"),
     Mutation(
         id='flow3-drives-take-no-notice-of-when-they-wake',
         path='experiments/field/flow3.h',
-        find='HD float since(const float* B, float t) { return t - B[145]; }',
+        find='HD float since(const float* B, float t) { return t - B[B_WAKE]; }',
         replace='HD float since(const float* B, float t) { return t; }',
         defect="a machine's drives beat from the run's first step whatever it is told of when they wake",
         suites=('test_land3::test_drives_asleep_stand_as_built_and_wake_as_from_the_first_step',), item="3D search"),
@@ -1375,8 +1375,8 @@ MUTATIONS: tuple = (
     Mutation(
         id='machine3-a-halted-machine-keeps-its-bodys-speed',
         path='experiments/field/machine3.py',
-        find='        B[design, 3:6], B[design, 11:14], B[design, 20:26] = 0.0, 0.0, 0.0\n        self.b.put(self.bodies, B)\n        S = np.array(self.b.get(self.S[self.cur]))',
-        replace='        B[design, 11:14], B[design, 20:26] = 0.0, 0.0\n        self.b.put(self.bodies, B)\n        S = np.array(self.b.get(self.S[self.cur]))',
+        find='        B[design, B_VEL:B_VEL + 3], B[design, B_OWED:B_OWED + 3], B[design, B_RATE:B_OWED_TURN + 3] = 0.0, 0.0, 0.0\n        self.b.put(self.bodies, B)\n        S = np.array(self.b.get(self.S[self.cur]))',
+        replace='        B[design, B_OWED:B_OWED + 3], B[design, B_RATE:B_OWED_TURN + 3] = 0.0, 0.0\n        self.b.put(self.bodies, B)\n        S = np.array(self.b.get(self.S[self.cur]))',
         defect='stopping a machine to bring it to rest leaves its body going',
         suites=('test_land3::test_a_machine_brought_to_rest_by_stopping_it_stays_at_rest_when_let_be',), item="3D search"),
     Mutation(
@@ -1397,7 +1397,7 @@ MUTATIONS: tuple = (
         id='flow3-a-bodys-number-reached-by-a-bare-number',
         path='experiments/field/flow3.h',
         find='HD float since(const float* B, float t) { return t - B[B_WAKE]; }',
-        replace='HD float since(const float* B, float t) { return t - B[145]; }',
+        replace='HD float since(const float* B, float t) { return t - B[B_WAKE]; }',
         defect="a body's number is reached by its bare place again, where the layout and its user can be changed apart",
         suites=('test_field_constants',), item="3D search"),
     Mutation(
@@ -1487,15 +1487,15 @@ MUTATIONS: tuple = (
     Mutation(
         id='flow3-sheets-ahead-and-behind-are-not-told-apart',
         path='experiments/field/flow3.h',
-        find='return B[28] + H.side * B[99] + H.fore * B[146]; }',
-        replace='return B[28] + H.side * B[99]; }',
+        find='return B[B_WIDER] + H.side * B[B_WIDER_APART] + H.fore * B[B_WIDER_FORE]; }',
+        replace='return B[B_WIDER] + H.side * B[B_WIDER_APART]; }',
         defect="what a machine's fore and aft are told apart reaches no sheet",
         suites=('test_land3::test_sheets_ahead_and_behind_told_apart_flap_wider_and_narrower',), item="3D search"),
     Mutation(
         id='flow3-a-pitch-held-by-fore-and-aft-is-asked-of-the-shift',
         path='experiments/field/flow3.h',
-        find='if (q[46] > 0.0f) { B[34] = kept_in(q[32], q[28]); B[147] = kept_in(pitching, q[46]); }',
-        replace='if (false) { B[34] = kept_in(q[32], q[28]); B[147] = kept_in(pitching, q[46]); }',
+        find='if (q[46] > 0.0f) { B[B_ASK_SHIFT] = kept_in(q[32], q[28]); B[B_ASK_FORE] = kept_in(pitching, q[46]); }',
+        replace='if (false) { B[B_ASK_SHIFT] = kept_in(q[32], q[28]); B[B_ASK_FORE] = kept_in(pitching, q[46]); }',
         defect="a machine that holds its pitch by its fore and aft told apart shifts its flaps' middle instead",
         suites=('test_turn3::test_a_machine_free_about_every_axis_is_held_by_which_way_its_up_points',), item="3D search"),
     Mutation(
@@ -1844,7 +1844,7 @@ MUTATIONS: tuple = (
     Mutation(
         id='cross3-the-waters-moment-does-not-reach-the-body',
         path='experiments/field/cross3.h',
-        find='wb[14 + c] = B[16 + c];',
+        find='wb[14 + c] = B[B_QUAT + c];',
         replace='',
         defect='a body in the sea is turned by its sheets and never by the water it stands in',
         suites=('test_cross3::test_still_water_turns_a_body_that_leans_as_archimedes_has_it',), item="3D search"),
@@ -1865,14 +1865,14 @@ MUTATIONS: tuple = (
     Mutation(
         id="turn3-the-sheets-moment-is-not-taken-off",
         path="experiments/field/flow3.h",
-        find="                g[3 + c] += B[23 + c] + (double)acc[24 + c] / QF - ra[c];",
-        replace="                g[3 + c] += B[23 + c] + (double)acc[24 + c] / QF;",
+        find="                g[3 + c] += B[B_OWED_TURN + c] + (double)acc[24 + c] / QF - ra[c];",
+        replace="                g[3 + c] += B[B_OWED_TURN + c] + (double)acc[24 + c] / QF;",
         defect="a body that may turn is not told what its sheets will take of its moment of momentum in the step to come: it answers a step late, and a light one runs away",
         suites=("test_turn3::test_in_a_vacuum_what_the_wing_gains_the_body_loses",), item="3D flow"),
     Mutation(
         id="turn3-held-rows-do-not-turn-with-the-body",
         path="experiments/field/flow3.h",
-        find="q = b + spun(attitude(B, q - b), v3(B[20], B[21], B[22])); }      // as the body will stand at the step's end",
+        find="q = b + spun(attitude(B, q - b), v3(B[B_RATE], B[B_RATE + 1], B[B_RATE + 2])); }      // as the body will stand at the step's end",
         replace="}",
         defect="the body turns and its wings stay where they were: the rows that ride on it do not go round with it",
         suites=("test_turn3::test_a_plate_in_a_stream_turns_about_its_pivot_as_its_centre_of_pressure_has_it",), item="3D flow"),
