@@ -635,7 +635,7 @@ def test_a_machine_that_is_told_nothing_neither_takes_off_nor_goes_in():
             a, q = f([E, c3.quiet(E)], [T, T], None, cells=6.0)
             check(f"{name}: a machine whose drives are held still reads 0, exactly: it goes the same way told and not told", q[name] == 0.0 and q["by"]["way"] == q["by"]["way_untold"] and q["by"]["way"] != 0.0, f"{q[name]}, both runs {q['by']['way']:+.4f} of the way")
             check("  the one that beats goes another way than it does told nothing", abs(a["by"]["way"] - a["by"]["way_untold"]) > 1e-3 and a[name] is not None, f"{a['by']['way']:+.4f} and {a['by']['way_untold']:+.4f}: {a[name]:+.4f}")
-            check("  the row says how it was read", a["read"]["cells"] == 6.0 and abs(a["read"]["seconds"] - 0.04) < 0.002 and a["read"]["whole"] is True and a["read"]["beats_own"] > 0, str({k: round(v, 3) for k, v in a["read"].items()}))
+            check("  the row says how it was read", a["read"]["cells"] == 6.0 and abs(a["read"]["seconds"] - 0.04) < 0.002 and a["read"]["whole"] is True and a["read"]["beats_own"] > 0, str({k: round(v, 3) if isinstance(v, float) else v for k, v in a["read"].items()}))
         q = t3.goes_in([D], [dict(T, air=dict(T["air"], watt=1e-6), held=dict(watt=1e-6), swim=dict(watt=1e-6))], None, cells=6.0)[0]
         check("goes_in: one whose muscles stop it before it has met the water has no reading: not measured is not 0", q["goes_in"] is None and q["why"] == c3.GATED and q["read"]["whole"] is False, f"{q['goes_in']}: {q['why']}")
         rows, C = c3.leave([D], [(-0.9, 0.0, -0.4)], None, cells=6.0, speeds=[0.3], way="off", shots=0)
