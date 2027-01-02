@@ -1394,6 +1394,13 @@ MUTATIONS: tuple = (
         defect='a change that adds material and cannot be told from the design is taken, as only one that takes material away may be',
         suites=('test_observe3::test_the_places_of_a_round_go_to_the_sources_whose_changes_read_better',), item="3D search"),
     Mutation(
+        id='machine3-a-sheet-flaps-about-a-line-squared-to-its-axis-near-the-root',
+        path='experiments/field/machine3.py',
+        find='        e2 = _unit(X[r, -1] - X[r, 0])                              # the chord where the held rows end: the line it is joined on by, and flaps about\n        out = at(self.n1 - 1) - at(0)                               # from its root to its tip\n        return at(0), _unit(out - (out @ e2) * e2), e2',
+        replace='        e1 = _unit(at(r) - at(0))\n        n = _unit(np.cross(X[r, -1] - X[r, 0], e1))\n        return at(0), e1, np.cross(e1, n)',
+        defect="a sheet flaps about a line squared to the way its axis runs over its first rows: a hawkmoth's stroke plane stands 33 degrees from the level where its source has 18",
+        suites=('test_field_constants',), item="3D search"),
+    Mutation(
         id='flow3-a-bodys-number-reached-by-a-bare-number',
         path='experiments/field/flow3.h',
         find='HD float since(const float* B, float t) { return t - B[B_WAKE]; }',

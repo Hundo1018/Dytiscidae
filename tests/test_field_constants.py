@@ -93,6 +93,18 @@ def main() -> int:
     if not ok:
         print("1 FAILED")
         return 1
+    import seen3
+    off = {}
+    for n, d in S.STARTS.items():                                   # each start's stroke plane, as its drive and its hinge make it, against its source's
+        m = dict(d["measured"], **d["measured"].get("flight", {}))
+        for j, q in enumerate(d["drive"]["strokes"]["air"]):
+            if q["flap"] and "along" not in q and "plane" in m and n != "flyingfish":      # (the flying fish's 90 is assumed, and its fin is set on at 12 degrees)
+                off[n, j] = round(seen3.seen(d3.start(n), "air", j)["plane"] - m["plane"], 1)
+    ok = len(off) >= 8 and max(abs(v) for v in off.values()) < 5.0
+    print("  [ok] every start's stroke plane stands to the level as its source gives it, within 5 degrees" if ok else f"  [FAIL] stroke planes against their sources, degrees off: {off}")
+    if not ok:
+        print("1 FAILED")
+        return 1
     print("all field-constant checks passed")
     return 0
 

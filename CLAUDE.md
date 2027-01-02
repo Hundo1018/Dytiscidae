@@ -340,6 +340,10 @@ then films (`dytiscidae/viz/film.py`) into `runs/<run>/media/`, embedded in
   (feather 65 about a pitch of 29, was 42 about 0), the manta's muscles beat later towards the tip (a wave, 2.23 radians root to tip), and a start's
   drives set in the flow are used only while its entry is what they were set for (`starts3d.told`): the rotor, the dragonfly and the manta go by
   their tables until `trial3.py strokes` is run again. No reading of these three is comparable across this date.
+- **The starts as their sources have them, 2027-01-02 (the user's decision; `experiments/field/RESULT_STARTS_AUDIT.md`).** No start is turned to lay
+  its sheet level any more (the hawkmoth was flown turned by 72 degrees, the bat by 60), and a sheet flaps about its chord at the root
+  (`machine3.Sheet.hinge`), so that each stroke plane stands to gravity as its source gives it, within 4 degrees. Every start goes by its table's
+  drives until they are set in the flow again. No reading of any start or of any design grown from one is comparable across this date.
 - `sink_rate` is the difference of two endpoints of the late airborne window, so
   it reads zero for a machine that drops and comes back. `station_keeping` sees
   the path between; where they disagree, trust `station_keeping` (arch37: 10x
