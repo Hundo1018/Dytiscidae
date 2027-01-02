@@ -24,6 +24,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 import design3 as d3      # noqa: E402
 import evaluate3 as e3    # noqa: E402
+import machine3 as m3                                               # noqa: E402
 import trial3 as t3       # noqa: E402
 
 
@@ -38,7 +39,7 @@ def turned(rate, cells=12.0, beats=16, b=None, name="rotor", say=False, looks=No
     R, t0 = e3.Run([(D, "air")], cells, L, o, ax, backend=b, tip=t3.TIP), time.time()
     W = t3.weight(D)
     R.free([W / t3.G - d3.RHO["air"] * 4 / 3 * np.pi * np.prod(D.body) * D.size ** 3], axes=(0, 0, 0), turn=(0, 0, 1))
-    R.B.bodies[0, 22] = 2 * np.pi * rate / float(R.T[0])           # its rate of turn about z, radians a step
+    R.B.bodies[0, m3.B_RATE + 2] = 2 * np.pi * rate / float(R.T[0])           # its rate of turn about z, radians a step
     out, last = [], 0.0
     if dry:                                                         # with no fluid at all: nothing turns it but what its own wings ask of it, and about its axis that sums to nothing
         for n in range(1, beats + 1):

@@ -53,10 +53,20 @@ def twice():
 
 
 def slots():
-    """The body's state as the kernels and Python reach it by a bare number: (distinct, uses in C, uses in Python)."""
-    c = [x for f in KERNELS for x in re.findall(r"\bB\[(\d+)\]", (FIELD / f).read_text())]
-    p = [x for m in MODULES for x in re.findall(r"bodies\[[^\]]*,\s*(\d+)\]", (FIELD / f"{m}.py").read_text())]
-    return len(set(c) | set(p)), len(c), len(p)
+    """A body's numbers reached by a bare number and not by the header's name for it (`flow3.h`: B_AT, B_VEL, ...): [(file, line)] in the
+    kernels that take a body (their code, not their comments; an array of another kind that is also called B is told by its second
+    bracket) and in the field modules' `bodies[.., n]`.  A body's numbers reached through another name (a copy called `bod`) are not found."""
+    out = []
+    for f in ("flow3.h", "cross3.h"):
+        for i, line in enumerate((FIELD / f).read_text().splitlines(), 1):
+            if re.search(r"\bB\[\d+\](?!\[)", line.partition("//")[0]) and not re.search(r"\b(int|float) [^;]*\bB\[\d+\]", line):
+                out.append((f, i))
+    for m in MODULES:
+        if m != "surf3":                                            # (its tank's bodies are another array, with a layout of its own)
+            for i, line in enumerate((FIELD / f"{m}.py").read_text().splitlines(), 1):
+                if re.search(r"bodies\[[^\]]*,\s*\d+\]", line.partition("#")[0]):
+                    out.append((f"{m}.py", i))
+    return out
 
 
 def switches():
@@ -133,8 +143,11 @@ def main(check=False):
     for m, k, a, b in t:
         bad += 1
         print(f"  {m}.{k} = {a}, the kernels have {k} = {b}")
-    d, c, p = slots()
-    print(f"the body's state reached by a bare number: {d} numbers, {c} times in the kernels, {p} times in Python")
+    sl = slots()
+    print(f"a body's numbers reached by a bare number (they are to go by the header's names): {len(sl)}")
+    for f, i in sl:
+        bad += 1
+        print(f"  {f}:{i}")
     s = switches()
     print(f"switches from outside: {len(s)} ({sum(k.startswith('DYTISCIDAE') for k in s)} environment variables, the rest compile-time)")
     for k, v in s.items():

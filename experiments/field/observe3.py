@@ -465,7 +465,7 @@ def dry_many(designs, medium, lib, cells, beats=2.0, phases=PHASES, damp=1.5, ti
     B = m3.Batch([dict(tiles=(1, 1, 1))], [dict(sheets=m["sheets"], kind="half-turn" if "half-turn" in m["kind"] else "open") for m in M], nu=0.01, backend=lib, sponge=0, axis=0)
     for i, D in enumerate(designs):
         if D.turn:
-            B.bodies[i, 6] = 2 * np.pi * D.turn / T
+            B.bodies[i, m3.B_SPIN] = 2 * np.pi * D.turn / T
     B.dry(int(T * beats) - T)
     every = max(1, T // (2 * phases))
     acc, count = None, np.zeros(phases)

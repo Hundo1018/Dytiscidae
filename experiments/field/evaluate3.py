@@ -161,7 +161,7 @@ class Run:
         self.T = np.array([m["period"] for m in M])
         for i, (D, _) in enumerate(jobs):
             if D.turn:                                              # the root goes round, so much a beat
-                self.B.bodies[i, 6] = 2 * np.pi * D.turn / float(self.T[i])
+                self.B.bodies[i, m3.B_SPIN] = 2 * np.pi * D.turn / float(self.T[i])
         self.every = 2 ** (len(levels) - 1)                         # steps of the finest level a step of the coarsest
         self.log, self.shape, self.at, self.gone, self.stood = [], [], [], [], []      # (stood: `machine3.Batch.stands` at every look)
 

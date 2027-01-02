@@ -1394,6 +1394,13 @@ MUTATIONS: tuple = (
         defect='a change that adds material and cannot be told from the design is taken, as only one that takes material away may be',
         suites=('test_observe3::test_the_places_of_a_round_go_to_the_sources_whose_changes_read_better',), item="3D search"),
     Mutation(
+        id='flow3-a-bodys-number-reached-by-a-bare-number',
+        path='experiments/field/flow3.h',
+        find='HD float since(const float* B, float t) { return t - B[B_WAKE]; }',
+        replace='HD float since(const float* B, float t) { return t - B[145]; }',
+        defect="a body's number is reached by its bare place again, where the layout and its user can be changed apart",
+        suites=('test_field_constants',), item="3D search"),
+    Mutation(
         id='trial3-a-record-of-a-reading-leaves-out-the-switches',
         path='experiments/field/trial3.py',
         find='    out = dict(cells=float(cells), contact=CONTACT, switches=switches(b))',

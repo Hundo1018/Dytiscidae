@@ -187,7 +187,7 @@ def reach(designs, medium, b, cells=CELLS, frames=20, beats=2.0, damp=1.5):
     T = np.array([m["period"] for m in M])
     for i, D in enumerate(designs):
         if D.turn:
-            B.bodies[i, 6] = 2 * np.pi * D.turn / float(T[i])
+            B.bodies[i, m3.B_SPIN] = 2 * np.pi * D.turn / float(T[i])
     n = int(T.max() // frames)
     B.dry(int(T.max() * beats) - n * frames)
     out = np.zeros((len(designs), 2, 3))
