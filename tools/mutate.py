@@ -1410,7 +1410,7 @@ MUTATIONS: tuple = (
     Mutation(
         id='design3-drives-set-for-another-table-are-used',
         path='experiments/field/design3.py',
-        find='    if "root" in r and r.get("of") != S.told(name):',
+        find='    if "root" in r and r.get("of") != of(name):',
         replace='    if "root" in r and False:',
         defect='a start whose table was changed still goes by the drives that were set in the flow for the old one, and nothing says so',
         suites=('test_field_constants',), item="3D search"),

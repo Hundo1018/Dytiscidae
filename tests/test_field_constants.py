@@ -55,6 +55,14 @@ def main() -> int:
     import starts3d as S
     view = all(d3.HOW[n] is d["drive"] and "stroke" not in d for n, d in S.STARTS.items())
     view = view and all({"shells", "drive", "measured", "table", "body"} <= set(d) and d3.start(n).name == n for n, d in S.STARTS.items())      # every entry is whole and builds
+    import json
+    import tempfile
+    kept, F = d3.FITTED, json.loads(d3.FITTED.read_text())
+    F["hawkmoth"]["of"] = d3.of("hawkmoth")                         # (a store whose hawkmoth was set for today's table and today's rule, whatever the real one holds)
+    F["hawkmoth"]["root"] = {m: (d3.start("hawkmoth").root[m] * 1.1).tolist() for m in d3.MEDIA}
+    F["hawkmoth"]["act"] = {m: d3.start("hawkmoth").act[m].tolist() for m in d3.MEDIA}
+    d3.FITTED = Path(tempfile.mkdtemp()) / "fit.json"
+    d3.FITTED.write_text(json.dumps(F))
     was, first = S.told("hawkmoth"), d3.fitted("hawkmoth")
     q = S.STARTS["hawkmoth"]["drive"]["strokes"]["air"][0]
     q["flap"] += 1                                                  # the table is changed: what was set in the flow for the old one is not this start's
@@ -65,7 +73,8 @@ def main() -> int:
     finally:
         q["flap"] -= 1
     again = d3.fitted("hawkmoth")
-    ok = (view and first.fit == "stored" and again.fit == "stored" and now != was and changed.fit == "table" and "another table" in said.getvalue()
+    d3.FITTED = kept
+    ok = (view and first.fit == "stored" and again.fit == "stored" and now != was and changed.fit == "table" and "another" in said.getvalue()
           and all(np.array_equal(changed.root[m], plain.root[m]) for m in d3.MEDIA) and not np.array_equal(first.root["air"], d3.start("hawkmoth").root["air"]))
     print("  [ok] a start's stroke stands in its own entry alone, and drives set in the flow for another table than today's are not used" if ok else f"  [FAIL] a start's entry and its stored drives: view {view}, {first.fit}, {changed.fit}, {again.fit}")
     if not ok:

@@ -576,13 +576,30 @@ def keep(lib, names=None):
     FITTED.write_text(json.dumps(out, ensure_ascii=False))
 
 
+def of(name):
+    """What the drives set in the flow for a start are of: its entry's drive as written (`starts3d.told`) and the code that makes a sheet move by
+    it (`start` and `machine3.Sheet.hinge`, as the syntax tree has them: a comment or a docstring changed is no change).  Drives stored under another
+    are not this start's: the table may be the same and the line its wing flaps about another (2027-01-02)."""
+    import ast
+    import hashlib
+    import inspect
+    import textwrap
+
+    def code(f):
+        t = ast.parse(textwrap.dedent(inspect.getsource(f))).body[0]
+        if t.body and isinstance(t.body[0], ast.Expr) and isinstance(getattr(t.body[0], "value", None), ast.Constant):
+            t.body = t.body[1:]
+        return ast.dump(t)
+    return S.told(name) + "-" + hashlib.sha256((code(start) + code(m3.Sheet.hinge)).encode()).hexdigest()[:8]
+
+
 def take(path):
     """Store the drives that `trial3.strokes` set in the flow (its OUT.json), each with the table it was set for.  One that was set for another
     table than the start has now is not stored."""
     import json
     F, r = json.loads(FITTED.read_text()), json.loads(Path(path).read_text())
     for name, q in r.items():
-        if q.get("of") != S.told(name):
+        if q.get("of") != of(name):
             print(f"{name}: set for another table than it has now; not stored", flush=True)
             continue
         F[name].update(root=q["root"], act=q["act"], of=q["of"])
@@ -598,10 +615,10 @@ def fitted(name):
     D, r = start(name), json.loads(FITTED.read_text())[name]
     D.hard = r["hard"]
     D.fit = "table"
-    if "root" in r and r.get("of") != S.told(name):                 # the drives were set in the flow for another table than today's: not this start's, and not used
+    if "root" in r and r.get("of") != of(name):                 # the drives were set in the flow for another table than today's: not this start's, and not used
         if name not in fitted.said:
             fitted.said.add(name)
-            print(f"{name}: the drives stored in {FITTED.name} were set for another table of this start than it has now; it goes by its table until they are set again (`trial3.strokes`)", file=sys.stderr, flush=True)
+            print(f"{name}: the drives stored in {FITTED.name} were set for another table of this start, or another rule of moving by it, than it has now; it goes by its table until they are set again (`trial3.strokes`)", file=sys.stderr, flush=True)
     elif "root" in r:
         D.fit = "stored"
         told = {m: D.root[m][:, 1, 0].copy() for m in MEDIA}        # the chord's turn in the middle of both strokes alike (``pitch``) is the table's: setting the drives in the flow sizes what swings, not this
