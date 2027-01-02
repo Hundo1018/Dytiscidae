@@ -305,10 +305,10 @@ def start(name):
     skins = []
     for k, sh in enumerate(d["shells"] * (2 if how.get("twin") else 1)):
         q = _tail(sh, how) if how.get("tail") == k else _skin(sh, how)
-        q.X = turn_z(turn_y(q.X, how["frame"]), how["yaw"][k] if "yaw" in how else 0.0)
+        q.X = turn_z(turn_y(q.X, how.get("frame", 0.0)), how["yaw"][k] if "yaw" in how else 0.0)      # (``frame``: a turn of the whole machine about y; no start has one since 2027-01-02)
         q.axis = 0.5 if q.whole else sh["axis"]
         skins.append(widen(q))
-    D = Design(name, skins, how.get("body", d["body"]), how["kind"], lean=how["frame"], turn=how.get("turn", 0.0))
+    D = Design(name, skins, how.get("body", d["body"]), how["kind"], lean=how.get("frame", 0.0), turn=how.get("turn", 0.0))
     for medium in MEDIA:
         D.beat[medium] = float(max(q["flap"] for q in how["strokes"][medium]))
         for k, q in enumerate(how["strokes"][medium]):

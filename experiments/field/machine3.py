@@ -179,14 +179,17 @@ class Sheet:
         self.H, self.axis, self.pre = H, axis, pre
 
     def hinge(self):
-        """(point, out along the span, back along the chord) about which the held rows move, where the sheet now stands."""
+        """(point, out along the span, back along the chord) about which the held rows move, where the sheet now stands.  It flaps about its chord
+        where the held rows end, and leads about the line from its root to its tip, squared to that chord.  (Until 2027-01-02: out along the line its
+        axis takes over its first rows, and the chord squared to that.  Near a root the axis runs back as the chord widens, so a hawkmoth's wing flapped
+        about a line 27 degrees out of its body's plane of symmetry, a bat's 21, the rotor's 13, and the stroke plane was not the one its mount says.)"""
         X, h = self.X0, int((self.fx[:, 0] == 1).sum())
         j = self.axis * (self.n2 - 1)
         at = lambda i: X[i, int(j)] + (j - int(j)) * (X[i, min(int(j) + 1, self.n2 - 1)] - X[i, int(j)])
         r = min(max(h, 1) + 1, self.n1 - 1)
-        e1 = _unit(at(r) - at(0))
-        n = _unit(np.cross(X[r, -1] - X[r, 0], e1))
-        return at(0), e1, np.cross(e1, n)
+        e2 = _unit(X[r, -1] - X[r, 0])                              # the chord where the held rows end: the line it is joined on by, and flaps about
+        out = at(self.n1 - 1) - at(0)                               # from its root to its tip
+        return at(0), _unit(out - (out @ e2) * e2), e2
 
     @classmethod
     def plain(cls, X0, mass=1.0, cover=1.0, D=(100.0, 100.0, 50.0), bend=0.0, twist=0.0, **k):
