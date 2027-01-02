@@ -73,3 +73,23 @@ between body and sheets is off by it. And the body still turns in the mean with 
 cells) while the whole has no moment of momentum: its sheets' points go round one way in the mean. Whether that is the machine's or the
 start-up's is not known; the amplitude is still growing at beat 3 (the sheets' greatest 3345, 9231, 10050). None of the free-spin rates
 in the sections above was read with this mended.
+
+## 2027-01-02: in the fluid again, with the whole's moment of momentum kept
+
+The rotor start held in place and free about z, by its table's drives (`design3.fitted`: the stored ones were set for another table),
+started from rest (`python experiments/field/spin3.py OUT.json cells=.. beats=10`; `results/spin/free12_0102.json`, and at 24 cells
+the run's own print, its file not written: the second start of that run was stopped at its eighth beat, going as the first had).
+
+| cells | turns a beat, beats 2, 4, 6, 8, 10 | as the paper's ratio (turning over 2 Phi f), beat 10 |
+|---|---|---|
+| 12 | .., .., -0.044, -0.063, -0.068 | 0.18 |
+| 24 | -0.058, -0.337, -0.558, -0.655, -0.712 | 1.83 |
+| Li & Guo | 0.428 | 1.10 |
+
+The rotor does turn itself by its beating, the way round its pitch says; how fast is not told: ten times apart between the two grids,
+neither settled at ten beats, and the paper's between them. With no fluid (the section before): nothing in the mean at 12 cells
+(within 0.012 a beat over ten beats), -0.09 to -0.11 a beat at 24 cells from the fifth beat on, with the whole's moment of momentum
+kept to 0.3 %. So a part of what is read at 24 cells is the wing's own going round and not the air's; the two grids part in the dry
+run already, which is a sheet whose bending the coarser grid does not carry. Not a reading to hold the solver against, as it stands.
+Setting the rate it starts at still does not take (`spin3.turned` writes the body's rate after the batch has its own copy): both
+starts began at rest.
