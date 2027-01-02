@@ -23,6 +23,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evolve3 as v3                                                # noqa: E402
+import record3                                                      # noqa: E402
 import genome3 as g3                                                # noqa: E402
 import trial3 as t3                                                 # noqa: E402
 
@@ -62,7 +63,7 @@ def main(out, cells=12.0, names="hawkmoth@0:-1.5,bat@0:1.5,manta"):
     rows = [dict(name=n, aloft=q.get("aloft"), steer=q.get("steer"), speed=q.get("speed"), faster=(q.get("swum") or {}).get("faster"), veer=(q.get("swum") or {}).get("veer"),
                  **(dict(side=(q.get("whole") or {}).get("veer"), turn=(q.get("swum_whole") or {}).get("turn")) if whole else {})) for n, q in zip(names, T)]
     ok, why = verdict(rows)
-    Path(out).write_text(json.dumps(dict(rows=rows, passed=ok, why=why, read=t3.read_as(cells, None, b, backend=getattr(b, "name", "cpu"), made=t3.made()), seconds=time.time() - t0), default=float))
+    Path(out).write_text(json.dumps(dict(rows=rows, passed=ok, why=why, read=record3.read_as(cells, None, b, backend=getattr(b, "name", "cpu"), made=record3.made()), seconds=time.time() - t0), default=float))
     for r in rows:
         print(f"{r['name']:18s} aloft {r['aloft']}  steer {r['steer']!r}  speed {r['speed']}  faster {r['faster']!r}  veer {r['veer']!r}" + (f"  side {r['side']!r}  turn {r['turn']!r}" if whole else ""), flush=True)
     print(("passed: " if ok else "NOT passed: ") + why, flush=True)

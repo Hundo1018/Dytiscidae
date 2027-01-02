@@ -35,6 +35,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import design3 as d3                                                # noqa: E402
+import record3                                                      # noqa: E402
 import evaluate3 as e3                                              # noqa: E402
 import flow3 as f3                                                  # noqa: E402
 import machine3 as m3                                               # noqa: E402
@@ -342,7 +343,7 @@ if __name__ == "__main__":
             r = against(q)
             if r:
                 q["against"] = r
-            out.write_text(json.dumps(dict(got, made=t3.made())))
+            out.write_text(json.dumps(dict(got, made=record3.made())))
             print(name, (q["why"] + f"; run as it is, force {q['lift'][-1]:.3g}") if q.get("why") else "force off " + ", ".join(f"{v:.2%}" for v in q["force"]) + "; drives " + ", ".join(f"{v:+.2%}" for v in q["drives"]) + "; fluid " + ", ".join(f"{v:+.2%}" for v in q["fluid"]) + f"; {q['seconds'][0]:.0f} and {q['seconds'][1]:.0f} s", flush=True)
             if r:
                 print(f"   last beat, apart / the greatest of {r['nudges']} nudged wholes / of nudged halves: " + "; ".join(f"{w} {r[w]['apart'][-1]:.1e} / {r[w]['whole'][-1]:.1e} / {r[w]['half'][-1]:.1e}" for w in ("force", "drives", "fluid")) + f": {r['word']}", flush=True)

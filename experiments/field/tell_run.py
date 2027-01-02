@@ -127,9 +127,10 @@ if __name__ == "__main__":
         print(f"the stored flights read by the rule of 2026-12-27: aloft to the end as the rows have it {len(was)}, by the new rule {len(still)}; of those, sped up when sent and slowed when sent back {len(sure)}")
         print("  by start: aloft as the rows have it, by the new rule, and answering both ways; then the best of the last by the five numbers alone (round, how, lift/weight, swims m/s, most pitch in degrees)")
         import trial3 as t3
+        import worth3
         for n in dict.fromkeys(q["name"] for q in R):
             a, b, c = ([q for q in g if q["name"] == n] for g in (was, still, sure))
-            top = max(c, key=lambda q: t3.worth({f: q.get(f) for f in t3.FIVE}) or 0, default=None)
+            top = max(c, key=lambda q: worth3.worth({f: q.get(f) for f in worth3.FIVE}) or 0, default=None)
             print(f"    {n:10s} {len(a):4d} {len(b):4d} {len(c):4d}" + ("" if top is None else f"   round {top['round']} {top['how']}, L/W {top['lift_weight']:.2f}, swims {num(top.get('speed'), 2)}, pitch {np.degrees(top['flown']['pitch']):.0f}"))
     O = odd(R)
     print(f"readings to look at first: {len(O)}")

@@ -23,6 +23,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 import design3 as d3      # noqa: E402
+import record3            # noqa: E402
 import evaluate3 as e3    # noqa: E402
 import machine3 as m3                                               # noqa: E402
 import trial3 as t3       # noqa: E402
@@ -50,7 +51,7 @@ def turned(rate, cells=12.0, beats=16, b=None, name="rotor", say=False, looks=No
             out.append(float(np.mean(rates) * R.T[0] / (2 * np.pi)))
             if say:
                 print(f"dry, from {rate:.3f}: beat {n}: {out[-1]:+.4f} turns a beat", flush=True)
-        return dict(start=rate, turns=out, dry=True, read=t3.read_as(cells, None, b, beats=beats))
+        return dict(start=rate, turns=out, dry=True, read=record3.read_as(cells, None, b, beats=beats))
     for n in range(1, beats + 1):
         R.to(R.own(0, n))
         t, w = np.array(R.at, float), np.array([s[0][6] for s in R.stood], float)
@@ -61,7 +62,7 @@ def turned(rate, cells=12.0, beats=16, b=None, name="rotor", say=False, looks=No
     if looks:
         np.savez_compressed(looks, steps=np.array(R.at, np.float32), shape=np.array([q[:len(R.M[0]["sheets"])] for q in R.shape], np.float32), axis=np.asarray(ax, np.float32).ravel(), origin=np.asarray(o, np.float32).ravel(),
                             period=np.array([R.T[0]], np.float32), turns=np.array(out, np.float32), stood=np.array([q[0] for q in R.stood], np.float32))
-    return dict(start=rate, turns=out, flap=float(D.beat["air"]), cost=dict(nodes=float(R.B.fl.cells()), steps=int(R.B.fl.steps), seconds=time.time() - t0), read=t3.read_as(cells, t3.TIP, b, beats=beats))
+    return dict(start=rate, turns=out, flap=float(D.beat["air"]), cost=dict(nodes=float(R.B.fl.cells()), steps=int(R.B.fl.steps), seconds=time.time() - t0), read=record3.read_as(cells, t3.TIP, b, beats=beats))
 
 
 if __name__ == "__main__":

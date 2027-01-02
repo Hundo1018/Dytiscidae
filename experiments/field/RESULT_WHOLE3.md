@@ -199,7 +199,7 @@ much when its box's wall stands a cell nearer. Not looked into further; it is on
 flying fish's stand within `gap` of a point of their own image (the held points at the root among them) and are pushed while at rest, as they were
 when built whole; at 24 and 48 cells none of any start.
 
-**Every reading says which rule it was read under.** `trial3.CONTACT` is stamped on every row (`read.contact`), and `evolve3.stale` does not rank
+**Every reading says which rule it was read under.** `record3.CONTACT` is stamped on every row (`read.contact`), and `evolve3.stale` does not rank
 a row without it with rows that have it. The 22 rows of the noon check and everything older are such rows. For most starts the two rules differ by
 little at 48 cells (hawkmoth 0.3 % of force, alcid and dragonfly up to 0.02 %); for the butterfly by half its drives' power. Which is not known row by row,
 so none is carried over.

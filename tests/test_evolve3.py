@@ -24,6 +24,9 @@ sys.path.insert(0, str(ROOT / "experiments" / "field"))
 import math
 
 import design3 as d3                                                # noqa: E402
+import worth3                                                       # noqa: E402
+import settle3                                                      # noqa: E402
+import record3                                                      # noqa: E402
 import evolve3 as v3                                                # noqa: E402
 import genome3 as g3                                                # noqa: E402
 import trial3 as t3                                                 # noqa: E402
@@ -90,11 +93,11 @@ def test_a_machine_is_steered_only_by_what_it_does_because_it_was_told():
     check("the answer alone (a machine let go in air, which is sent while it still swings from that): the same for one that runs on as fast whatever it is told; nothing, still, for one that takes no notice; and what it did whatever it was told is told beside it",
           abs(t3.sent([0.0, 2.0, 0.0], T, weighed=False) - a) < 1e-12 and abs(t3.sent([0.0, 5.0, 3.0], T, weighed=False) - a) < 1e-12 and t3.sent([0.3, 2.0, 2.0], T, weighed=False) == 0.0
           and abs(t3.drifted([0.0, 2.0, 0.0], T) - a) < 1e-12 and t3.drifted([1.0, 2.0, 0.0], T) == 0.0, f"{t3.sent([0.0, 5.0, 3.0], T, weighed=False):.3f} g; drift {t3.drifted([0.0, 5.0, 3.0], T):.3f} g")
-    five = dict(zip(t3.FIVE, (1.5, 0.3, 0.5, 0.05, 1.0)))
-    plain, best, none, half = t3.worth(dict(five)), t3.worth(dict(five, aloft=1.0, steer=0.3)), t3.worth(dict(five, aloft=1.0, steer=None)), t3.worth(dict(five, aloft=0.5, steer=None))
+    five = dict(zip(worth3.FIVE, (1.5, 0.3, 0.5, 0.05, 1.0)))
+    plain, best, none, half = worth3.worth(dict(five)), worth3.worth(dict(five, aloft=1.0, steer=0.3)), worth3.worth(dict(five, aloft=1.0, steer=None)), worth3.worth(dict(five, aloft=0.5, steer=None))
     check("a design that was flown free counts for how long it stayed aloft and for how it was steered: steered beats aloft and not steered, which beats one that came down half way; "
           "what went against its sending counts as not steered, no less",
-          best > none > half > 0 and t3.worth(dict(five, aloft=1.0, steer=-0.2)) == none and t3.worth(dict(five, aloft=1.0, steer=0.6)) > best, f"{best:.3f} > {none:.3f} > {half:.3f}; unflown {plain:.3f}")
+          best > none > half > 0 and worth3.worth(dict(five, aloft=1.0, steer=-0.2)) == none and worth3.worth(dict(five, aloft=1.0, steer=0.6)) > best, f"{best:.3f} > {none:.3f} > {half:.3f}; unflown {plain:.3f}")
 
 
 def test_openings_are_counted_and_loose_pieces_taken_away():
@@ -115,12 +118,12 @@ def test_openings_are_counted_and_loose_pieces_taken_away():
 
 def test_one_number_of_five():
     good = dict(lift_weight=1.5, lift_watt=0.15, speed=0.5, metre=0.1, pull_weight=2.0)
-    w = t3.worth(good)
-    check("a number that could not be had leaves none", all(t3.worth({k: v for k, v in good.items() if k != q}) is None for q in good))
+    w = worth3.worth(good)
+    check("a number that could not be had leaves none", all(worth3.worth({k: v for k, v in good.items() if k != q}) is None for q in good))
     more = dict(lift_weight=1.6, lift_watt=0.16, speed=0.55, metre=0.09, pull_weight=2.1)
-    check("more of any is worth more", all(t3.worth(dict(good, **{k: more[k]})) > w for k in more))
+    check("more of any is worth more", all(worth3.worth(dict(good, **{k: more[k]})) > w for k in more))
     lame = dict(good, lift_weight=0.4, lift_watt=0.15 * 2.5)
-    check("0.4 of its weight at two and a half times the lift a watt is worth much less", t3.worth(lame) < 0.65 * w, f"{t3.worth(lame):.3f} for {w:.3f}")
+    check("0.4 of its weight at two and a half times the lift a watt is worth much less", worth3.worth(lame) < 0.65 * w, f"{worth3.worth(lame):.3f} for {w:.3f}")
     L = v3.logs(good)
     check("the search's own way of working it out is the same", abs(float(v3.worth_of(L)) - w) < 1e-12)
 
@@ -223,7 +226,7 @@ def test_the_search_reads_a_lift_that_has_settled():
     check("the search's own trial holds a design in air for eight beats and reads the last two, with the two before them to hold against: not the three it starts in",
           air == (8.0, 2.0) and air[0] - air[1] >= air[1] + 1, f"{air}")
     check("  and each part is run beat by beat until it stands still, for at least twice the beats a reading keeps, with all that was counted handed over to be kept",
-          set(seen.get("settle", {})) == {"air", "held", "swim"} and all(v[0] >= 2 * t3.KEEP and v[1] > v[0] for v in seen["settle"].values()) and callable(seen.get("looks")), f"{seen.get('settle')}")
+          set(seen.get("settle", {})) == {"air", "held", "swim"} and all(v[0] >= 2 * settle3.KEEP and v[1] > v[0] for v in seen["settle"].values()) and callable(seen.get("looks")), f"{seen.get('settle')}")
     check("  in water it is held and let swim for the trial's own beats, with a beat before the last of each to hold it against: not the shorter ones of the first search",
           seen["beats"] == t3.BEATS and seen["beats"]["held"][0] - seen["beats"]["held"][1] >= seen["beats"]["held"][1] and seen["beats"]["swim"][0] >= 2.0 and seen["beats"] != dict(v3.s3.SHORT, air=air), f"{seen['beats']}")
     old, _ = _run(["hawkmoth"], 2, 5)
@@ -239,7 +242,7 @@ def test_the_search_reads_a_lift_that_has_settled():
         went = "went on"
     finally:
         v3.t3.trial = was
-    now = dict(contact=v3.t3.CONTACT, told=v3.t3.TOLD, scales=v3.t3.SCALES, beats={k: list(v) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False, whole=v3.WHOLE if v3.STEER else False)
+    now = dict(contact=record3.CONTACT, told=settle3.TOLD, scales=worth3.SCALES, beats={k: list(v) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False, whole=v3.WHOLE if v3.STEER else False)
     check("a folder whose designs do not say what beats they were read over is not gone on with: nothing is tried, and the reason is told",
           "other beats" in went and not seen and v3.stale({}) and v3.stale(dict(read=dict(beats=dict(v3.s3.SHORT)))) and not v3.stale(dict(read=now)) and v3.stale(dict(read=dict(beats={k: list(v) for k, v in v3.BEATS.items()}))), went[:60])
     check("nor one read on another grid, with another step, or of a genome that tied stiffness to mass otherwise",
@@ -247,12 +250,12 @@ def test_the_search_reads_a_lift_that_has_settled():
     check("nor one read while a mirror kept sheets off by a law of its own (until 2026-12-28): a half machine read otherwise than the same one built whole",
           v3.stale(dict(read={k: v for k, v in now.items() if k != "contact"})) and v3.stale(dict(read=dict(now, contact="a mirror pushes what stands within half the gap"))))
     low = [0.9, 0.3, 0.12, 0.08, 0.05, 0.09, 0.06, 0.1, 0.04, 0.08, 0.07, 0.05]     # (a lift of a fourteenth of the weight that jumps about by half of itself, as the rotor start's did)
-    by_mean, by_weight = t3.told(low), t3.told(low, scale=1.0)
+    by_mean, by_weight = settle3.told(low), settle3.told(low, scale=1.0)
     check("a force near nought that stands still within a twentieth of the weight is a reading when its own mean is a bar it cannot pass, and says what it was held to; a large one that drifts is none either way",
           by_mean["settled"] is False and by_weight["settled"] is True and by_weight.get("held_to") == "the weight" and by_weight["value"] < 0.2
-          and t3.told((2 - 0.04 * np.arange(12)).tolist(), scale=1.0)["settled"] is False and not t3.enough(low), f"{by_weight['value']:.3f} +- {by_weight['error']:.3f}")
+          and settle3.told((2 - 0.04 * np.arange(12)).tolist(), scale=1.0)["settled"] is False and not settle3.enough(low), f"{by_weight['value']:.3f} +- {by_weight['error']:.3f}")
     under = [0.1040, 0.0895, 0.0871, 0.0868, 0.0855, 0.0862, 0.0858, 0.0864, 0.0859, 0.0862]        # (a lift of 0.85 of a weight of 0.1016 N that takes three beats to come down to it)
-    own, both = t3.told(under), t3.told(under, scale=0.1016)
+    own, both = settle3.told(under), settle3.told(under, scale=0.1016)
     check("and one that settles by its own mean is read as it was, its start cut where its own mean says: the weight is asked only where the mean fails",
           own["settled"] is True and own["since"] >= 1 and both == own and "held_to" not in both, f"since beat {own['since']}: {own['value']:.4f}")
     check("nor one whose flights were one flight sent one way and then the other (the second search, 2026-12-27), which read drifting as steering",
@@ -265,7 +268,7 @@ def test_the_search_reads_a_lift_that_has_settled():
     def twice(D, b, **k):                                           # every design a worth, by the order it stands in; the second call is the check
         calls.append(dict(k, n=len(D)))
         return [dict(read=dict(now), weight=1.0, wings=1e-4,
-                     air=dict(fine=True, force=[0.0, 0.0, 1.5]), **{f: 1.0 + 0.01 * j + (0.1 if k.get("tip", v3.TIP) != v3.TIP else 0.0) for f in t3.FIVE}, worth=0.5 + 0.001 * j, settled={}) for j in range(len(D))]
+                     air=dict(fine=True, force=[0.0, 0.0, 1.5]), **{f: 1.0 + 0.01 * j + (0.1 if k.get("tip", v3.TIP) != v3.TIP else 0.0) for f in worth3.FIVE}, worth=0.5 + 0.001 * j, settled={}) for j in range(len(D))]
     v3.t3.trial, cell, count = twice, v3.s3.cell, v3.g3.count
     v3.s3.cell, v3.g3.count = (lambda q, d: (0, 0, 1)), (lambda d: (0, 2))
     try:
@@ -337,10 +340,10 @@ def test_at_the_same_number_of_designs_it_beats_the_control():
     med, best = 0, 0
     for seed in (0, 1):
         S, _ = _run(["hawkmoth", "manta", "rotor"], 12, seed)
-        t3.set_by([])                                               # judged by one yardstick, the written halves: by the rows' own medians every design stands near a half
+        worth3.set_by([])                                               # judged by one yardstick, the written halves: by the rows' own medians every design stands near a half
         for k in S.kinds.values():                                  # and a fifth better means something else (2026-12-30; tools/search_fair.py: on eight landscapes the search
             for q in k.Q:                                           # is as far ahead of its control with its halves by the rows as with them written, 1.61 and 1.63 times)
-                t3.anew(q)
+                worth3.anew(q)
         r = v3.fair(S)["all"]
         med, best = med + (r["search"][0] > r["control"][0]), best + (r["search"][1] > r["control"][1])
         last = max(q["worth"] or 0 for k in S.kinds.values() for q in k.Q)
@@ -366,56 +369,56 @@ def test_the_lift_that_is_told_is_the_lower_of_the_last_beats_and_those_before()
         air = dict(fine=True, force=np.array([0.0, 0.0, now]), watt=4.0)
         if before is not None:
             air["before"] = [0.0, 0.0, before]
-        return t3.five(dict(weight=2.0, air=air))
+        return worth3.five(dict(weight=2.0, air=air))
     one, fell, rose, same = told(3.0), told(2.0, 3.0), told(3.0, 2.0), told(3.0, 2.9)
     check("read over its last beats alone, a design's lift is theirs and nothing is said of repeating", one["lift_weight"] == 1.5 and "repeats" not in one, f"{one['lift_weight']}")
     check("a lift that fell by a third from the beats before is no number: it is not told, the design has no worth, and it is said not to repeat", fell["lift_weight"] is None and fell["lift_watt"] is None and fell["worth"] is None and fell["repeats"] is False, f"{fell['lift_weight']}, repeats {fell.get('repeats')}")
     check("nor is one that rose by as much", rose["lift_weight"] is None and rose["repeats"] is False, f"{rose['lift_weight']}")
-    check(f"two that agree within {t3.REPEATS:.0%} repeat, and the lower is still the one told", same["repeats"] is True and abs(same["lift_weight"] - 1.45) < 1e-12, f"{same['lift_weight']}")
+    check(f"two that agree within {settle3.REPEATS:.0%} repeat, and the lower is still the one told", same["repeats"] is True and abs(same["lift_weight"] - 1.45) < 1e-12, f"{same['lift_weight']}")
     check("  whether each reading stood where the one before it did is told for the lift, and not at all where nothing was read before", fell["settled"] == dict(lift=False, pull=None, speed=None) and same["settled"]["lift"] is True and one["settled"] == dict(lift=None, pull=None, speed=None))
 
     def wet(pull, before, last, earlier):
         q = dict(weight=2.0, held=dict(fine=True, force=[pull, 0.0, 0.0], before=[before, 0.0, 0.0]), swim=dict(fine=True, pace=[0.5, 0.0, 0.0], watt=1.0, before=[last, 0.0, 0.0], earlier=[earlier, 0.0, 0.0]))
-        return t3.five(q)
+        return worth3.five(q)
     a, b = wet(4.0, 4.1, 0.50, 0.49), wet(4.0, 6.0, 0.50, 0.40)
     check("a pull and a speed within a twentieth of the beat before are settled and told; a pull that fell by a third and a speed still rising by a quarter are not, and are not told",
           a["settled"]["pull"] is True and a["settled"]["speed"] is True and a["pull_weight"] == 2.0 and a["speed"] == 0.5 and a["metre"] == 2.0 and b["settled"]["pull"] is False and b["settled"]["speed"] is False and b["pull_weight"] is None and b["speed"] is None and b["metre"] is None and a["settled"]["lift"] is None)
-    still, jumps = t3.told([1.8, 1.3, 1.1, 1.02, 1.0, 1.0, 1.01, 0.99, 1.0, 1.0, 1.0, 1.0]), t3.told([1.0, 1.6, 0.5, 1.4, 0.7, 1.3, 0.6, 1.5, 0.8, 1.2, 0.6, 1.4])
+    still, jumps = settle3.told([1.8, 1.3, 1.1, 1.02, 1.0, 1.0, 1.01, 0.99, 1.0, 1.0, 1.0, 1.0]), settle3.told([1.0, 1.6, 0.5, 1.4, 0.7, 1.3, 0.6, 1.5, 0.8, 1.2, 0.6, 1.4])
     check("a reading taken beat by beat that comes to rest is told from where it stands still, by its mean's lower bound, a little under it; one that drifts for ever is not settled, nor are three beats enough to say",
           still["settled"] is True and abs(still["value"] - 1.0) < 0.01 and 0.99 < still["low"] < still["value"]
-          and t3.told((2 - 0.04 * np.arange(12)).tolist())["settled"] is False and t3.told([1.0, 1.0, 1.0])["settled"] is None, f"{still['value']:.4f}, low {still['low']:.4f}")
+          and settle3.told((2 - 0.04 * np.arange(12)).tolist())["settled"] is False and settle3.told([1.0, 1.0, 1.0])["settled"] is None, f"{still['value']:.4f}, low {still['low']:.4f}")
     check("  one that jumps about its mean by a third and goes nowhere is read too, and pays for its scatter: its lower bound is a fifth under its mean (until 2026-12-29 it had no number)",
           jumps["settled"] is True and abs(jumps["value"] - 1.05) < 1e-9 and 0.78 < jumps["low"] / jumps["value"] < 0.83, f"{jumps['value']:.3f}, low {jumps['low']:.3f}")
-    q = t3.five(dict(weight=2.0, air=dict(fine=True, force=[0, 0, 3.0], watt=4.0, told=t3.told([4.0, 3.2, 3.0, 3.0, 3.02, 2.98, 3.0, 3.0, 3.0, 3.0])),
-                     held=dict(fine=True, force=[4.0, 0, 0], told=t3.told((6 - 0.2 * np.arange(10)).tolist())), swim=dict(fine=True, pace=[0.5, 0, 0], watt=1.0, told=t3.told([0.5] * 10))))
+    q = worth3.five(dict(weight=2.0, air=dict(fine=True, force=[0, 0, 3.0], watt=4.0, told=settle3.told([4.0, 3.2, 3.0, 3.0, 3.02, 2.98, 3.0, 3.0, 3.0, 3.0])),
+                     held=dict(fine=True, force=[4.0, 0, 0], told=settle3.told((6 - 0.2 * np.arange(10)).tolist())), swim=dict(fine=True, pace=[0.5, 0, 0], watt=1.0, told=settle3.told([0.5] * 10))))
     check("a part read beat by beat is told by what it settled at, its mean's lower bound; one that drifted to the end is no number and the design has no worth",
           q["settled"] == dict(lift=True, pull=False, speed=True) and 1.48 < q["lift_weight"] <= 1.5 and q["pull_weight"] is None and q["speed"] == 0.5 and q["worth"] is None and q["repeats"] is True, f"{q['lift_weight']}, {q['pull_weight']}, {q['speed']}")
-    check("  it may stop only once it has settled and run twice the beats it keeps", t3.enough([1.0] * (2 * t3.KEEP)) and not t3.enough([1.0] * (2 * t3.KEEP - 1)) and not t3.enough((2 - 0.04 * np.arange(12)).tolist()))
+    check("  it may stop only once it has settled and run twice the beats it keeps", settle3.enough([1.0] * (2 * settle3.KEEP)) and not settle3.enough([1.0] * (2 * settle3.KEEP - 1)) and not settle3.enough((2 - 0.04 * np.arange(12)).tolist()))
 
 
 
 def test_a_design_is_confirmed_only_if_two_grids_agree():
     a = dict(lift_weight=1.5, lift_watt=0.2, speed=0.3, metre=0.1, pull_weight=2.0, worth=0.4)
-    r = t3.settled(a, dict(a, lift_weight=1.5 * 1.099, metre=0.1 / 1.099))
+    r = worth3.settled(a, dict(a, lift_weight=1.5 * 1.099, metre=0.1 / 1.099))
     check("every number within a tenth of the coarser grid's, up or down: confirmed", r["ok"] and abs(r["off"]["lift_weight"] - 0.099) < 1e-9, f"{r['off']['lift_weight']:+.3f} and {r['off']['metre']:+.3f}")
-    check("one number off by more, either way: not", not t3.settled(a, dict(a, lift_weight=1.5 * 1.101))["ok"] and not t3.settled(a, dict(a, metre=0.1 / 1.101))["ok"])
-    r = t3.settled(a, dict(a, speed=None, metre=None, worth=None))
+    check("one number off by more, either way: not", not worth3.settled(a, dict(a, lift_weight=1.5 * 1.101))["ok"] and not worth3.settled(a, dict(a, metre=0.1 / 1.101))["ok"])
+    r = worth3.settled(a, dict(a, speed=None, metre=None, worth=None))
     check("a number that only one grid could give is a difference, not an agreement", not r["ok"] and r["lacking"] == ["speed", "metre", "worth"], f"lacking {r['lacking']}")
-    low = (t3.settled(a, dict(a, lift_weight=1.6))["lift"], t3.settled(a, dict(a, lift_weight=1.4))["lift"], t3.settled(a, dict(a, lift_weight=None))["lift"])
+    low = (worth3.settled(a, dict(a, lift_weight=1.6))["lift"], worth3.settled(a, dict(a, lift_weight=1.4))["lift"], worth3.settled(a, dict(a, lift_weight=None))["lift"])
     check("the lift to quote is that of the grid where it is lower, and none if a grid has none", low == (1.5, 1.4, None), f"{low}")
     dry = dict(a, speed=None, metre=None, worth=None)
-    check("one that neither grid gives is left out; a design with no number at all is not confirmed", t3.settled(dry, dry)["ok"] and not t3.settled({}, {})["ok"])
+    check("one that neither grid gives is left out; a design with no number at all is not confirmed", worth3.settled(dry, dry)["ok"] and not worth3.settled({}, {})["ok"])
     R = [dict(name="a", index=0, worth=0.2), dict(name="a", index=3, worth=0.5), dict(name="b", index=1, worth=None), dict(name="b", index=2, worth=0.1)]
     check("the gate takes of each start the design that is worth most", [(q["name"], q["index"]) for q in v3.bests(R)] == [("a", 3), ("b", 2)])
 
 
 def test_designs_that_have_been_to_the_waters_surface_are_ranked_with_the_sixth_number():
     def q(lift, **k):
-        d = dict(zip(t3.FIVE, (lift, 0.3, 0.5, 0.05, 1.0)))
-        return t3.six(dict(d, worth=t3.worth(d), held={}, **k))
+        d = dict(zip(worth3.FIVE, (lift, 0.3, 0.5, 0.05, 1.0)))
+        return worth3.six(dict(d, worth=worth3.worth(d), held={}, **k))
     a, b, c, e = q(2.0), q(1.0, leave=0.5), q(1.0, leave=0.0), q(1.0)
     check("a design that has not been to the surface has no sixth number and no worth with it", a["leave"] is None and a["all"] is None and e["all"] is None)
-    check("one that has been has both, the worth of six the geometric mean of what the six count", abs(b["all"] - float(np.exp(np.mean(np.log([t3.counts(k, b[k]) for k in t3.SIX]))))) < 1e-12 and b["all"] < 1, f"{b['all']:.3f}")
+    check("one that has been has both, the worth of six the geometric mean of what the six count", abs(b["all"] - float(np.exp(np.mean(np.log([worth3.counts(k, b[k]) for k in worth3.SIX]))))) < 1e-12 and b["all"] < 1, f"{b['all']:.3f}")
     check("one that came half way out stands before a better design that has not been there", v3.ranked(b) > v3.ranked(a) > 0, f"{v3.ranked(b):.3f} against {v3.ranked(a):.3f}")
     check("one that was there and left the water by nothing stands where one of the same worth that has not been there stands: no better", abs(v3.ranked(c) / v3.ranked(e) - 1) < 1e-9, f"{v3.ranked(c):.4f}, {v3.ranked(e):.4f}")
     check("a design that does not carry its own weight when held in air is not one to take to the surface; one that just does is", not t3.flies(q(0.99)) and t3.flies(q(1.0)) and not t3.flies({}))
@@ -425,18 +428,18 @@ def test_designs_that_have_been_to_the_waters_surface_are_ranked_with_the_sixth_
         r = t3.ashore([t3.begin("rotor")], [dict(air=dict(force=[0.0, 0.0, 1.0], watt=1.0), speed=0.3)], None)[0]
     finally:
         c3.leave = real
-    check("a machine that turns about its axis is not run at the surface, where nothing would turn it, and has no sixth number: not measured is not 0", r["leave"] is None and "turns" in r["why"] and t3.six(dict(q(2.0), leave=r["leave"]))["all"] is None, r["why"])
+    check("a machine that turns about its axis is not run at the surface, where nothing would turn it, and has no sixth number: not measured is not 0", r["leave"] is None and "turns" in r["why"] and worth3.six(dict(q(2.0), leave=r["leave"]))["all"] is None, r["why"])
     K = v3.Kind("alcid", 1)
     K.tell([("cma", np.zeros(K.G.n))] * 3, [q(2.0), q(1.5), q(1.0)], 0)
     check("a start none of whose designs has been to the surface ranks them by their worth of five", not K.ashore() and K.good(3) == [0, 1, 2], str(K.good(3)))
     K.Q[2].update(leave=0.5)
-    t3.six(K.Q[2])
+    worth3.six(K.Q[2])
     check("once one has been, it is ranked with its sixth number, before those that have not", K.ashore() and K.good(3) == [2, 0, 1], str(K.good(3)))
     from types import SimpleNamespace as N
     r = v3.fair(N(kinds=dict(a=N(Q=[dict(worth=0.3)], how=["control"]))))
     check("a start that has only its control yet has no median for the search, which is None; the table is made all the same (a round of two designs a start ended the run's report)",
           r["a"]["search"] is None and r["a"]["control"] == (0.3, 0.3) and r["all"]["search"] is None and r["all"]["n"] == 1)
-    five = {k: 1.0 for k in t3.FIVE}
+    five = {k: 1.0 for k in worth3.FIVE}
     h = v3.halved(N(kinds=dict(a=N(Q=[dict(five, worth=0.4, again=True), dict(five, worth=0.5, again=dict(five, worth=0.25)), dict(five, worth=0.3)]))))
     check("of the designs tried once more with half the step only those with a second reading are counted: a swim made once more with shorter steps is marked True and is none",
           h["designs"] == 1 and h["worth"]["median"] == 0.5 and h["lost"] == 0)
@@ -691,24 +694,24 @@ def test_a_swimmer_that_takes_no_notice_reads_nothing_and_one_that_is_told_does(
     boxed = N(B=N(fl=N(steps=0), ask=lambda *a: None), own=lambda d, k: int(100 * k), pace=lambda *a: np.array([0.1, 0.0, 0.02]), span=lambda *a: [], mark=lambda: N(back=lambda: None), to=lambda *a: None, jobs=[(J, "water")], cells=cells, T=np.array([100.0]))
     q = t3.swum(boxed, [0], 0, 1)[0]
     check("one that is run with more images than the one across y cannot go to a side in its box: no reading across, and along the one it has", q["veer"] is None and q["faster"] == 0.0, f"{J.kind}")
-    full = {k: t3.HALF[k] for k in t3.FIVE}
-    w = lambda **more: t3.worth(dict(full, **more))
-    check("what a swimmer was told counts in its worth: at what counts half it changes nothing, more is more", abs(w(faster=t3.HALF["faster"], veer=t3.HALF["veer"]) - w()) < 1e-12 and w(faster=4 * t3.HALF["faster"], veer=t3.HALF["veer"]) > w())
-    check("one that took no notice counts the least there, and is worth less than one that was never told; one that could not be read is not counted", w(faster=0.0, veer=0.0) < w(faster=t3.HALF["faster"]) < 1 and w(faster=0.0) < w() and w(faster=None, veer=None) == w())
-    now = dict(contact=v3.t3.CONTACT, told=v3.t3.TOLD, scales=v3.t3.SCALES, beats={k: list(map(float, v)) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False, whole=v3.WHOLE if v3.STEER else False)
+    full = {k: worth3.HALF[k] for k in worth3.FIVE}
+    w = lambda **more: worth3.worth(dict(full, **more))
+    check("what a swimmer was told counts in its worth: at what counts half it changes nothing, more is more", abs(w(faster=worth3.HALF["faster"], veer=worth3.HALF["veer"]) - w()) < 1e-12 and w(faster=4 * worth3.HALF["faster"], veer=worth3.HALF["veer"]) > w())
+    check("one that took no notice counts the least there, and is worth less than one that was never told; one that could not be read is not counted", w(faster=0.0, veer=0.0) < w(faster=worth3.HALF["faster"]) < 1 and w(faster=0.0) < w() and w(faster=None, veer=None) == w())
+    now = dict(contact=record3.CONTACT, told=settle3.TOLD, scales=worth3.SCALES, beats={k: list(map(float, v)) for k, v in v3.BEATS.items()}, settle={k: list(map(float, v)) for k, v in v3.SETTLE.items()}, cells=float(v3.CELLS), tip=float(v3.TIP), thin=g3.THIN, steer=v3.STEERED if v3.STEER else False, swum=v3.SWUM if v3.STEER else False, whole=v3.WHOLE if v3.STEER else False)
     check("rows of designs that were not told while they swam are not ranked with rows of ones that were", not v3.stale(dict(read=now)) and (not v3.STEER or v3.stale(dict(read={k: v for k, v in now.items() if k != "swum"}))))
     check("nor are rows of designs of which none was run built whole ranked with rows of ones that were", not v3.STEER or not v3.WHOLE or v3.stale(dict(read={k: v for k, v in now.items() if k != "whole"})))
-    sided = lambda **more: t3.worth(dict(full, aloft=t3.HALF["aloft"], steer=t3.HALF["steer"], sided=True, **more))
+    sided = lambda **more: worth3.worth(dict(full, aloft=worth3.HALF["aloft"], steer=worth3.HALF["steer"], sided=True, **more))
     check("what a design with two sides did built whole counts in its worth: the side it went to in air at what counts half changes nothing and more is more; one that fell or has no hold on its roll counts the least there, and less than one that was not to be run whole",
-          abs(sided(side=t3.HALF["side"]) - w(aloft=t3.HALF["aloft"], steer=t3.HALF["steer"])) < 1e-12 and sided(side=4 * t3.HALF["side"]) > sided(side=t3.HALF["side"]) > sided(side=None) and sided(side=None) < w(aloft=t3.HALF["aloft"], steer=t3.HALF["steer"])
+          abs(sided(side=worth3.HALF["side"]) - w(aloft=worth3.HALF["aloft"], steer=worth3.HALF["steer"])) < 1e-12 and sided(side=4 * worth3.HALF["side"]) > sided(side=worth3.HALF["side"]) > sided(side=None) and sided(side=None) < w(aloft=worth3.HALF["aloft"], steer=worth3.HALF["steer"])
           and abs(sided(side=None) - sided(side=0.0)) < 1e-12)
     check("  and in water what it did with its sides told apart: at what counts half nothing, more is more, one that took no notice the least; one that could not be read is not counted, nor is either for a design that has no sides",
-          abs(sided(side=t3.HALF["side"], turn=t3.HALF["turn"]) - sided(side=t3.HALF["side"])) < 1e-12 and sided(side=t3.HALF["side"], turn=4 * t3.HALF["turn"]) > sided(side=t3.HALF["side"]) > sided(side=t3.HALF["side"], turn=0.0)
-          and sided(side=t3.HALF["side"], turn=None) == sided(side=t3.HALF["side"]) and w(aloft=t3.HALF["aloft"], steer=t3.HALF["steer"], side=9.0, turn=9.0) == w(aloft=t3.HALF["aloft"], steer=t3.HALF["steer"]))
+          abs(sided(side=worth3.HALF["side"], turn=worth3.HALF["turn"]) - sided(side=worth3.HALF["side"])) < 1e-12 and sided(side=worth3.HALF["side"], turn=4 * worth3.HALF["turn"]) > sided(side=worth3.HALF["side"]) > sided(side=worth3.HALF["side"], turn=0.0)
+          and sided(side=worth3.HALF["side"], turn=None) == sided(side=worth3.HALF["side"]) and w(aloft=worth3.HALF["aloft"], steer=worth3.HALF["steer"], side=9.0, turn=9.0) == w(aloft=worth3.HALF["aloft"], steer=worth3.HALF["steer"]))
     row = dict(flown=dict(aloft=1.0, steer=0.05), whole=dict(aloft=0.4, veer=None), swum=dict(faster=0.002, veer=0.001), swum_whole=dict(turn=0.003))
-    got = t3.five(dict(row, weight=1.0, sided=True))
+    got = worth3.five(dict(row, weight=1.0, sided=True))
     check("a design that fell built whole is aloft only as long as that, whatever its half did against its mirror; its side and its turn are what the whole machine read",
-          got["aloft"] == 0.4 and got["side"] is None and got["turn"] == 0.003 and t3.five(dict(row, weight=1.0, whole=dict(aloft=1.0, veer=0.07), sided=True))["side"] == 0.07, f"aloft {got['aloft']}, side {got['side']}, turn {got['turn']}")
+          got["aloft"] == 0.4 and got["side"] is None and got["turn"] == 0.003 and worth3.five(dict(row, weight=1.0, whole=dict(aloft=1.0, veer=0.07), sided=True))["side"] == 0.07, f"aloft {got['aloft']}, side {got['side']}, turn {got['turn']}")
     check("the machines of a batch that are run once more built whole come half at a time, one alone by itself, and where there is none nothing is built",
           t3.in_two([]) == [] and t3.in_two([3]) == [[3]] and t3.in_two([0, 2, 5]) == [[0, 2], [5]] and t3.in_two(range(4)) == [[0, 1], [2, 3]])
     import deaf3
@@ -723,12 +726,12 @@ def test_a_swimmer_that_takes_no_notice_reads_nothing_and_one_that_is_told_does(
 
 
 def test_a_worth_has_a_band_and_the_best_is_a_group():
-    """`trial3.high` and `evolve3.leading`: what a design's beats scatter by goes with its worth, and what is found is who cannot be told from the best."""
+    """`worth3.high` and `evolve3.leading`: what a design's beats scatter by goes with its worth, and what is found is who cannot be told from the best."""
     def trial(lift, error, pull=0.12, speed=0.3):
         told = lambda v, e: dict(value=v, error=e, settled=True, since=1, beats=10, drift=0.0, why=None)
         q = dict(weight=0.1, air=dict(fine=True, watt=3.0, force=[0, 0, lift], told=told(lift, error)), held=dict(fine=True, watt=3.0, force=[pull, 0, 0], told=told(pull, 0.01 * pull)),
                  swim=dict(fine=True, watt=0.05, pace=[speed, 0, 0], told=told(speed, 0.01 * speed)))
-        return t3.five(q)
+        return worth3.five(q)
     a, b, c = trial(0.110, 0.001), trial(0.108, 0.004), trial(0.090, 0.001)
     check("the worth is read a standard error low and its band's top a standard error high; a wider scatter is a wider band",
           a["worth"] < a["worth_high"] and (b["worth_high"] - b["worth"]) > 2 * (a["worth_high"] - a["worth"]) and abs(a["lift_weight"] - 1.09) < 1e-9, f"{a['worth']:.4f} .. {a['worth_high']:.4f}; {b['worth']:.4f} .. {b['worth_high']:.4f}")
@@ -740,7 +743,7 @@ def test_a_worth_has_a_band_and_the_best_is_a_group():
           [i for i, _ in v3.leading([c, bare, a])] == [2] and [i for i, _ in v3.leading([dict(worth=None), a])] == [1] and v3.leading([dict(worth=None)]) == [])
     q = trial(0.110, 0.001)
     del q["held"]["told"]
-    check("a part that was not read beat by beat gives no band: None", t3.five(q)["worth_high"] is None and t3.high(dict(worth=None)) is None)
+    check("a part that was not read beat by beat gives no band: None", worth3.five(q)["worth_high"] is None and worth3.high(dict(worth=None)) is None)
 
 
 def test_a_starts_best_is_read_once_more_and_what_a_reading_scatters_by_is_measured():
@@ -788,28 +791,28 @@ def test_a_starts_best_is_read_once_more_and_what_a_reading_scatters_by_is_measu
 
 
 def test_what_a_number_counts_half_at_comes_from_the_rows_read():
-    """`trial3.set_by`, `anew`, `Search.rescale` (2026-12-30): the halves that are not the world's are the medians of the rows read so far."""
-    rows = [dict({k: 1.0 for k in t3.FIVE}, lift_watt=v, speed=2.0 * v, metre=3.0 * v) for v in (0.01, 0.02, 0.04, 0.08, 0.16)]
+    """`worth3.set_by`, `anew`, `Search.rescale` (2026-12-30): the halves that are not the world's are the medians of the rows read so far."""
+    rows = [dict({k: 1.0 for k in worth3.FIVE}, lift_watt=v, speed=2.0 * v, metre=3.0 * v) for v in (0.01, 0.02, 0.04, 0.08, 0.16)]
     rows += [dict(lift_weight=1.0, lift_watt=None, speed=0.0)]      # a row without the number, or with nothing of it, says nothing of what designs usually have
-    was = {k: t3.half(k) for k in t3.HALF}
-    now = t3.set_by(rows)
+    was = {k: worth3.half(k) for k in worth3.HALF}
+    now = worth3.set_by(rows)
     check("the median of the rows that have the number above nothing; the four of the world stand as written whatever the rows say",
-          now == dict(lift_watt=0.04, speed=0.08, metre=0.12) and all(t3.half(k) == t3.HALF[k] for k in ("lift_weight", "pull_weight", "aloft", "leave")) and t3.half("steer") == was["steer"], str(now))
+          now == dict(lift_watt=0.04, speed=0.08, metre=0.12) and all(worth3.half(k) == worth3.HALF[k] for k in ("lift_weight", "pull_weight", "aloft", "leave")) and worth3.half("steer") == was["steer"], str(now))
     for q in rows[:5]:
-        t3.anew(q)
+        worth3.anew(q)
     w = [q["worth"] for q in rows[:5]]
-    full = lambda **k: t3.worth(dict({f: t3.half(f) for f in t3.FIVE}, **k))
+    full = lambda **k: worth3.worth(dict({f: worth3.half(f) for f in worth3.FIVE}, **k))
     check("a row at the medians counts a half in each, and a second reading is given its worth by the same halves",
-          abs(t3.counts("lift_watt", 0.04) - 0.5) < 1e-12 and abs(t3.counts("metre", 0.12) - 0.5) < 1e-12 and abs(full() - 0.5) < 1e-12
-          and t3.anew(dict(rows[2], second=dict(lift_watt=0.08, worth=0.1)))["second"]["worth"] > rows[2]["worth"], f"{[round(v, 3) for v in w]}")
-    t3.set_by([])
-    check("with no rows read the written halves stand again", all(t3.half(k) == t3.HALF[k] for k in t3.HALF) and not t3.NOW)
+          abs(worth3.counts("lift_watt", 0.04) - 0.5) < 1e-12 and abs(worth3.counts("metre", 0.12) - 0.5) < 1e-12 and abs(full() - 0.5) < 1e-12
+          and worth3.anew(dict(rows[2], second=dict(lift_watt=0.08, worth=0.1)))["second"]["worth"] > rows[2]["worth"], f"{[round(v, 3) for v in w]}")
+    worth3.set_by([])
+    check("with no rows read the written halves stand again", all(worth3.half(k) == worth3.HALF[k] for k in worth3.HALF) and not worth3.NOW)
     S, _ = _run(["hawkmoth"], 2, 5)
     k = S.kinds["hawkmoth"]
-    got = t3.scales([q for q in k.Q])
+    got = worth3.scales([q for q in k.Q])
     check("a search sets them from its rows before a round and again with the round's, keeps what each round's were, and every row's worth is by the last",
-          set(S.scales) == {"0", "1"} and S.scales["1"] == got == dict(t3.NOW) and all(q["worth"] is None or abs(q["worth"] - t3.worth(q)) < 1e-12 for q in k.Q), f"{ {a: round(b, 4) for a, b in got.items()} }")
-    t3.set_by([])
+          set(S.scales) == {"0", "1"} and S.scales["1"] == got == dict(worth3.NOW) and all(q["worth"] is None or abs(q["worth"] - worth3.worth(q)) < 1e-12 for q in k.Q), f"{ {a: round(b, 4) for a, b in got.items()} }")
+    worth3.set_by([])
 
 
 def test_a_search_ends_when_no_start_gains_beyond_what_readings_differ_by():
@@ -848,7 +851,7 @@ def main() -> int:
     for name, f in list(globals().items()):
         if name.startswith("test_") and callable(f):
             print(f"\n{name[5:].replace('_', ' ')}")
-            t3.set_by([])                                           # (what a search before it set its halves by is not this test's)
+            worth3.set_by([])                                           # (what a search before it set its halves by is not this test's)
             f()
     print()
     if FAILURES:

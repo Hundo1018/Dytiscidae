@@ -8,7 +8,7 @@
     python experiments/field/measure3.py tell [bests=BESTS.json] [settle=SETTLE.json] [cap=CAP.json+MORE.json] [clock=CLOCK.json]   # the bars, from what was written
 
 Three things were repaired on 2026-12-23: the sheets' elastic force is the slope of an energy (`flow3.h`, `carry`), every machine is read on
-its own beats (`evaluate3.Run.span`), and a design counts as confirmed only if two grids agree (`trial3.settled`).  Later that day the
+its own beats (`evaluate3.Run.span`), and a design counts as confirmed only if two grids agree (`worth3.settled`).  Later that day the
 sheets' solver was given the inverse of its matrix at rest (`machine3.Sheet.inverse`), so that it ends its step however stiff a point is.
 """
 from __future__ import annotations
@@ -22,6 +22,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evolve3 as v3                                                # noqa: E402
+import worth3                                                       # noqa: E402
 import first3 as s3                                                 # noqa: E402
 import machine3 as m3                                               # noqa: E402
 import trial3 as t3                                                 # noqa: E402
@@ -39,7 +40,7 @@ def balance(q):
 
 def short(q):
     """What of a trial the tables need."""
-    return dict({k: q.get(k) for k in (*t3.FIVE, "worth", "weight", "cells_a_step", "too_fast")}, balance=balance(q),
+    return dict({k: q.get(k) for k in (*worth3.FIVE, "worth", "weight", "cells_a_step", "too_fast")}, balance=balance(q),
                 booked={p: (q[p]["watt"] / q[p]["flow"] if q.get(p) and q[p].get("flow") else None) for p in ("air", "held", "swim")},
                 solver={p: (q[p].get("solver") if q.get(p) else None) for p in ("air", "held", "swim")}, fine={p: bool(q.get(p, {}).get("fine")) for p in ("air", "held", "swim")})
 
@@ -50,7 +51,7 @@ def bests(S, b, old, cells=72.0, alone="dragonfly"):
     R = v3.bests(old)
     D = [S.kinds[q["name"]].G.make(S.kinds[q["name"]].X[q["index"]]) for q in R]
     T = t3.trial(D, b, cells=cells, most=24, say=True, beats=t3.SURE)
-    out = [dict(name=q["name"], index=q["index"], start=bool(q.get("start")), cells=cells, was={k: q.get(k) for k in (*t3.FIVE, "worth")}, **f) for q, f in zip(R, T)]
+    out = [dict(name=q["name"], index=q["index"], start=bool(q.get("start")), cells=cells, was={k: q.get(k) for k in (*worth3.FIVE, "worth")}, **f) for q, f in zip(R, T)]
     k = next((i for i, q in enumerate(R) if q["name"] == alone), None)
     if k is not None:
         out.append(dict(name=alone, index=R[k]["index"], start=bool(R[k].get("start")), cells=cells, alone=True, **t3.trial([D[k]], b, cells=cells, say=True, beats=t3.SURE)[0]))
@@ -66,7 +67,7 @@ def room(S, b, old, cells=72.0, below=0.4):
     short = lambda q: {k: q.get(k) for k in ("lift_weight", "lift_watt", "repeats")}
     a = t3.trial(D, b, cells=cells, most=24, say=True, beats=t3.SURE, parts=("air",))
     c = t3.trial(D, b, cells=cells, most=24, say=True, beats=t3.SURE, parts=("air",), room=((0.08, 0.08, 0.08 + below), (0.08, 0.08, 0.08)))
-    return [dict(name=q["name"], index=q["index"], cells=cells, below=below, **short(t3.five(dict(x))), more=short(t3.five(dict(y)))) for q, x, y in zip(R, a, c)]
+    return [dict(name=q["name"], index=q["index"], cells=cells, below=below, **short(worth3.five(dict(x))), more=short(worth3.five(dict(y)))) for q, x, y in zip(R, a, c)]
 
 
 CLOCKED = dict(chosen=("as it is", {}), inverse=("the inverse for every sheet", dict(pre=True)), own=("each point's own part, to 1e-4", dict(pre=False)),
@@ -147,7 +148,7 @@ ROOMY = 0.03                                                        # by how muc
 
 
 def tell_room(r):
-    """Bar 12: a design whose lift repeats from one pair of beats to the next (`trial3.five`) reads the same in a larger finest box."""
+    """Bar 12: a design whose lift repeats from one pair of beats to the next (`worth3.five`) reads the same in a larger finest box."""
     yes = lambda q: {True: "repeats", False: "does NOT repeat", None: "?"}[q.get("repeats")]
     bad, n = [], 0
     for q in r:
@@ -183,7 +184,7 @@ def told(R, pc, nu):
     print(f"{len(batch)} designs at {batch[0]['cells']:.0f} cells, the five numbers now and (as they were read before the repairs), then what the drives spend net and booked over what the fluid gets, in air, held, swimming; solver steps")
     for q in sorted(batch, key=lambda q: -(q.get("worth") or 0)):
         s = short(q)
-        print(f"  {q['name']:11s} #{q['index']:<4d} " + " ".join(f"{k} {nu(q.get(k), '.4g')} ({nu(q['was'].get(k), '.4g')})" for k in (*t3.FIVE, "worth"))
+        print(f"  {q['name']:11s} #{q['index']:<4d} " + " ".join(f"{k} {nu(q.get(k), '.4g')} ({nu(q['was'].get(k), '.4g')})" for k in (*worth3.FIVE, "worth"))
               + " | net " + " ".join(nu(s["balance"][p], "5.2f") for p in s["balance"]) + " | booked " + " ".join(nu(s["booked"][p], "5.2f") for p in s["booked"]) + " | solver " + " ".join(nu(s["solver"][p], "4.0f") for p in s["solver"]), flush=True)
     for part in ("air", "held"):
         v = [(q["name"], balance(q)[part]) for q in batch if q.get(part, {}).get("fine") and balance(q)[part] is not None]
@@ -220,18 +221,18 @@ def tell(R=None, G=None, C=None):
         print(f"bar 5, the cap on a point's bending stiffness: each start capped at 500 and held at {HELD[0]:.0f} alone (free), on each grid")
         for q in C:
             s = short(q)
-            print(f"  {q['name']:10s} {q['cells']:3.0f} cells {q['cap']:6s} " + " ".join(f"{k} {nu(q.get(k), '.4g')}" for k in (*t3.FIVE, "worth")) + " | net " + " ".join(nu(s["balance"][p], "5.2f") for p in s["balance"])
+            print(f"  {q['name']:10s} {q['cells']:3.0f} cells {q['cap']:6s} " + " ".join(f"{k} {nu(q.get(k), '.4g')}" for k in (*worth3.FIVE, "worth")) + " | net " + " ".join(nu(s["balance"][p], "5.2f") for p in s["balance"])
                   + " | booked " + " ".join(nu(s["booked"][p], "5.2f") for p in s["booked"]) + " | solver " + " ".join(nu(s["solver"][p], "4.0f") for p in s["solver"]), flush=True)
         for n in dict.fromkeys(q["name"] for q in C):
             free = sorted((q for q in C if q["name"] == n and q["cap"] == "free"), key=lambda q: q["cells"])
             if not free:                                            # (capped alone, as when the two are run one after the other: nothing to say yet)
                 continue
             a = all(balance(q)[p] is not None and BALANCE[0] <= balance(q)[p] <= BALANCE[1] for q in free for p in ("air", "held"))
-            g = t3.settled({k: free[0].get(k) for k in ("lift_weight", "pull_weight")}, {k: free[-1].get(k) for k in ("lift_weight", "pull_weight")})
+            g = worth3.settled({k: free[0].get(k) for k in ("lift_weight", "pull_weight")}, {k: free[-1].get(k) for k in ("lift_weight", "pull_weight")})
             c = all(q[p].get("solver") is not None and q[p]["solver"] <= SOLVED for q in free for p in ("air", "held") if q.get(p))
             both = len(free) > 1
             capped = {q["cells"]: q for q in C if q["name"] == n and q["cap"] == "capped"}
-            moved = ", ".join(f"{k} {pc(None if q.get(k) is None or capped[q['cells']].get(k) is None else q[k] / capped[q['cells']][k] - 1)}" for q in free[:1] if q["cells"] in capped for k in t3.FIVE)
+            moved = ", ".join(f"{k} {pc(None if q.get(k) is None or capped[q['cells']].get(k) is None else q[k] / capped[q['cells']][k] - 1)}" for q in free[:1] if q["cells"] in capped for k in worth3.FIVE)
             print(f"  {n} without the cap of 500: (a) energy {'kept' if a else 'NOT kept'}; (b) " + (f"{free[0]['cells']:.0f} against {free[-1]['cells']:.0f} cells {'agree' if g['ok'] else 'DIFFER'} (lift {pc(g['off']['lift_weight'])}, pull {pc(g['off']['pull_weight'])})" if both else "one grid only")
                   + f"; (c) the solver {'ends by itself' if c else 'DOES NOT END'} -> the cap {'can go' if a and (g['ok'] or not both) and c else 'stays'}; against capped at {free[0]['cells']:.0f} cells: {moved}")
             missed += not (a and (g["ok"] or not both) and c)
