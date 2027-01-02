@@ -54,6 +54,7 @@ def main() -> int:
     import design3 as d3
     import starts3d as S
     view = all(d3.HOW[n] is d["drive"] and "stroke" not in d for n, d in S.STARTS.items())
+    view = view and all({"shells", "drive", "measured", "table", "body"} <= set(d) and d3.start(n).name == n for n, d in S.STARTS.items())      # every entry is whole and builds
     was, first = S.told("hawkmoth"), d3.fitted("hawkmoth")
     q = S.STARTS["hawkmoth"]["drive"]["strokes"]["air"][0]
     q["flap"] += 1                                                  # the table is changed: what was set in the flow for the old one is not this start's

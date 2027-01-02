@@ -310,11 +310,11 @@ def _starts():
                ("扭轉", "3/4 翼展處最大 30 度", "M", "fish"), ("動作", "弦向行進波，波數 2.23（每體長）", "M", "fish"), ("拍幅", "翼尖上下行程 1.10 個體長，換成 66 度", "M", "menzer"), ("效率", "0.89（原文的計算）", "M", "fish")])
     # 11 ------------------------------------------------------------ flaps up and down and turns round
     ell = lambda s: 0.278 * 4 / np.pi * np.sqrt(np.clip(1 - (2 * np.asarray(s, float) - 1) ** 2, 0, 1))
+    # (until 2026-12-30: turn=1.10 and no pitch.  Li & Guo's wing stands 20 degrees to the level going down and 60 going up, where this one stood 40 both ways.  RESULT_SPIN3.md)
     out["rotor"] = dict(zh="拍動旋翼", kind="machine", symmetry="half turn",
         shells=[shell(*about_axis(ell, 0.25), camber=ZERO2, twist=ZERO1, mass=thinning(1.0, 0.5, 4.0, 0.08), pitch=20, y=0.06)],
         measured=dict(f=10.0, plane=90, turning=1.10),                 # turning: the rate of turning over 2 Phi f (Li & Guo), which is 0.428 of a turn a beat at a flap of 70 degrees; not turns a beat
-        drive=dict(kind="half-turn", frame=20, turn=0.428, ratio=8, power=1, strokes=_same(dict(flap=70, feather=40, pitch=20))),
-        # (until 2026-12-30: turn=1.10 and no pitch.  Li & Guo's wing stands 20 degrees to the level going down and 60 going up, where this one stood 40 both ways.  RESULT_SPIN3.md), length=98.0, body=(0.05, 0.05, 0.12), mass=None,
+        drive=dict(kind="half-turn", frame=20, turn=0.428, ratio=8, power=1, strokes=_same(dict(flap=70, feather=40, pitch=20))), length=98.0, body=(0.05, 0.05, 0.12), mass=None,
         table=[("外形", "橢圓翼，翼長 98 mm，翼長除以平均弦 3.6", "M", "liguo"), ("靜止時的彎度", "0（原文的計算沒有提到彎度）", "A", None), ("動作", "10 Hz、上下拍 70 度；下拍俯仰 −20 度、上拍 60 度；一拍內自轉速度比 1.10；雷諾數 2,500", "M", "liguo"),
                ("厚度與剛度", "前緣硬、後緣軟", "A", None)])
     return out
