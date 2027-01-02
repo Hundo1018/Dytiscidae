@@ -22,6 +22,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import evolve3 as ev                                                # noqa: E402
+import record3                                                      # noqa: E402
 import trial3 as t3                                                 # noqa: E402
 
 
@@ -43,7 +44,7 @@ def main(out, name, cells=12.0, hovers=(10, 14), holds=(3.0, 7.0), leans=(None,)
             rows.append(dict(name=name, cells=cells, hover=int(hover), hold=float(hold), lean=None, band=t3.FLOWN["band"], send=t3.FLOWN["send"], heed=float(heed), looks=n,
                              steer=f.get("steer"), drifts=f.get("drifts"), aloft=f.get("aloft"), paces=p, trim=f.get("trim"), tried=f.get("tried"), lifted=f.get("lifted"), gains=f.get("gains"), pitches=f.get("pitches"),
                              answer=None if not p else 0.5 * (p[1] - p[2]), drift=None if not p else 0.5 * (p[1] + p[2]) - p[0], lift=q.get("lift_weight"), weight=q.get("weight"),
-                             force=(q.get("air") or {}).get("force"), told=(q.get("air") or {}).get("told"), made=t3.made()))
+                             force=(q.get("air") or {}).get("force"), told=(q.get("air") or {}).get("told"), made=record3.made()))
             Path(out).write_text(json.dumps(rows, default=lambda v: np.asarray(v).tolist()))
             r = rows[-1]
             num = lambda v: "none" if v is None else f"{v:+.4f}"

@@ -1,9 +1,9 @@
-"""How far the ranking of an archive turns on the half-points and steepnesses of the worth, which were typed (`trial3.HALF`, `trial3.STEEP`).
+"""How far the ranking of an archive turns on the half-points and steepnesses of the worth, which were typed (`worth3.HALF`, `worth3.STEEP`).
 
     python experiments/field/sense3.py DIR [draws=500] [by=1.5] [seed=0]
 
 Every half-point and every steepness is multiplied by a factor drawn evenly in its logarithm between 1/by and by, all ten at once, ``draws``
-times; the stored five numbers are counted again each time (`trial3.worth`).  Told for every start: how often the design that is its best
+times; the stored five numbers are counted again each time (`worth3.worth`).  Told for every start: how often the design that is its best
 now stays its best, how many different designs become its best, and the rank correlation of all its designs' worths with the worths as
 they are.  Nothing is run: the numbers are the folder's own, read as it read them (docs/AUDIT_READINGS_2612.md says how that was).
 """
@@ -16,21 +16,22 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evolve3 as v3                                                # noqa: E402
+import worth3                                                       # noqa: E402
 import trial3 as t3                                                 # noqa: E402
 
 
 def turn(S, draws=500, by=1.5, seed=0):
     """{start: dict(designs, stays, bests, rank)} and the same under "all" for the best over every start."""
     from scipy.stats import spearmanr
-    r, half, steep = np.random.default_rng(seed), dict(t3.HALF), dict(t3.STEEP)
-    rows = {n: [q for q in k.Q if q.get("worth") is not None and all(q.get(f) is not None for f in t3.FIVE)] for n, k in S.kinds.items()}
+    r, half, steep = np.random.default_rng(seed), dict(worth3.HALF), dict(worth3.STEEP)
+    rows = {n: [q for q in k.Q if q.get("worth") is not None and all(q.get(f) is not None for f in worth3.FIVE)] for n, k in S.kinds.items()}
     rows = {n: v for n, v in rows.items() if len(v) >= 3}
-    V = {n: np.array([[q[f] for f in t3.FIVE] for q in v], float) for n, v in rows.items()}
+    V = {n: np.array([[q[f] for f in worth3.FIVE] for q in v], float) for n, v in rows.items()}
 
     def worths(X, h, s):
         x = np.clip(np.maximum(X, 1e-9) / h, 1e-9, 1e9) ** s
         return np.exp(np.log(np.maximum(x / (1 + x), 1e-9)).mean(1))
-    h0, s0 = (np.array([d[f] for f in t3.FIVE]) for d in (half, steep))
+    h0, s0 = (np.array([d[f] for f in worth3.FIVE]) for d in (half, steep))
     now = {n: worths(X, h0, s0) for n, X in V.items()}
     best = {n: int(w.argmax()) for n, w in now.items()}
     lead = max(now, key=lambda n: now[n].max())

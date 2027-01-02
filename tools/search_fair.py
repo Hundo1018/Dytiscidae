@@ -4,16 +4,17 @@ import sys, io, contextlib, numpy as np
 sys.path.insert(0, "tests"); sys.path.insert(0, "experiments/field"); sys.path.insert(0, ".")
 import test_evolve3 as T
 import evolve3 as v3, trial3 as t3
+import worth3
 seeds = range(int(sys.argv[1]))
 for mode in (True, False):
     med = best = 0; ratio = []
     for seed in seeds:
-        t3.BY_ROWS = mode; t3.set_by([])
+        worth3.BY_ROWS = mode; worth3.set_by([])
         with contextlib.redirect_stdout(io.StringIO()):
             S, _ = T._run(["hawkmoth", "manta", "rotor"], 12, seed)
-        t3.BY_ROWS = False; t3.set_by([])                             # one yardstick for both: the written halves
+        worth3.BY_ROWS = False; worth3.set_by([])                             # one yardstick for both: the written halves
         for k in S.kinds.values():
-            for q in k.Q: t3.anew(q)
+            for q in k.Q: worth3.anew(q)
         r = v3.fair(S)["all"]
         med += r["search"][0] > r["control"][0]; best += r["search"][1] > r["control"][1]
         ratio.append(max(q["worth"] or 0 for k in S.kinds.values() for q in k.Q) / r["control"][1])

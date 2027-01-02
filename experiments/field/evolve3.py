@@ -34,6 +34,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import design3 as d3                                                # noqa: E402
+import worth3                                                       # noqa: E402
+import settle3                                                      # noqa: E402
+import record3                                                      # noqa: E402
 import first3 as s3                                                 # noqa: E402
 import genome3 as g3                                                # noqa: E402
 import trial3 as t3                                                 # noqa: E402
@@ -49,8 +52,8 @@ FEW = 160                                                           # designs of
 BEATS = dict(t3.BEATS)                                              # the beats of the search's own trial are the trial's own, in air and in water, since 2026-12-26 (the user's decision): in air eight, read over the last two and the two before.
                                                                     # Until then three, read from 1.5 on, while the flow was still starting: of ten starts' best designs six then read 10 to 38 % more lift than settled,
                                                                     # one that cannot carry itself read 1.92 weights, and the force stood up to 36 degrees off (PREREG_ATTITUDE3.md).  In water it held for two beats and swam three (`first3.SHORT`), now three and four: no worth of before is comparable.
-SETTLE = dict(air=(2 * t3.KEEP, 14), held=(2 * t3.KEEP, 14), swim=(2 * t3.KEEP, 20))      # (least, most) beats each part is run for until its reading stands still (`trial3.beat_by_beat`).  The least is what
-                                                                    # `trial3.enough` asks; the most is what a design may cost, not a reading's length: one that has not settled by then has no number.
+SETTLE = dict(air=(2 * settle3.KEEP, 14), held=(2 * settle3.KEEP, 14), swim=(2 * settle3.KEEP, 20))      # (least, most) beats each part is run for until its reading stands still (`trial3.beat_by_beat`).  The least is what
+                                                                    # `settle3.enough` asks; the most is what a design may cost, not a reading's length: one that has not settled by then has no number.
                                                                     # A machine let go gathers speed for longer than a held one's flow takes to form (two starts at 8 cells still drifted after 6 beats, 2026-12-26), hence 20.  Typed until designs' own series say how long it takes.
 STEER = True                                                        # whether a design is let go in air with its attitude free and sent where to go (`trial3.flown`): since 2026-12-26 (the user: a machine that is not asked to hold itself and go where it is sent has not been asked to fly)
 SWUM = "four swims from one state"                                  # how a swimming design is told and read since 2026-12-28 (`trial3.swum`); its two numbers count in the worth, so rows without them are not ranked with rows that have them (`stale`)
@@ -152,7 +155,7 @@ TWICE = 1                                                           # designs of
 # 0.029, of one reading 0.020.  What differs is `steer`: the same machine let go after another number of beats drifts otherwise.
 SCATTER = 0.020
 PAIRS = 8                                                           # designs read twice before their own scatter is taken for the typed one.  Typed: as many as the typed one rests on
-SECOND = (*t3.FIVE, "aloft", "steer", "faster", "veer", "side", "turn", "worth", "worth_high", "settled")      # what is kept of a design's second reading.  Typed: the numbers `standing`, `scatter` and the report read
+SECOND = (*worth3.FIVE, "aloft", "steer", "faster", "veer", "side", "turn", "worth", "worth_high", "settled")      # what is kept of a design's second reading.  Typed: the numbers `standing`, `scatter` and the report read
 SHORED = "told and told nothing from one state"                     # how ``leave`` is read since 2026-12-28 (`trial3.ashore`, `cross3.by_itself`): until then it was how high the lowest point stood.  Typed: a name
 
 
@@ -160,10 +163,10 @@ def stale(q):
     """Whether a design's numbers were read over other beats than the search's own are now, on another grid or with another step, or of a
     genome that ties the stiffness to the mass otherwise (`genome3.THIN`: the same numbers were another machine), or do not say
     (`trial3.trial` stamps them since 2026-12-26), or were read with no machine built whole (until 2026-12-29; `WHOLE`), or while a mirror kept sheets off by a law of its own (until 2026-12-28;
-    `trial3.CONTACT`), or told a reading that scattered as none (until 2026-12-29; `trial3.TOLD`), or was given its worth by halves that were written in (until 2026-12-30; `trial3.SCALES`), or has a way out of the water that was read as a height alone (until 2026-12-28; `SHORED`): such
+    `record3.CONTACT`), or told a reading that scattered as none (until 2026-12-29; `settle3.TOLD`), or was given its worth by halves that were written in (until 2026-12-30; `worth3.SCALES`), or has a way out of the water that was read as a height alone (until 2026-12-28; `SHORED`): such
     a row is not ranked with ones that were, nor taken to the water's surface by what it says of the air."""
     r = q.get("read") or {}
-    return r.get("beats") != {k: list(map(float, v)) for k, v in BEATS.items()} or r.get("settle") != {k: list(map(float, v)) for k, v in SETTLE.items()} or r.get("cells") != float(CELLS) or r.get("tip") != float(TIP) or r.get("thin") != g3.THIN or r.get("steer", False) != (STEERED if STEER else False) or r.get("swum", False) != (SWUM if STEER else False) or r.get("whole", False) != (WHOLE if STEER else False) or r.get("contact") != t3.CONTACT or r.get("told") != t3.TOLD or r.get("scales") != t3.SCALES or (q.get("leave") is not None and r.get("shore") != SHORED)
+    return r.get("beats") != {k: list(map(float, v)) for k, v in BEATS.items()} or r.get("settle") != {k: list(map(float, v)) for k, v in SETTLE.items()} or r.get("cells") != float(CELLS) or r.get("tip") != float(TIP) or r.get("thin") != g3.THIN or r.get("steer", False) != (STEERED if STEER else False) or r.get("swum", False) != (SWUM if STEER else False) or r.get("whole", False) != (WHOLE if STEER else False) or r.get("contact") != record3.CONTACT or r.get("told") != settle3.TOLD or r.get("scales") != worth3.SCALES or (q.get("leave") is not None and r.get("shore") != SHORED)
 
 
 GUIDED = 0.15                                                       # of a guided draw's squared length, the share along the way it was given (RESULT_OBSERVE3.md: of 0.5, 0.3, 0.15 the one that cost nothing with a useless way)
@@ -171,15 +174,15 @@ GUIDED = 0.15                                                       # of a guide
 
 def logs(q):
     """The five numbers as the model sees them: logarithms; nan for what was not had."""
-    v = [q.get(k) for k in t3.FIVE]
+    v = [q.get(k) for k in worth3.FIVE]
     return np.array([np.nan if x is None or not np.isfinite(x) or x <= 0 else np.log(max(x, 1e-6)) for x in v])
 
 
-HALVES, STEEP = np.log([t3.HALF[k] for k in t3.FIVE]), np.array([t3.STEEP[k] for k in t3.FIVE])
+HALVES, STEEP = np.log([worth3.HALF[k] for k in worth3.FIVE]), np.array([worth3.STEEP[k] for k in worth3.FIVE])
 
 
 def counts_of(L):
-    """`trial3.counts` of rows of `logs`."""
+    """`worth3.counts` of rows of `logs`."""
     return 1 / (1 + np.exp(np.clip(-(np.asarray(L) - HALVES) * STEEP, -20, 20)))
 
 
@@ -192,12 +195,12 @@ def value(q):
     return q["worth"] if q.get("worth") is not None else (q.get("at_most") or 0.0) if "held" not in q else 0.0
 
 
-NOT_YET = t3.counts("leave", 0.0)                                   # what the sixth number counts for a design that has not been taken to the water's surface: what it counts for one that was, and left the water by nothing
+NOT_YET = worth3.counts("leave", 0.0)                                   # what the sixth number counts for a design that has not been taken to the water's surface: what it counts for one that was, and left the water by nothing
 
 
 def ranked(q):
     """What a design is ranked by among the designs of a start of which some have been taken to the water's surface: its worth with the way
-    out of the water as a sixth number (`trial3.six`).  One that has not been there is ranked as if it had left the water by nothing: it is not
+    out of the water as a sixth number (`worth3.six`).  One that has not been there is ranked as if it had left the water by nothing: it is not
     said to have (its ``leave`` stays None), but it does not stand before one that was measured and made some of the way."""
     if q.get("all") is not None:
         return q["all"]
@@ -492,7 +495,7 @@ class Kind:
         top = self.good(8)
         if len(top) < 8:
             return None
-        w = sorted(np.prod([t3.counts(k, self.Q[i][k]) for k in ("speed", "metre", "pull_weight")]) for i in top)
+        w = sorted(np.prod([worth3.counts(k, self.Q[i][k]) for k in ("speed", "metre", "pull_weight")]) for i in top)
         return 1.3 * w[-2], HOPE * self.Q[top[3]]["worth"]
 
     def mix(self, other=None):
@@ -598,12 +601,12 @@ class Search:
                 k.shapes = [None] + [z[f"s{j}"] for j in range(1, len(z.files) + 1)]
 
     def rescale(self, more=()):
-        """What the numbers that have no mark of the world's count half at is set from every row read so far and ``more`` (`trial3.set_by`),
+        """What the numbers that have no mark of the world's count half at is set from every row read so far and ``more`` (`worth3.set_by`),
         and every row is given its worth anew by it: a worth is never held beside one made by other halves.  Returns what was set."""
         rows = [q for k in self.kinds.values() for q in k.Q if "read" not in q or not stale(q)] + list(more)      # (a row read another way says nothing of what designs do as they are read now; a made-up trial stamps none)
-        now = t3.set_by(rows)
+        now = worth3.set_by(rows)
         for q in [q for k in self.kinds.values() for q in k.Q] + list(more):
-            t3.anew(q)
+            worth3.anew(q)
         return now
 
     def forget(self, name):
@@ -746,12 +749,12 @@ class Search:
             some = sorted(first + (self.rng.choice(rest, min(AGAIN - len(first), len(rest)), replace=False).tolist() if rest else []))
             if some:
                 for i, q in zip(some, t3.trial([D[i] for i in some], b, cells=CELLS, tip=0.5 * TIP, say=True, beats=BEATS, settle=SETTLE, steer=STEER, whole=bool(WHOLE) and STEER)):
-                    Q[i]["again"] = dict({f: q.get(f) for f in (*t3.FIVE, "aloft", "steer", "worth", "settled")}, tip=0.5 * TIP)
+                    Q[i]["again"] = dict({f: q.get(f) for f in (*worth3.FIVE, "aloft", "steer", "worth", "settled")}, tip=0.5 * TIP)
         self.scales[str(self.round)] = self.rescale(Q)              # with the round's own rows: what they are written with, learnt from and judged by
         rows, k = [], 0
         for (n, h, x), d, q in zip(jobs, D, Q):
             if "read" in q:
-                q["read"] = dict(q["read"], thin=g3.THIN, scales=t3.SCALES, steer=STEERED if STEER and not try_ else False, swum=SWUM if STEER and not try_ else False, whole=WHOLE if STEER and not try_ else False)        # (of which genome the numbers were this machine: `stale`)
+                q["read"] = dict(q["read"], thin=g3.THIN, scales=worth3.SCALES, steer=STEERED if STEER and not try_ else False, swum=SWUM if STEER and not try_ else False, whole=WHOLE if STEER and not try_ else False)        # (of which genome the numbers were this machine: `stale`)
             if not try_:
                 q["cell"], (q["holes"], q["lobes"]) = s3.cell(q, d), g3.count(d)
             q["shape"] = len(self.kinds[n].shapes) - 1              # which of the start's shapes it was made with (`Kind.made`)
@@ -794,7 +797,7 @@ class Search:
         for (n, i), q, r in zip(jobs, Q, rows):
             q["cross"], q["leave"] = r, r["leave"]
             q["read"] = dict(q.get("read") or {}, shore=SHORED)   # (how it was read: a row of before 2026-12-28 has a height there, and is not ranked with these)
-            t3.six(q)
+            worth3.six(q)
             new[n, i] = {k: q[k] for k in ("cross", "leave", "all", "read")}
         self.rewrite(new)
         return jobs
@@ -937,7 +940,7 @@ def halved(S):
     if not P:
         return {}
     out = {}
-    for f in (*t3.FIVE, "worth"):
+    for f in (*worth3.FIVE, "worth"):
         r = np.array([b[f] / a[f] for a, b in P if a.get(f) and b.get(f)])
         out[f] = None if not len(r) else dict(n=len(r), median=float(np.median(r)), low=float(r.min()), high=float(r.max()))
     both = np.array([(a["worth"], b["worth"]) for a, b in P if a.get("worth") is not None and b.get("worth") is not None])
@@ -1014,7 +1017,7 @@ def again(S, b, cells=72.0, most=24, known=(), water=()):
         for (n, i), q in zip(wet, t3.trial([S.kinds[n].made(i) for n, i in wet], b, cells=cells, most=most, parts=("water",), say=True)):
             r = {k: v for k, v in dry[n, i].items() if k not in ("held", "swim", "cells_a_step", "again", "too_fast")}
             r.update({k: q[k] for k in ("held", "swim", "cells_a_step", "again", "too_fast") if k in q})
-            t3.five(r)
+            worth3.five(r)
             if r.get("too_fast"):
                 r.update(speed=None, metre=None, worth=None)
             r["swam"] = {k: dry[n, i].get(k) for k in ("speed", "metre", "worth")}          # as it was read before
@@ -1039,7 +1042,7 @@ def again(S, b, cells=72.0, most=24, known=(), water=()):
     for (n, c, i), d, q, g in zip(jobs, D, T, G):
         k = S.kinds[n]
         holes, lobes = g3.count(d)
-        out.append(dict(name=n, start=c is None, index=i, g=k.X[i].round(4).tolist(), how=k.how[i], round=k.round[i], found={v: k.Q[i].get(v) for v in (*t3.FIVE, "worth")}, was=k.Q[i].get("cell"), holes=holes, lobes=lobes, glide=g, **dict(q, cell=s3.cell(q, d))))
+        out.append(dict(name=n, start=c is None, index=i, g=k.X[i].round(4).tolist(), how=k.how[i], round=k.round[i], found={v: k.Q[i].get(v) for v in (*worth3.FIVE, "worth")}, was=k.Q[i].get("cell"), holes=holes, lobes=lobes, glide=g, **dict(q, cell=s3.cell(q, d))))
     return out
 
 
@@ -1071,7 +1074,7 @@ def scatter(Q, least=PAIRS):
 def leading(Q, spread=None):
     """Of trials, those that are not told from the best: [(place in ``Q``, trial)], the highest first.  A design counts by its standing
     (`standing`: the lower of two readings where there are two).  Another is with the best if the top of its band reaches the best's standing:
-    the band of its own beats (``worth_high``, `trial3.high`), or, where ``spread`` is given (`scatter`: what one reading of a design stands
+    the band of its own beats (``worth_high``, `worth3.high`), or, where ``spread`` is given (`scatter`: what one reading of a design stands
     from another by), twice that above its standing, whichever is higher.  The beats' band alone is too narrow: it knows nothing of what a
     machine does when it is let go, and the same starts read twice at 48 cells differed in worth by up to 6.5 % (RESULT_ROUND0.md).  What is
     reported as found is this group and not its first (CLAUDE.md, rules 11 and 13)."""
@@ -1093,21 +1096,21 @@ def bests(R):
     return list(best.values())
 
 
-def settle(S, b, R, cells=96.0, most=12, bar=t3.SETTLED):
+def settle(S, b, R, cells=96.0, most=12, bar=worth3.SETTLED):
     """The gate before a design counts as confirmed: each design of ``R`` (as `again` read it on its grid) through the whole trial once more at
-    ``cells``, and whether the two agree (`trial3.settled`).  [dict(name, index, cells, coarse, fine, ok, off, lacking, lift, trial)]; ``lift``:
+    ``cells``, and whether the two agree (`worth3.settled`).  [dict(name, index, cells, coarse, fine, ok, off, lacking, lift, trial)]; ``lift``:
     its lift over its weight on the grid where that is lower, which is the one to quote."""
     D = [S.kinds[q["name"]].made(q["index"]) for q in R]
     T = t3.trial(D, b, cells=cells, most=most, say=True, beats=t3.SURE)
-    pick = lambda q: {k: q.get(k) for k in (*t3.FIVE, "worth")}
-    return [dict(name=q["name"], index=q["index"], cells=cells, coarse=pick(q), fine=pick(f), trial=f, **t3.settled(q, f, bar)) for q, f in zip(R, T)]
+    pick = lambda q: {k: q.get(k) for k in (*worth3.FIVE, "worth")}
+    return [dict(name=q["name"], index=q["index"], cells=cells, coarse=pick(q), fine=pick(f), trial=f, **worth3.settled(q, f, bar)) for q, f in zip(R, T)]
 
 
 def tell_settle(R):
     pc = lambda v: "   none" if v is None else f"{v:+7.1%}"
-    print(f"{sum(q['ok'] for q in R)} of {len(R)} designs read the same on both grids, every number within {t3.SETTLED:.0%}: " + ", ".join(k for k in (*t3.FIVE, "worth")))
+    print(f"{sum(q['ok'] for q in R)} of {len(R)} designs read the same on both grids, every number within {worth3.SETTLED:.0%}: " + ", ".join(k for k in (*worth3.FIVE, "worth")))
     for q in sorted(R, key=lambda q: -(q["coarse"]["worth"] or 0)):
-        print(f"  {q['name']:11s} #{q['index']:<4d} {'confirmed' if q['ok'] else 'NOT'} " + " ".join(pc(q["off"][k]) for k in (*t3.FIVE, "worth")) + (f"   lacking on one grid: {', '.join(q['lacking'])}" if q["lacking"] else "")
+        print(f"  {q['name']:11s} #{q['index']:<4d} {'confirmed' if q['ok'] else 'NOT'} " + " ".join(pc(q["off"][k]) for k in (*worth3.FIVE, "worth")) + (f"   lacking on one grid: {', '.join(q['lacking'])}" if q["lacking"] else "")
               + ("" if q.get("lift") is None else f"   lift over weight, the lower of the two grids: {q['lift']:.3f}"), flush=True)
 
 
@@ -1116,7 +1119,7 @@ def tell_again(R):
     v = np.array([[q["found"]["worth"] or np.nan, q["worth"] or np.nan] for q in R], float)
     ok = np.isfinite(v).all(1)
     print(f"{len(R)} designs once more, {ok.sum()} with all five numbers: rank correlation of the worths {spearmanr(*v[ok].T).statistic:.3f}, median ratio {np.median(v[ok, 1] / v[ok, 0]):.3f}")
-    for k in t3.FIVE:
+    for k in worth3.FIVE:
         w = np.array([[q["found"][k] or np.nan, q[k] or np.nan] for q in R], float)
         w = w[np.isfinite(w).all(1)]
         print(f"  {k:12s} rank correlation {spearmanr(*w.T).statistic:.3f}, median ratio {np.median(w[:, 1] / w[:, 0]):.2f}, middle half {np.quantile(w[:, 1] / w[:, 0], 0.25):.2f} .. {np.quantile(w[:, 1] / w[:, 0], 0.75):.2f}")
@@ -1144,7 +1147,7 @@ def afresh(S, b, per=12, seed=1):
     for (n, i, side, top), q in zip(picks, T):
         old = S.kinds[n].Q[i]
         new = dict({k: old.get(k) for k in ("lift_weight", "lift_watt")}, **{k: None if q.get("too_fast") and k != "pull_weight" else q.get(k) for k in ("pull_weight", "speed", "metre")})
-        out.append(dict(name=n, index=i, side=side, top=top, was={k: old.get(k) for k in (*t3.FIVE, "worth")}, now=dict(new, worth=t3.worth(new))))
+        out.append(dict(name=n, index=i, side=side, top=top, was={k: old.get(k) for k in (*worth3.FIVE, "worth")}, now=dict(new, worth=worth3.worth(new))))
     return out
 
 
@@ -1209,17 +1212,17 @@ class Made:
         for (n, _, x), hope in zip(jobs, bar):
             g, h, y, w, o = self.of[n]
             v = np.exp(y + g @ x - 0.5 * h @ x ** 2 + self.rough * (2 / 60) ** 0.5 * np.cos(w @ x + o).sum(1) + 0.05 * self.rng.normal(size=5))
-            q = dict(zip(t3.FIVE, map(float, v)))
+            q = dict(zip(worth3.FIVE, map(float, v)))
             if hope:
-                q["at_most"] = float((t3.counts("lift_weight", v[0]) * t3.counts("lift_watt", v[1]) * hope[0]) ** 0.2)
+                q["at_most"] = float((worth3.counts("lift_weight", v[0]) * worth3.counts("lift_watt", v[1]) * hope[0]) ** 0.2)
                 if q["at_most"] < hope[1]:
                     q.update(speed=None, metre=None, pull_weight=None, worth=None)
-            out.append(dict(q, worth=t3.worth(q)))
+            out.append(dict(q, worth=worth3.worth(q)))
         if shore is not None:
             for j in t3.taken([n for n, _, _ in jobs], [q["worth"] if t3.flies(q) else None for q in out], shore, beach):
                 out[j]["leave"] = self.leave(jobs[j][0], np.asarray(jobs[j][2], float), out[j])
             for q in out:
-                t3.six(q)
+                worth3.six(q)
         return out
 
 

@@ -1,7 +1,7 @@
 """Where the 3D field code keeps one thing in more than one place: counted off the source.
 
     PYTHONPATH=. python tools/field_concerns.py            # the table
-    PYTHONPATH=. python tools/field_concerns.py check      # exit 1 where two places that must agree do not
+    PYTHONPATH=. python tools/field_concerns.py check      # exit 1 where a thing stands in a second place again, or a note names what is not there
 
 A thing kept in two places can be changed in one of them.  Each count below is of such places, found by the syntax tree or by a
 pattern that is printed with it; none is judged by eye.  What a pattern cannot find is said beside it.
@@ -82,7 +82,7 @@ def switches():
 
 def stamps():
     """Where a record of how a result was read is put together by hand: every `read=dict(...)` and `["read"] = dict(...)` in the field
-    modules, as (module, line).  They are to be made by `trial3.read_as`, which alone knows every switch; adding to a record that is
+    modules, as (module, line).  They are to be made by `record3.read_as`, which alone knows every switch; adding to a record that is
     there (`dict(q["read"], ...)`) is not making one."""
     out = []
     for m in MODULES:
@@ -107,6 +107,26 @@ def strokes():
     import design3 as d3
     import starts3d as S
     out += [("starts3d.py", n) for n, d in S.STARTS.items() if "stroke" in d or d3.HOW[n] is not d["drive"]]
+    return out
+
+
+def through():
+    """A name of one field module reached through another that only took it in (`t3.worth`, where `worth` is `worth3`'s and trial3 has it by
+    `from worth3 import`): [(file, line, what, whose)].  One way to a thing: two ways are one to forget when it moves."""
+    own, took = {}, {}
+    for p in (FIELD / f"{m}.py" for m in MODULES):
+        tree = ast.parse(p.read_text())
+        own[p.stem] = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))} | {x.id for n in tree.body if isinstance(n, (ast.Assign, ast.AnnAssign)) for t in (n.targets if isinstance(n, ast.Assign) else [n.target]) for x in ast.walk(t) if isinstance(x, ast.Name)}
+        took[p.stem] = {a.asname or a.name: n.module for n in tree.body if isinstance(n, ast.ImportFrom) and n.module for a in n.names}
+    out = []
+    for p in sorted(FIELD.glob("*.py")) + sorted((ROOT / "tests").glob("test_*.py")) + sorted((ROOT / "tools").glob("*.py")):
+        tree = ast.parse(p.read_text())
+        alias = {(a.asname or a.name): a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names if a.name in own}
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and alias.get(n.value.id) in took:
+                m = alias[n.value.id]
+                if n.attr in took[m] and n.attr not in own[m] and took[m][n.attr] in own:
+                    out.append((p.name, n.lineno, f"{n.value.id}.{n.attr}", took[m][n.attr]))
     return out
 
 
@@ -153,7 +173,7 @@ def main(check=False):
     for k, v in s.items():
         print(f"  {k}: {', '.join(v)}")
     st = stamps()
-    print(f"records of how a result was read that are put together by hand (they are to come from `trial3.read_as`): {len(st)}")
+    print(f"records of how a result was read that are put together by hand (they are to come from `record3.read_as`): {len(st)}")
     for m, i in st:
         bad += 1
         print(f"  {m}.py:{i}")
@@ -162,9 +182,15 @@ def main(check=False):
     for f, i in k:
         bad += 1
         print(f"  {f}:{i}")
+    th = through()
+    print(f"a module's name reached through another module that only took it in: {len(th)}")
+    for f, i, what, whose in th:
+        bad += 1
+        print(f"  {f}:{i} {what} is {whose}'s")
     nm, seen = named()
     print(f"names written as `module.name` that the module does not have: {len(nm)} of {seen} looked at")
     for f, i, what in nm[:60]:
+        bad += 1
         print(f"  {f}:{i} {what}")
     return 1 if check and bad else 0
 

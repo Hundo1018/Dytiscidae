@@ -44,6 +44,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import design3 as d3                                                # noqa: E402
+import worth3                                                       # noqa: E402
+import settle3                                                      # noqa: E402
+import record3                                                      # noqa: E402
 import evaluate3 as e3                                              # noqa: E402
 import evolve3 as ev                                                # noqa: E402
 import first3 as s3                                                 # noqa: E402
@@ -69,7 +72,7 @@ GROWN = dict(air=(12.0, 2.0), held=(10.0, 2.0))                     # the beats 
 
 
 def settled(q):
-    """Whether what `observe` read of a design had settled in air and in water (`trial3.told` of each part's force beat by beat); None where it cannot be said."""
+    """Whether what `observe` read of a design had settled in air and in water (`settle3.told` of each part's force beat by beat); None where it cannot be said."""
     if not isinstance(q, dict):
         return None
     v = [((q.get(part) or {}).get("stood") or {}).get("settled") for part in PARTS.values()]
@@ -258,11 +261,11 @@ def probe(F, x):
 
 
 def three(q):
-    """The three numbers a held machine has, as `trial3.five` reads them from a trial's parts, and ``three``: the geometric mean of what they
-    count (`trial3.counts`).  None where a part was not fine."""
-    r = t3.five(dict(q))
+    """The three numbers a held machine has, as `worth3.five` reads them from a trial's parts, and ``three``: the geometric mean of what they
+    count (`worth3.counts`).  None where a part was not fine."""
+    r = worth3.five(dict(q))
     out = {k: r[k] for k in HELD}
-    out["three"] = None if any(v is None for v in out.values()) else float(np.exp(np.mean([np.log(max(t3.counts(k, out[k]), 1e-12)) for k in HELD])))
+    out["three"] = None if any(v is None for v in out.values()) else float(np.exp(np.mean([np.log(max(worth3.counts(k, out[k]), 1e-12)) for k in HELD])))
     return out
 
 
@@ -277,7 +280,7 @@ def numbers(r):
     """The three numbers and what they count together, of rows of `RAW` [..., 5]: [..., 4]."""
     r = np.asarray(r, float)
     v = np.stack([r[..., 0] / r[..., 4], r[..., 0] / np.maximum(r[..., 1], 1e-9), r[..., 2] / r[..., 4]], -1)
-    c = [1 / (1 + (np.maximum(v[..., i], 1e-9) / t3.half(k)) ** -t3.STEEP[k]) for i, k in enumerate(HELD)]
+    c = [1 / (1 + (np.maximum(v[..., i], 1e-9) / worth3.half(k)) ** -worth3.STEEP[k]) for i, k in enumerate(HELD)]
     return np.concatenate([v, np.exp(np.mean(np.log(np.maximum(c, 1e-12)), 0))[..., None]], -1)
 
 
@@ -290,7 +293,7 @@ SURE = 0.05
 def beat_by_beat(q):
     """What a design's settled beats count, beat by beat: (air [beat], held [beat]), each the logarithm of what that part adds to the three
     numbers' product (`numbers`: lift over weight and lift a watt of a beat in air; pull over weight of a beat held).  None where a part was
-    not read beat by beat, had not settled (`trial3.told`), or has fewer than three settled beats: nothing is said of such a design."""
+    not read beat by beat, had not settled (`settle3.told`), or has fewer than three settled beats: nothing is said of such a design."""
     if not isinstance(q, dict) or not q.get("weight"):
         return None
     out = []
@@ -301,7 +304,7 @@ def beat_by_beat(q):
             return None
         f, w = np.asarray(f, float)[int(t["since"]):], np.asarray(w, float)[int(t["since"]):]
         v = dict(lift_weight=f / q["weight"], lift_watt=f / np.maximum(w, 1e-9), pull_weight=f / q["weight"])
-        out.append(sum(-np.log1p((np.maximum(v[k], 1e-9) / t3.half(k)) ** -t3.STEEP[k]) for k in names))
+        out.append(sum(-np.log1p((np.maximum(v[k], 1e-9) / worth3.half(k)) ** -worth3.STEEP[k]) for k in names))
     return tuple(out)
 
 
@@ -382,8 +385,8 @@ def observe(designs, b, cells=12.0, some=(), beats=None, tip=t3.TIP, room=0.08, 
         for d in range(len(designs)):
             T[d][part] = t3.read(R, d, last, total)
             each = [R.reading(d, 1.0, k + 1.0) for k in range(int(total))]
-            by = [float(np.linalg.norm(q["force"])) for q in each]  # the force of every beat, and whether it had come to stand still (`trial3.told`): what is read over the last beats counts only if it had
-            T[d][part].update(by_beat=by, watt_by_beat=[float(q["muscle"]) for q in each], stood=t3.told(by, scale=T[d]["weight"]))       # (not under ``told``: with that a part is read as the trial reads one it ran beat by beat, `trial3.five`)
+            by = [float(np.linalg.norm(q["force"])) for q in each]  # the force of every beat, and whether it had come to stand still (`settle3.told`): what is read over the last beats counts only if it had
+            T[d][part].update(by_beat=by, watt_by_beat=[float(q["muscle"]) for q in each], stood=settle3.told(by, scale=T[d]["weight"]))       # (not under ``told``: with that a part is read as the trial reads one it ran beat by beat, `worth3.five`)
         for d in seen:
             D = designs[d]
             J, Wf, _, _ = R.mean(d, last, total)
@@ -436,7 +439,7 @@ def take_away(seen, q):
     as much as its nearest neighbour that does (the other sign: what adding there would give).  ``q``: the design's trial.  A list by sheet
     of dicts of [m1, m2]: ``gain`` (1/m2), ``there``, ``area`` (m2)."""
     base = three(q)
-    steep = {k: t3.STEEP[k] * (1 - t3.counts(k, base[k])) for k in HELD}
+    steep = {k: worth3.STEEP[k] * (1 - worth3.counts(k, base[k])) for k in HELD}
     out = None
     for medium, part in PARTS.items():
         S = seen[medium]
@@ -1039,7 +1042,7 @@ def signs(seen, q, D):
     The first five are in the worth's own measure (the change of the logarithm of what the three numbers count together, a square metre); the
     last three are ranks only.  None of them is the flow: each is a source of changes that the flow is then asked about (`grow`)."""
     base = three(q)
-    steep = {k: t3.STEEP[k] * (1 - t3.counts(k, base[k])) for k in HELD}
+    steep = {k: worth3.STEEP[k] * (1 - worth3.counts(k, base[k])) for k in HELD}
     first = seen["air"]["sheets"]
     shape = [m["shape"] for m in first]
     out = {s: [dict(less=np.zeros(sh), more=np.zeros(sh)) for sh in shape] for s in SOURCES}
@@ -1328,7 +1331,7 @@ def growing(G, x0, cells=12.0, rounds=4, each=6, seed=0, beats=None, free=None, 
     lo, share, hi = SHARES
     rows, runs, picks = [], 0, []
     done = lambda: dict(name=G.name, cells=cells, rounds=rows, x=x.tolist(), free=free, picks=np.array(picks), runs=runs, tally={f"{a} {w}": v for (a, w), v in tally.items()},
-                        read=t3.read_as(cells, None, None, beats=no_swim(beats), made=t3.made(), lots=int(lots)))
+                        read=record3.read_as(cells, None, None, beats=no_swim(beats), made=record3.made(), lots=int(lots)))
     sent = yield [G.make(x, free)]
     if sent is None:
         return done()

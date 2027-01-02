@@ -433,7 +433,7 @@ def test_a_machine_that_holds_its_drives_still_does_not_leave_the_water():
     D = t3.begin("alcid")
     half, c3.UNDER = c3.UNDER, 0.1                                  # (a tenth of a second under water will do to see which of them moves)
     try:
-        rows, C = c3.leave([D, c3.quiet(D)], [(-1.0, 0.0, -0.08)] * 2, None, cells=8.0, speeds=[0.4, 0.4], shots=0)
+        rows, C = c3.leave([D, c3.quiet(D)], [(-1.0, 0.0, 0.06)] * 2, None, cells=8.0, speeds=[0.4, 0.4], shots=0)      # (the way it pushes, in its own axes: those were turned by 8 degrees until 2027-01-02, and the way was (-1, 0, -0.08))
     finally:
         c3.UNDER = half
     a, q = rows

@@ -13,7 +13,7 @@
 |---|---|---|---|
 | 總分的陡度 `STEEP`（4、1、1、−1、4） | 一個舉例加一次觀察 | 擾動後看排名穩不穩 | **已量**（下一節） |
 | 總分的半值 `HALF`（游速 0.5、每公尺 0.05） | 自己選；註解還把 0.05 J/m 說成「一個體重」，實際是半個 | 同上；註解已更正 | **已量** |
-| 讀幾拍 | 人選 | 逐拍讀、到穩定才停（`trial3.told`／`enough`／`beat_by_beat`） | **已接進評分**（`evolve3.SETTLE`：空中與固定至少 10 拍、最多 14；游最多 20）；每拍與每次讀取的力、力矩、功率、速度都存下來（列裡的 `each`、資料夾的 `looks/`）。規則只用編的序列量過誤判率，真實設計的長跑會在下一輪自己的紀錄裡看到 |
+| 讀幾拍 | 人選 | 逐拍讀、到穩定才停（`settle3.told`／`enough`／`beat_by_beat`） | **已接進評分**（`evolve3.SETTLE`：空中與固定至少 10 拍、最多 14；游最多 20）；每拍與每次讀取的力、力矩、功率、速度都存下來（列裡的 `each`、資料夾的 `looks/`）。規則只用編的序列量過誤判率，真實設計的長跑會在下一輪自己的紀錄裡看到 |
 | 讀數不重複時 | 只標記、照樣計分 | 不計分 | **已改** |
 | 格子 `CELLS=48` | 沒有理由；72 對 96 只比過 5 台，48 對 72 混著別的改動 | 收斂量測：多台、三種格子 | 要 GPU |
 | 時間步長 `TIP=0.1` | 沒有理由；16 格每減半力多 8–10 %，48 格沒量 | 同一次收斂量測 | 要 GPU |
@@ -135,9 +135,9 @@ carry once its weight) is not counted.  `field_numbers.py kinds` gives each a ki
 | physical | what machines and world are taken to be | not a statistic: the ranking is read again with it changed |
 | given | guards, units, seeds, pictures | nothing to decide |
 
-**Score: done.**  `trial3.worth` is the geometric mean of x / (1 + x), x a reading over its half to a power.  Four halves are the world's
-(carry its weight, pull its weight, stay aloft, leave the water) and stand.  The other eight (`trial3.SCALED`) now count half at the
-median of all rows read so far (`trial3.set_by`; `evolve3.Search.rescale` before a round, and again with the round's rows, after which
+**Score: done.**  `worth3.worth` is the geometric mean of x / (1 + x), x a reading over its half to a power.  Four halves are the world's
+(carry its weight, pull its weight, stay aloft, leave the water) and stand.  The other eight (`worth3.SCALED`) now count half at the
+median of all rows read so far (`worth3.set_by`; `evolve3.Search.rescale` before a round, and again with the round's rows, after which
 every row has its worth anew, so that no worth is held beside one made by other halves; each round's halves are kept in `state.json`).
 Three ways were held against each other on round 0 of 2026-12-28 (168 rows, `tools/worth_scales.py`):
 

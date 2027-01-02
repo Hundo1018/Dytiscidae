@@ -86,7 +86,7 @@ jobs:
           set -eo pipefail   # (without pipefail the step took the exit of `tail`, and a suite that failed passed: cross3 did from 2026-12-29)
           for s in attitude3 evolve3 observe3 flow3 turn3 land3 surf3 cross3; do
               echo "=== tests/test_$s.py ==="
-              PYTHONPATH=. python "tests/test_$s.py" | tail -3
+              PYTHONPATH=. python "tests/test_$s.py" | tee "/tmp/$s.log" | tail -3 || { grep -F "[FAIL]" "/tmp/$s.log"; exit 1; }   # a failed check's own line, with its numbers (2027-01-02: turn3 failed here and not on another machine, and the log had only the names)
           done
 
   learner:

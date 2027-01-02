@@ -145,7 +145,7 @@ class Cpu:
     def __init__(self, pack=0, defines=(), sheets=2, sources=("flow3.h",)):
         """``sources``: the file that is built, then the files it takes in (for cross3.py: cross3.h, surf3.h, flow3.h)."""
         self.sheets, defines = sheets, (*defines, f"-DSHEETS={sheets}")
-        self.defines = tuple(defines)                               # what it was built with, for whoever writes how a number was read (`trial3.read_as`)
+        self.defines = tuple(defines)                               # what it was built with, for whoever writes how a number was read (`record3.read_as`)
         src = "".join((HERE / n).read_text() for n in sources)
         flags = ["-std=c++17", "-O3", "-march=native", "-ffast-math", "-fno-unsafe-math-optimizations", "-fopenmp", "-shared", "-fPIC", f"-DPACK={pack}", *defines]
         tag = hashlib.sha256((src + str(flags) + host()).encode()).hexdigest()[:16]

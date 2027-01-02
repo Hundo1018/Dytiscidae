@@ -29,6 +29,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import flow3 as f3                                                  # noqa: E402
+import record3                                                      # noqa: E402
 import layout3                                                      # noqa: E402
 import machine3 as m3                                               # noqa: E402
 import surf3 as s3                                                  # noqa: E402
@@ -896,7 +897,7 @@ def leave(designs, ups, b, cells=32.0, tip=0.1, speeds=None, harsh=True, say=Non
         dry = way == "into" and why[d] == GATED and min(v["lowest"] for v in L) > 0.0      # stopped over the water, which it never met: nothing was read of its going in
         q["by"] = None if dry else by_itself(L, [look[d] for look in C.still], C.U[d], C.cells, way, cap=q["w_end"] < 0.0 or why[d] == GATED)
         u = C.U[d]
-        q["read"] = t3.read_as(cells, tip, b, steps=int(q["steps"]), let_go=q["let_go"], whole=why[d] != GATED, **({} if q["by"] is None else dict(
+        q["read"] = record3.read_as(cells, tip, b, steps=int(q["steps"]), let_go=q["let_go"], whole=why[d] != GATED, **({} if q["by"] is None else dict(
             seconds=q["by"]["after"], beats_air=q["by"]["after"] / u["beat_air"], beats_water=q["by"]["after"] / u["beat_water"], beats_own=q["by"]["beats"])))
     return rows, C
 

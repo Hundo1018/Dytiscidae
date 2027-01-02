@@ -2,7 +2,7 @@
 
     PYTHONPATH=. python tools/worth_scales.py ROWS.jsonl [draws]
 
-`trial3.worth` is the geometric mean of what each reading counts, x / (1 + x) with x the reading over its `HALF` to the power `STEEP`.
+`worth3.worth` is the geometric mean of what each reading counts, x / (1 + x) with x the reading over its `HALF` to the power `STEEP`.
 Some halves are the world's (a machine carries its weight or does not: 1); the others were medians of a few starts, read once and written
 in.  Three ways to have those others (the user, 2026-12-30: by the data, as the search goes, not once):
   typed    as they stand in the code
@@ -21,6 +21,7 @@ import numpy as np
 
 sys.path.insert(0, "experiments/field")
 import trial3 as t3  # noqa: E402
+import worth3        # noqa: E402
 
 WORLDS = ("lift_weight", "pull_weight", "aloft", "leave")          # halves that are the world's own
 LESS = ("metre",)                                                  # less is better
@@ -38,7 +39,7 @@ def spearman(a, b):
 
 
 def keys(rows):
-    return [k for k in t3.HALF if any(r.get(k) is not None for r in rows)]
+    return [k for k in worth3.HALF if any(r.get(k) is not None for r in rows)]
 
 
 def worths(rows, how, of=None):
@@ -55,9 +56,9 @@ def worths(rows, how, of=None):
                 continue
             v = max(v, 1e-9)
             if how == "typed" or k in WORLDS or len(ref) < 8:
-                c = t3.counts(k, v)
+                c = worth3.counts(k, v)
             elif how == "median":
-                x = (v / np.median(ref)) ** t3.STEEP[k]
+                x = (v / np.median(ref)) ** worth3.STEEP[k]
                 c = x / (1 + x)
             else:
                 c = max(float(np.mean(ref >= v) if k in LESS else np.mean(ref <= v)), 1e-9)
@@ -68,7 +69,7 @@ def worths(rows, how, of=None):
 
 if __name__ == "__main__":
     rows = [json.loads(line) for line in open(sys.argv[1])]
-    rows = [r for r in rows if any(r.get(k) is not None for k in t3.FIVE)]
+    rows = [r for r in rows if any(r.get(k) is not None for k in worth3.FIVE)]
     draws = int(sys.argv[2]) if len(sys.argv) > 2 else 200
     rng = np.random.default_rng(20261230)
     base = {h: worths(rows, h) for h in ("typed", "median", "rank")}

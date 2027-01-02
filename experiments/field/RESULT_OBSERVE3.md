@@ -281,8 +281,8 @@ more; beats scatter by the quartiles of the 36 stored series; `results/round0/ra
 A change that does nothing is taken in 3 to 4 rounds of a hundred, where it was 86. A gain of 3 % is found in 94 of a hundred where beats scatter
 2 %; of 1 % seldom. Small gains are given up: that is the price, and it is the side the user asked to err on.
 
-**In the search.** A trial's five numbers were already read a standard error low (`trial3.five`). Each row now also has the top of its band
-(`worth_high`, `trial3.high`: the same readings a standard error high), and what the search reports as found is the group that the best's own
+**In the search.** A trial's five numbers were already read a standard error low (`worth3.five`). Each row now also has the top of its band
+(`worth_high`, `worth3.high`: the same readings a standard error high), and what the search reports as found is the group that the best's own
 scatter does not tell from it (`evolve3.leading`), not its first. Which design stands in a cell is still decided by the worths as read: both
 are lower bounds already, and asking for more would shut out a gain that comes in steps each smaller than the scatter.
 

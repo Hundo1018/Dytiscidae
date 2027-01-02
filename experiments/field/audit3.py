@@ -25,6 +25,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evolve3 as v3                                                # noqa: E402
+import worth3                                                       # noqa: E402
 
 LIMITS = (("speed in air", 0, 6.0), ("speed in water", 1, 6.0), ("stiffness", 2, 10.0), ("areal mass", 3, 6.0), ("size", 4, 5.0), ("switch, how far", 5, 4.0), ("switch, lag", 8, 5.0))      # as `genome3.Genome.make` clips them
 
@@ -159,7 +160,7 @@ def same(S, T):
     out["worth"] = sum((a[4].get("worth") is None) != (b[4].get("worth") is None) for a, b in zip(A, B))
     out["settled"] = sum(a[4].get("settled") != b[4].get("settled") for a, b in zip(A, B))
     out["off"] = {}
-    for f in (*v3.t3.FIVE, "worth"):
+    for f in (*worth3.FIVE, "worth"):
         v = [abs(a[4][f] / b[4][f] - 1) for a, b in zip(A, B) if a[4].get(f) and b[4].get(f)]
         out["off"][f] = (float(max(v)), len(v)) if v else (None, 0)
     return out

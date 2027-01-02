@@ -21,6 +21,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import design3 as d3                                                # noqa: E402
+import worth3                                                       # noqa: E402
 import genome3 as g3                                                # noqa: E402
 import trial3 as t3                                                 # noqa: E402
 
@@ -78,7 +79,7 @@ def together(rows, name):
     out = []
     for a in (q for q in mine if q["medium"] == "air"):
         for w in (q for q in mine if q["medium"] == "water" and q["stiff_times"] == a["stiff_times"]):
-            q = t3.five({k: v for k, v in dict(a, held=w.get("held", {}), swim=w.get("swim", {})).items() if k not in t3.FIVE})
+            q = worth3.five({k: v for k, v in dict(a, held=w.get("held", {}), swim=w.get("swim", {})).items() if k not in worth3.FIVE})
             if w["speed"] is None:                                  # (too fast to tell how fast)
                 q.update(speed=None, metre=None, worth=None)
             if q["worth"] is not None:
@@ -113,7 +114,7 @@ def enters(best, names):
     out = {}
     for n in names:
         why = ["alone in its cell"] if sum(c == cells[n] for c in cells.values()) == 1 else []
-        for k in t3.FIVE:
+        for k in worth3.FIVE:
             order = sorted(names, key=lambda m: (1 if k == "metre" else -1) * best[m][0][k])
             if n in order[:3]:
                 why.append(f"{k} no. {order.index(n) + 1}")
@@ -135,7 +136,7 @@ def tell(r):
         from scipy.stats import spearmanr
         g = r["ways"]
         print("seconds", dict(zip(g, np.round(r["seconds"], 1))))
-        for k in t3.FIVE + ("worth",):
+        for k in worth3.FIVE + ("worth",):
             v = np.array([[np.nan if q[k] is None else q[k] for q in T] for T in r["trials"]], float)
             ok = np.isfinite(v).all(0)
             print(f"{k:12s} on {ok.sum()} designs, against {g[-1]}: " + "; ".join(f"{g[i]}: rank correlation {spearmanr(v[i, ok], v[-1, ok]).statistic:.3f}, median ratio {np.median(v[i, ok] / v[-1, ok]):.2f}" for i in range(len(g) - 1)))
