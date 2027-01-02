@@ -30,9 +30,10 @@ def main(out, cells=12.0, names=None, heed=1.0):
         G = g3.Genome(n)
         D.append(G.make(np.zeros(G.n)))
     t0 = time.time()
-    T = t3.trial(D, f3.Cpu(), cells=cells, parts=("water",), beats=v3.BEATS, settle={k: v for k, v in v3.SETTLE.items() if k != "air"}, steer=True, say=True)
+    b = f3.Cpu()
+    T = t3.trial(D, b, cells=cells, parts=("water",), beats=v3.BEATS, settle={k: v for k, v in v3.SETTLE.items() if k != "air"}, steer=True, say=True)
     rows = [dict(name=n, speed=q.get("speed"), pull_weight=q.get("pull_weight"), swum=q.get("swum")) for n, q in zip(names, T)]
-    Path(out).write_text(json.dumps(dict(rows=rows, read=dict(cells=cells, heed=float(heed), swum=dict(t3.SWUM), settle=v3.SETTLE, made=t3.made()), seconds=time.time() - t0), default=float))
+    Path(out).write_text(json.dumps(dict(rows=rows, read=t3.read_as(cells, None, b, heed=float(heed), swum=dict(t3.SWUM), settle=v3.SETTLE, made=t3.made()), seconds=time.time() - t0), default=float))
     for r in rows:
         w = r["swum"] or {}
         print(f"{r['name']:11s} speed {r['speed'] if r['speed'] is None else round(r['speed'], 4)}  faster {w.get('faster')}  veer {w.get('veer')}", flush=True)

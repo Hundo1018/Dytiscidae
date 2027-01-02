@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FIELD = ROOT / "experiments" / "field"
 KERNELS = ("flow3.h", "cross3.h", "surf3.h")
-MODULES = sorted(p.stem for p in FIELD.glob("*3.py")) + ["starts3d"]
+MODULES = sorted(p.stem for p in FIELD.glob("*3.py")) + ["starts3d", "swum_starts"]
 
 
 def header_numbers():
@@ -71,11 +71,13 @@ def switches():
 
 
 def stamps():
-    """Where a result is told how it was read: every `read=dict(...)` and `["read"] = ...` in the field modules, as (module, line)."""
+    """Where a record of how a result was read is put together by hand: every `read=dict(...)` and `["read"] = dict(...)` in the field
+    modules, as (module, line).  They are to be made by `trial3.read_as`, which alone knows every switch; adding to a record that is
+    there (`dict(q["read"], ...)`) is not making one."""
     out = []
     for m in MODULES:
         for i, line in enumerate((FIELD / f"{m}.py").read_text().splitlines(), 1):
-            if re.search(r"\bread=dict\(|\[\"read\"\]\s*=", line):
+            if re.search(r"\bread=dict\(|\[\"read\"\]\s*=\s*dict\((?!q)", line):
                 out.append((m, i))
     return out
 
@@ -138,7 +140,10 @@ def main(check=False):
     for k, v in s.items():
         print(f"  {k}: {', '.join(v)}")
     st = stamps()
-    print(f"places that write how a result was read: {len(st)} in {len({m for m, _ in st})} modules")
+    print(f"records of how a result was read that are put together by hand (they are to come from `trial3.read_as`): {len(st)}")
+    for m, i in st:
+        bad += 1
+        print(f"  {m}.py:{i}")
     k = strokes()
     print(f"a stroke's numbers written outside a start's own entry: {len(k)}")
     for f, i in k:

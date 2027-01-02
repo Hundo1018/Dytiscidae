@@ -35,6 +35,7 @@ class Cuda:
 
     def __init__(self, pack=0, source=None, defines=(), keep=False, sheets=2):
         self.sheets, defines = sheets, (*defines, f"-DSHEETS={sheets}")
+        self.defines = tuple(defines)                               # as `flow3.Cpu` has it
         from flow3 import OVER                                     # (flow3 loads this module only when a card is asked for)
         self.over = next((float(d.split("=")[1].rstrip("f")) for d in defines if d.startswith("-DOVER=")), OVER)    # as `flow3.Cpu` has it: the recorder of observe3.py reads it
         torch.cuda.init()

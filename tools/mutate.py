@@ -1394,6 +1394,13 @@ MUTATIONS: tuple = (
         defect='a change that adds material and cannot be told from the design is taken, as only one that takes material away may be',
         suites=('test_observe3::test_the_places_of_a_round_go_to_the_sources_whose_changes_read_better',), item="3D search"),
     Mutation(
+        id='trial3-a-record-of-a-reading-leaves-out-the-switches',
+        path='experiments/field/trial3.py',
+        find='    out = dict(cells=float(cells), contact=CONTACT, switches=switches(b))',
+        replace='    out = dict(cells=float(cells), contact=CONTACT)',
+        defect='a result does not say which switches were set from outside when it was read: two rows read under different switches look alike',
+        suites=('test_field_constants',), item="3D search"),
+    Mutation(
         id='design3-drives-set-for-another-table-are-used',
         path='experiments/field/design3.py',
         find='    if "root" in r and r.get("of") != S.told(name):',

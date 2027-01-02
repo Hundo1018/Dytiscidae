@@ -1328,7 +1328,7 @@ def growing(G, x0, cells=12.0, rounds=4, each=6, seed=0, beats=None, free=None, 
     lo, share, hi = SHARES
     rows, runs, picks = [], 0, []
     done = lambda: dict(name=G.name, cells=cells, rounds=rows, x=x.tolist(), free=free, picks=np.array(picks), runs=runs, tally={f"{a} {w}": v for (a, w), v in tally.items()},
-                        read=dict(cells=cells, beats=no_swim(beats), made=t3.made(), lots=int(lots), contact=t3.CONTACT))
+                        read=t3.read_as(cells, None, None, beats=no_swim(beats), made=t3.made(), lots=int(lots)))
     sent = yield [G.make(x, free)]
     if sent is None:
         return done()

@@ -71,6 +71,19 @@ def main() -> int:
     if not ok:
         print("1 FAILED")
         return 1
+    import os
+    import trial3 as t3
+    os.environ["DYTISCIDAE_A_SWITCH_OF_THE_TEST"] = "7"
+    try:
+        r = t3.read_as(24, 0.1, type("B", (), dict(defines=("-DSHEETS=2", "-DSURF3_PLACED")))(), beats=3)
+    finally:
+        del os.environ["DYTISCIDAE_A_SWITCH_OF_THE_TEST"]
+    ok = (r["cells"] == 24.0 and r["tip"] == 0.1 and r["beats"] == 3 and r["contact"] == t3.CONTACT and r["switches"]["env"].get("DYTISCIDAE_A_SWITCH_OF_THE_TEST") == "7"
+          and r["switches"]["defines"] == ["-DSHEETS=2", "-DSURF3_PLACED"] and t3.read_as(12)["switches"]["defines"] is None)
+    print("  [ok] how a number was read is recorded in one place, with every switch set from outside and what the kernel was built with" if ok else f"  [FAIL] the record of how a number was read: {r}")
+    if not ok:
+        print("1 FAILED")
+        return 1
     print("all field-constant checks passed")
     return 0
 
