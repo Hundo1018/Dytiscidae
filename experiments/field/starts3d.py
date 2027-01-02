@@ -232,11 +232,13 @@ def _starts():
                ("拍動面與羽轉", "拍動面 18 度，羽轉 ±48 度", "A", None)])
     # 4 ------------------------------------------------------------- two pairs, one behind the other
     c4, c5 = beta_chord(0.61, 0.171), beta_chord(0.52, 0.243)
+    # (until 2027-01-02: feather 42 either way and no pitch, which stands the chord 46 to 52 degrees to its path both going down and going up; Sun & Lan give 52 going
+    #  down and 8 going up.  With 65 either way about 29 the fore wing stands 51.7 and 7.6, the hind wing 52.0 and 12.3, at 60 % of the span (`seen3.py`).)
     out["dragonfly"] = dict(zh="蜻蜓前後翼", kind="animal", symmetry="mirror",
         shells=[shell(*about_axis(c4, 0.30, lambda s: 0.02 * np.asarray(s, float)), camber=arc(0.03), twist=lambda s: -6.0 * np.asarray(s, float), pitch=38, y=0.07, x=-0.11),
                 shell(*about_axis(c5, 0.22, lambda s: 0.03 * np.asarray(s, float)), camber=arc(0.04), twist=lambda s: -6.0 * np.asarray(s, float), pitch=38, y=0.07, x=0.10, scale=0.97)],
         measured=dict(f=36.0, plane=52, attack=dict(down=52, up=8)),
-        drive=dict(kind="mirror-y", frame=38, ratio=20, power=1, strokes=_same(dict(flap=69, feather=42), dict(flap=69, feather=42, phase=0.5))), length=47.4, body=(0.85, 0.045, 0.055), mass=0.754,
+        drive=dict(kind="mirror-y", frame=38, ratio=20, power=1, strokes=_same(dict(flap=69, feather=65, pitch=29), dict(flap=69, feather=65, pitch=29, phase=0.5))), length=47.4, body=(0.85, 0.045, 0.055), mass=0.754,
         table=[("外形", "前翼 47.4 × 8.1 mm、後翼 46.0 × 11.2 mm（長 × 平均弦）", "M", "sunlan"), ("弦長分佈", "前翼二次矩半徑 0.61 R", "M", "sunlan"), ("後翼的弦長分佈", "二次矩半徑 0.52 R", "A", None),
                ("彎度", "3–4%；掃描顯示整片有皺褶，皺褶比格子細，改用剛度的方向性代表", "A", None), ("扭轉", "根到尖 −6 度", "A", None),
                ("前後間距", "根部相距 1.25 個弦長（機械模型）", "M", "usherwood"), ("動作", "36 Hz、拍幅 69 度、後翼領先半拍、拍動面 52–60 度；下拍攻角 52 度、上拍 8 度", "M", "sunlan"),
@@ -284,7 +286,7 @@ def _starts():
         measured=dict(f=5.6, plane=0, flight=dict(f=36.0, plane=25)),
         drive=dict(kind="mirror-y", frame=65, ratio=8, power=1, strokes=dict(air=(_still, dict(flap=130, feather=45)), water=(dict(flap=70, feather=0), _still))), length=None, body=(0.50, 0.29, 0.165), mass=None,
         table=[("身體", "長 36.3 mm（36 × 21 × 12）", "M", "qi"), ("後足外形", "脛節加跗節當成一片槳，長 0.62 R、最寬 0.33 倍槳長；游泳毛直徑 5–20 µm，分佈在兩緣", "A", None),
-               ("彎度", "毛扇向後凹 16%：划水時張開、回程時收攏的替代", "A", None), ("動作", "划水 105 毫秒、擺角約 70 度；回程阻力是推力的 1/40；效率 0.47；雷諾數 2,674–5,982", "M", "qi"),
+               ("彎度", "毛扇向後凹 16%：划水時張開、回程時收攏的替代", "A", None), ("動作", "划水 105 毫秒、擺角約 70 度；推力峰值約為回程阻力峰值的 3 倍（前進）與 8 倍（後退）；效率 0.47；雷諾數 2,674–5,982", "M", "qi"),
                ("飛行翼", "沒有查到龍蝨飛行的量測；用一般甲蟲的比例：平均弦 0.33 R、拍幅 130 度、36 Hz", "A", None)])
     # 9 ------------------------------------------------------------- long pectoral fins, a tail that drives
     c9 = beta_chord(0.50, 0.235)
@@ -301,21 +303,24 @@ def _starts():
     le = smooth([(0, 0.0), (0.2, 0.06), (0.45, 0.20), (0.7, 0.42), (0.88, 0.66), (1.0, 0.90)])
     te = smooth([(0, 1.0), (0.2, 0.93), (0.45, 0.82), (0.7, 0.80), (0.88, 0.86), (1.0, 0.94)])
     fin = lambda s, xi: (0.18 - 0.13 * np.asarray(s, float)) * 2.6 * np.sqrt(np.clip(np.asarray(xi, float), 0, 1)) * (1 - np.clip(np.asarray(xi, float), 0, 1))
+    # (until 2027-01-02 the wave stood in the table and nothing was told of it: the fin beat as one, root and tip together.  Fish et al.'s 2.23 is 2 pi b over the
+    #  wave's length, b the fin's span: the tip is 2.23 radians behind the root.  Told to the three groups of muscles along the span, each later by its place; what
+    #  the fin's own bending then makes of it is not a wave of exactly that length.)
     out["manta"] = dict(zh="魟魚波動翼", kind="animal", symmetry="mirror",
         shells=[shell(*outline(le, te, 0.571), camber=arc(lambda s: 0.03 * (1 - np.asarray(s, float)), 0.4), axis=0.4, twist=ZERO1,
                       mass=lambda s, xi: fin(s, xi) / 0.05 + 0.2, thick=fin, pitch=0, x=-0.5, y=0.0)],
-        measured=dict(f=1.0, plane=90, wave=2.23),
-        drive=dict(kind="mirror-y", frame=0, hold=0.17, ratio=3, power=1, strokes=_same(dict(flap=66, feather=30, along=(0.35, 0.35, 0.30)))), length=None, body=(0.52, 0.20, 0.09), mass=None,
+        measured=dict(f=1.0, plane=90),
+        drive=dict(kind="mirror-y", frame=0, hold=0.17, ratio=3, power=1, strokes=_same(dict(flap=66, feather=30, along=(0.35, 0.35, 0.30), wave=2.23))), length=None, body=(0.52, 0.20, 0.09), mass=None,
         table=[("外形", "展弦比 3.5；體長 1.85 m 對翼展 3.50 m", "M", "fish"), ("輪廓", "後掠三角形，輪廓點由我描", "A", None), ("厚度", "根部 18%、翼尖 5% 弦長的對稱翼型", "A", None),
-               ("扭轉", "3/4 翼展處最大 30 度", "M", "fish"), ("動作", "弦向行進波，波數 2.23（每體長）", "M", "fish"), ("拍幅", "翼尖上下行程 1.10 個體長，換成 66 度", "M", "menzer"), ("效率", "0.89（原文的計算）", "M", "fish")])
+               ("扭轉", "3/4 翼展處最大 30 度", "M", "fish"), ("動作", "行進波，波數 2.23（2πb/λ，b 是翼展：翼尖比翼根晚 2.23 弧度）；原文文字說弦向，公式用的是展向座標，這裡照公式沿翼展", "M", "fish"), ("拍幅", "翼尖上下行程 1.10 個體長，換成 66 度", "M", "menzer"), ("效率", "0.89（原文的計算）", "M", "fish")])
     # 11 ------------------------------------------------------------ flaps up and down and turns round
     ell = lambda s: 0.278 * 4 / np.pi * np.sqrt(np.clip(1 - (2 * np.asarray(s, float) - 1) ** 2, 0, 1))
     # (until 2026-12-30: turn=1.10 and no pitch.  Li & Guo's wing stands 20 degrees to the level going down and 60 going up, where this one stood 40 both ways.  RESULT_SPIN3.md)
     out["rotor"] = dict(zh="拍動旋翼", kind="machine", symmetry="half turn",
         shells=[shell(*about_axis(ell, 0.25), camber=ZERO2, twist=ZERO1, mass=thinning(1.0, 0.5, 4.0, 0.08), pitch=20, y=0.06)],
-        measured=dict(f=10.0, plane=90, turning=1.10),                 # turning: the rate of turning over 2 Phi f (Li & Guo), which is 0.428 of a turn a beat at a flap of 70 degrees; not turns a beat
+        measured=dict(f=10.0, plane=90, turning=1.10, attack=dict(down=70, up=30)),                 # turning: the rate of turning over 2 Phi f (Li & Guo), which is 0.428 of a turn a beat at a flap of 70 degrees; not turns a beat
         drive=dict(kind="half-turn", frame=20, turn=0.428, ratio=8, power=1, strokes=_same(dict(flap=70, feather=40, pitch=20))), length=98.0, body=(0.05, 0.05, 0.12), mass=None,
-        table=[("外形", "橢圓翼，翼長 98 mm，翼長除以平均弦 3.6", "M", "liguo"), ("靜止時的彎度", "0（原文的計算沒有提到彎度）", "A", None), ("動作", "10 Hz、上下拍 70 度；下拍俯仰 −20 度、上拍 60 度；一拍內自轉速度比 1.10；雷諾數 2,500", "M", "liguo"),
+        table=[("外形", "橢圓翼，翼長 98 mm，翼長除以平均弦 3.6", "M", "liguo"), ("靜止時的彎度", "0（原文的計算沒有提到彎度）", "A", None), ("動作", "10 Hz、上下拍 70 度；下拍俯仰 −20 度、上拍 60 度；自轉速度比 1.10（自轉角速度除以 2Φf，即每拍 0.428 圈）；這組算例雷諾數約 1,600（主要算例 2,500 用的是下拍 −15 度）", "M", "liguo"),
                ("厚度與剛度", "前緣硬、後緣軟", "A", None)])
     return out
 

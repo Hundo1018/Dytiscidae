@@ -135,14 +135,22 @@ def film(series, legend, out, grid, size=(19.2, 11.6), fps=24, loops=4, workers=
     return still
 
 
-def starts(out, lib, cells=48.0, frames=48, keep=None):
-    """The eleven starts, their dry strokes as `design3.keep` fitted them; returns what was reached."""
+def starts(out, lib, cells=24.0, frames=48, keep=None):
+    """The eleven starts moved with no fluid, each with the drives it now goes by (`design3.fitted`); returns what was reached."""
     series, table = [], []
     for name in S.STARTS:
         D = d3.fitted(name)
         how = d3.HOW[name]["strokes"]
         for medium in d3.MEDIA if how["air"] != how["water"] and name in ("beetle", "flyingfish") else ("air",):
-            got, sh, X = d3.fit(D, medium, lib, cells, rounds=1)
+            sh, X = d3.dry([D], medium, lib, cells, frames=frames)[0]
+            got = []
+            for j in range(len(sh)):                                # what each sheet reached: its sweep from end to end, nothing, and how far its chord led either way
+                Y = X[j]
+                if D.turn:                                          # of a machine that turns: as an eye that turns with it sees it (`design3.dry` begins three beats less its frames before the first)
+                    T, n = sh[j].period, sh[j].period // frames
+                    Y = np.array([d3.turn_z(x, -360.0 * D.turn * (int(T * 3.0) - n * frames + (i + 1) * n) / T) for i, x in enumerate(Y)])
+                sweep, lead = d3.angles(Y, sh[j].X0)
+                got.append((float(np.ptp(np.unwrap(sweep, period=360))), 0.0, float(np.ptp(lead)) / 2))
             k = int(np.argmax([q["flap"] for q in how[medium]]))
             want = how[medium][k]
             title = S.STARTS[name]["zh"] + ({"air": "（空中）", "water": "（水中）"}[medium] if name in ("beetle", "flyingfish") else "")
@@ -153,7 +161,7 @@ def starts(out, lib, cells=48.0, frames=48, keep=None):
                     table.append(dict(start=name, zh=S.STARTS[name]["zh"], medium=medium, sheet=j, overlap=d3.overlap(D, j, sh[j]), natural=float(sh[j].modes(lib, 1)[0][0] * sh[j].period / 2 / np.pi),
                                       flap=got[j][0], flap_table=q["flap"], feather=got[j][2], feather_table=q["feather"]))
             print(title, note, flush=True)
-    legend = ("沒有流體的試動：形狀與拍動是求解器裡的\n那一份，肌肉強度調到拍幅與量測相符。\n一拍放慢成 2 秒，每台各自的拍頻不同。\n\n"
+    legend = ("沒有流體的試動：形狀與拍動是求解器裡的\n那一份。\n一拍放慢成 2 秒，每台各自的拍頻不同。\n\n"
               "藍：第一片殼　橘：第二片殼　灰：身體\n括號裡是來源表的數字")
     still = film(series, legend, out, (3, 5))
     return table, still

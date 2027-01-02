@@ -52,11 +52,14 @@ def beyond():
     return out
 
 
+PLACES = (0.06, 0.45, 0.80)                                         # of the span: where the three groups of muscles sit (`BUMPS`).  Typed: at the root, in the middle, further out
+
 def bump(s):
     """[3, ...]: how the three groups of muscles are spread along the span (to be scaled so that each adds up to one)."""
     s = np.asarray(s, float)
     hat = lambda c, w: np.clip(1 - np.abs(s - c) / w, 0, None)
-    return np.stack([np.where(np.abs(s - 0.06) < 0.12, np.cos(np.pi / 2 * np.clip((s - 0.06) / 0.12, -1, 1)) ** 2, 0.0), hat(0.45, 0.30), hat(0.80, 0.25)])
+    a, b, c = PLACES
+    return np.stack([np.where(np.abs(s - a) < 0.12, np.cos(np.pi / 2 * np.clip((s - a) / 0.12, -1, 1)) ** 2, 0.0), hat(b, 0.30), hat(c, 0.25)])
 
 
 def turn_y(P, deg):
@@ -313,8 +316,10 @@ def start(name):
             # the leading edge goes ahead: turned towards where the wing moves, most in mid stroke
             bend, ahead = [np.radians(q.get("mid", 0.0)), flap * np.cos(p), flap * np.sin(p), 0, 0], [np.radians(q.get("pitch", 0.0)), lead * np.sin(p), -lead * np.cos(p), 0, 0]
             if "along" in q:                                        # (a trailing edge turned up is a leading edge that stays behind)
-                D.act[medium][k, 0] = np.outer(q["along"], bend)
-                D.act[medium][k, 1] = -np.outer(q["along"], ahead)
+                for j, share in enumerate(q["along"]):              # ``wave``: radians by which the beat is later at the tip than at the root: a wave that runs out along the span
+                    late = p + q.get("wave", 0.0) * PLACES[j]
+                    D.act[medium][k, 0, j] = share * np.array([bend[0], flap * np.cos(late), flap * np.sin(late), 0, 0])
+                    D.act[medium][k, 1, j] = -share * np.array([ahead[0], lead * np.sin(late), -lead * np.cos(late), 0, 0])
             else:
                 D.root[medium][k] = bend, ahead
     return D
