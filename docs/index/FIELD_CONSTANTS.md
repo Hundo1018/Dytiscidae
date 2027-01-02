@@ -46,7 +46,7 @@ measured 39, typed 31, none 74
 | design3.py | `FADE` | `0.05` | typed | wing lengths past the patch's rim over which mass and stiffness go from the rim's to what is usual there.  Typed: about as wide as the rods and frames that the … |
 | design3.py | `MEDIA` | `("air", "water")` | none |  |
 | design3.py | `BUMPS` | `3` | none | where along the span muscles sit: at the root, in the middle, further out |
-| design3.py | `HOW` | `dict( jellyfish=dict(kind="half-turn", frame=0, yaw=(-45, 45…` | measured | (the rotor until 2026-12-30: turn=1.10 and no pitch.  Li & Guo's 1.10 is the rate of turning over 2 Phi f, 0.428 of a turn a beat, and it had been taken for tur… |
+| design3.py | `HOW` | `{n: d["drive"] for n, d in S.STARTS.items()}` | measured | what the solver is told of each start: a view of the starts' own entries (`starts3d`, where each is written once; until 2027-01-02 a table of its own here, besi… |
 | design3.py | `CAPPED` | `48.0` | none | cells a wing length at which a point's stiffness cap is the number given |
 | design3.py | `POOL` | `None` | none | a multiprocessing pool, where there are processors to spare |
 | design3.py | `FITTED` | `Path(__file__).resolve().parent / "starts3d_fit.json"` | none | of the eleven starts: the stiffness (`keep`), and the drives that make the table's stroke in the flow (`trial3.strokes`) |

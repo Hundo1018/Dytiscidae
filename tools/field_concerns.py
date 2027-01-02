@@ -81,25 +81,20 @@ def stamps():
 
 
 def strokes():
-    """A start's stroke as its table has it (`starts3d.STARTS`) against what the solver is told (`design3.HOW`): per start, the
-    numbers both hold, as (key of the table, the table's, key of the solver, the solver's).  A flap or a feather that only one of
-    the two holds is not listed."""
+    """A stroke's numbers written anywhere but in a start's own entry (`starts3d`, ``drive``): [(file, line)] of every `dict(flap=<a number>, ...)` in the
+    field modules and tools outside it, and of any start's entry that still has a ``stroke`` beside its ``drive``.  A stroke built in a
+    loop or read from a file is not found."""
+    out = []
+    for p in sorted(FIELD.glob("*.py")) + sorted((ROOT / "tools").glob("field_*.py")):
+        if p.name == "starts3d.py":
+            continue
+        for n in ast.walk(ast.parse(p.read_text())):
+            if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "dict" and any(k.arg == "flap" and isinstance(k.value, ast.Constant) for k in n.keywords):
+                out.append((p.name, n.lineno))
     sys.path.insert(0, str(FIELD))
     import design3 as d3
     import starts3d as S
-    pair, out = dict(amplitude="flap", twist="feather", mid="mid", turn="turn"), {}
-    for n, d in S.STARTS.items():
-        how, rows = d3.HOW[n], []
-        base = {k: v for k, v in d["stroke"].items() if not isinstance(v, dict)}
-        for medium, t in (("air", dict(base, **d["stroke"].get("flight", {}))), ("water", dict(base, **d["stroke"].get("water", {})))):
-            if medium == "water" and "tail" in d["stroke"].get("water", {}):
-                continue                                              # it swims by its tail, which the table gives under another name
-            told = [q for q in how["strokes"][medium] if q.get("flap")]
-            for a, b in pair.items():
-                if a in t and isinstance(t[a], (int, float)):
-                    have = how.get(b) if b == "turn" else (told[0].get(b, 0) if told else None)
-                    rows.append((medium, a, t[a], b, have))
-        out[n] = rows
+    out += [("starts3d.py", n) for n, d in S.STARTS.items() if "stroke" in d or d3.HOW[n] is not d["drive"]]
     return out
 
 
@@ -145,11 +140,10 @@ def main(check=False):
     st = stamps()
     print(f"places that write how a result was read: {len(st)} in {len({m for m, _ in st})} modules")
     k = strokes()
-    rows = [(n, r) for n, rs in k.items() for r in rs]
-    off = [(n, r) for n, r in rows if r[4] is not None and float(r[2]) != float(r[4])]
-    print(f"a start's stroke, the table's numbers the solver's table repeats: {len(rows)}; of them the two differ in {len(off)}")
-    for n, (medium, a, x, b, y) in off:
-        print(f"  {n} {medium}: {a} {x} in starts3d, {b} {y} in design3")
+    print(f"a stroke's numbers written outside a start's own entry: {len(k)}")
+    for f, i in k:
+        bad += 1
+        print(f"  {f}:{i}")
     nm, seen = named()
     print(f"names written as `module.name` that the module does not have: {len(nm)} of {seen} looked at")
     for f, i, what in nm[:60]:

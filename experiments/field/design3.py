@@ -1,6 +1,7 @@
 """A machine of the 3D search as fields over its sheets, and from there to what `machine3.Batch` steps.
 
     python experiments/field/design3.py check           # the eleven starts: shape, natural frequency, stroke (dry), against the table
+    python experiments/field/design3.py take OUT.json   # store the drives `trial3.py strokes OUT.json` set in the flow, with the table they were set for
     python experiments/field/design3.py keep            # the same, and write the stiffness and the muscles to starts3d_fit.json
 
 `Design` holds one machine: for each sheet a rest shape, an outline (where there is material and where there is none), a mass and
@@ -41,28 +42,7 @@ FADE = 0.05                                                         # wing lengt
 MEDIA = ("air", "water")
 BUMPS = 3                                                           # where along the span muscles sit: at the root, in the middle, further out
 
-# what the table of starts leaves to the solver: symmetry of the box, the turn that levels the first sheet, stiffness (ratio of along to across; the power of the local mass it goes with; whether it falls towards the tip), and the strokes.
-# flap: degrees from end to end; feather: degrees either way; phase: part of a beat; mid: degrees; pitch: degrees the chord is turned in the middle of
-# both strokes alike, so that it stands flatter to its path going one way than going the other (`seen3.py` reads what comes of it).  A wing's held rows make the stroke, as one
-# piece (twisting a sheet that is held along a wide root takes twenty times the work of the flow, all of it stretch); a fin that is grown
-# on along its whole root, ``along``, bends and twists by muscles spread along its span, so much of it at each of the three places
-_same = lambda *shells: dict(air=shells, water=shells)
-_still = dict(flap=0, feather=0)
-HOW = dict(
-    jellyfish=dict(kind="half-turn", frame=0, yaw=(-45, 45), twin=True, ratio=1, power=2, taper=False, strokes=_same(dict(flap=50, feather=0), dict(flap=50, feather=0, phase=0.25))),
-    alcid=dict(kind="mirror-y", frame=8, ratio=4, power=1, strokes=dict(air=(dict(flap=88, feather=22, mid=5),), water=(dict(flap=87, feather=22, mid=5),))),
-    hawkmoth=dict(kind="mirror-y", frame=72, ratio=20, power=1, strokes=_same(dict(flap=115, feather=48))),
-    dragonfly=dict(kind="mirror-y", frame=38, ratio=20, power=1, strokes=_same(dict(flap=69, feather=42), dict(flap=69, feather=42, phase=0.5))),
-    butterfly=dict(kind="mirror-y", frame=11, ratio=10, power=1, strokes=_same(dict(flap=120, feather=30, mid=25))),
-    delfly=dict(kind="mirror-y+mirror-z", frame=0, ratio=1, power=2, taper=False, strokes=_same(dict(flap=44, feather=0, mid=9))),
-    bat=dict(kind="mirror-y", frame=60, ratio=3, power=2, strokes=_same(dict(flap=110, feather=35, mid=5))),
-    beetle=dict(kind="mirror-y", frame=65, ratio=8, power=1, strokes=dict(air=(_still, dict(flap=130, feather=45)), water=(dict(flap=70, feather=0), _still))),
-    flyingfish=dict(kind="mirror-y", frame=12, ratio=6, power=1, tail=1, body=(0.68, 0.08, 0.09), strokes=dict(air=(dict(flap=30, feather=20, mid=8), _still), water=(_still, dict(flap=60, feather=0)))),
-    manta=dict(kind="mirror-y", frame=0, hold=0.17, ratio=3, power=1, strokes=_same(dict(flap=66, feather=30, along=(0.35, 0.35, 0.30)))),
-    rotor=dict(kind="half-turn", frame=20, turn=0.428, ratio=8, power=1, strokes=_same(dict(flap=70, feather=40, pitch=20))),
-    # (the rotor until 2026-12-30: turn=1.10 and no pitch.  Li & Guo's 1.10 is the rate of turning over 2 Phi f, 0.428 of a turn a beat, and it had been
-    #  taken for turns a beat; and their wing stands 20 degrees to the level going down and 60 going up, where this one stood 40 both ways.  RESULT_SPIN3.md)
-)
+HOW = {n: d["drive"] for n, d in S.STARTS.items()}                 # what the solver is told of each start: a view of the starts' own entries (`starts3d`, where each is written once; until 2027-01-02 a table of its own here, beside the stroke the starts' table had)
 
 
 def beyond():
@@ -276,6 +256,7 @@ class Design:
         self.root = {k: np.zeros((len(skins), 2, 5)) for k in MEDIA}
         self.beat = dict(air=100.0, water=100.0)
         self.reach = 1.0                                            # how far its furthest material stands from the root, in wing lengths, where it has grown past its start's patch (`genome3.Genome.make`)
+        self.fit = "table"                                          # whose drives it has: its table's, or those set in the flow and stored (`fitted`)
         self.hard = None                                            # bending stiffness of a unit field, N m: set by `tune`
 
     def copy(self):
@@ -590,18 +571,42 @@ def keep(lib, names=None):
     FITTED.write_text(json.dumps(out, ensure_ascii=False))
 
 
+def take(path):
+    """Store the drives that `trial3.strokes` set in the flow (its OUT.json), each with the table it was set for.  One that was set for another
+    table than the start has now is not stored."""
+    import json
+    F, r = json.loads(FITTED.read_text()), json.loads(Path(path).read_text())
+    for name, q in r.items():
+        if q.get("of") != S.told(name):
+            print(f"{name}: set for another table than it has now; not stored", flush=True)
+            continue
+        F[name].update(root=q["root"], act=q["act"], of=q["of"])
+        print(f"{name}: stored", flush=True)
+    FITTED.write_text(json.dumps(F, ensure_ascii=False))
+
+
+
 def fitted(name):
-    """A start with its stiffness, and with its drives as they were set in the flow (as the table has them, where that is still to be done)."""
+    """A start with its stiffness, and with its drives as they were set in the flow (``fit``: "stored"), or as its table has them where that is still to be
+    done or was done for another table than today's ("table": `starts3d.told`)."""
     import json
     D, r = start(name), json.loads(FITTED.read_text())[name]
     D.hard = r["hard"]
-    if "root" in r:
+    D.fit = "table"
+    if "root" in r and r.get("of") != S.told(name):                 # the drives were set in the flow for another table than today's: not this start's, and not used
+        if name not in fitted.said:
+            fitted.said.add(name)
+            print(f"{name}: the drives stored in {FITTED.name} were set for another table of this start than it has now; it goes by its table until they are set again (`trial3.strokes`)", file=sys.stderr, flush=True)
+    elif "root" in r:
+        D.fit = "stored"
         told = {m: D.root[m][:, 1, 0].copy() for m in MEDIA}        # the chord's turn in the middle of both strokes alike (``pitch``) is the table's: setting the drives in the flow sizes what swings, not this
         D.root, D.act = {m: np.array(r["root"][m]) for m in MEDIA}, {m: np.array(r["act"][m]) for m in MEDIA}
         for m in MEDIA:
             D.root[m][:, 1, 0] = told[m]
     return D
 
+
+fitted.said = set()                                                 # starts it has said so of, once each
 
 def overlap(D, k, sheet, fine=5):
     """Shared area over joint area of the wing the solver has (its markers) and the outline of the start's table, both laid flat."""
@@ -626,6 +631,8 @@ if __name__ == "__main__":
     lib = f3.Cpu()
     if sys.argv[1:2] == ["keep"]:
         sys.exit(keep(lib, sys.argv[2:]))
+    if sys.argv[1:2] == ["take"]:
+        sys.exit(take(sys.argv[2]))
     for name in sys.argv[2:] or S.STARTS:
         D = tune(start(name), lib)
         sh = sheets(D, "air", 48.0)

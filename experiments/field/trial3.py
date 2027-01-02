@@ -289,7 +289,8 @@ def strokes(b, names=None, cells=CELLS, rounds=5, beats=2.6, gain=0.7, say=True)
     """Set the starts' drives so that in air each makes the stroke of its table: how far the tip sweeps, about which middle, and how far the
     chord leads, a quarter of a beat ahead.  In water they stay at the table's own values: the load is twenty times that in air, a wing that
     is right for air gives way, and to drive its root until the tip has its stroke again only makes it whip.
-    Returns {name: dict(root, act, got)}, ``got`` for both."""
+    Returns {name: dict(root, act, got, of)}, ``got`` for both; ``of``: which table of the start they were set for (`starts3d.told`).
+    `design3.py take OUT.json` stores them."""
     names = list(names or d3.HOW)
     D = {n: carry(d3.fitted(n)) for n in names}
     got = {n: {} for n in names}
@@ -326,7 +327,7 @@ def strokes(b, names=None, cells=CELLS, rounds=5, beats=2.6, gain=0.7, say=True)
             if say:
                 off = [g["first"] / g["want"]["flap"] - 1 for n in mine for g in got[n]["air"] if g]
                 print(kind, "round", r, "sweep off by", " ".join(f"{v:+.0%}" for v in off), flush=True)
-    return {n: dict(root={m: np.round(D[n].root[m], 5).tolist() for m in d3.MEDIA}, act={m: np.round(D[n].act[m], 5).tolist() for m in d3.MEDIA}, got=got[n]) for n in names}
+    return {n: dict(root={m: np.round(D[n].root[m], 5).tolist() for m in d3.MEDIA}, act={m: np.round(D[n].act[m], 5).tolist() for m in d3.MEDIA}, got=got[n], of=d3.S.told(n)) for n in names}
 
 
 def begin(name, best=False):
