@@ -1,11 +1,13 @@
-"""What a start's wing does as the solver moves it, read off its points with no fluid: at the middle of its downstroke and of its upstroke,
-how its chord stands to the level and to the way it is going.  For holding the motion that is made against the motion its source tells.
+"""What a start's wing is told to do, worked out from its drive alone (no solver, no fluid, a stiff wing): at the middle of its downstroke and of its
+upstroke, how its chord stands to the way it is going; and how its stroke plane stands in the box, beside what its source gives.  For holding the motion
+that is made against the motion its source tells.
 
-    python experiments/field/seen3.py [names=rotor,dragonfly,...] [medium=air]
+    python experiments/field/seen3.py [names=rotor,dragonfly,...] [medium=air] [at=0.6]
 
-Told of each start's first sheet at 60 % of its span: ``pitch`` the chord's turn about the span from where it rests (degrees; its sign is
-the solver's, the same in both strokes), and ``attack`` the angle between the chord and the way that part of the wing is moving (0 to 90).
-A source that gives a wing 52 degrees to its path going down and 8 going up is not matched by a wing that makes 48 both ways.
+A held point goes as the kernel's `held` moves it: turned about the span by the lead, then about the chord's line at rest by the flap
+(`machine3.Sheet.hinge`), each a mean and a first harmonic (`design3.Design.root`).  A source that gives a wing 52 degrees to its path going down
+and 8 going up is not matched by a wing that makes 48 both ways.  (Until 2027-01-02 this read a soft wing run dry, whose whipping gave one wing
+25 degrees at a third of its span and 50 at its root.)
 """
 from __future__ import annotations
 
@@ -18,42 +20,41 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 import design3 as d3      # noqa: E402
-import trial3 as t3       # noqa: E402
+import starts3d as S      # noqa: E402
 
 
-def seen(D, medium="air", b=None, cells=12.0, frames=48, at=0.6, sheet=0):
-    """dict(down=dict(pitch, attack), up=...): the chord at ``at`` of the span of sheet ``sheet`` at the fastest moment of each stroke."""
-    E = D.copy()
-    E.turn = 0.0                                                    # looked at by an eye that turns with it
-    sh, X = d3.dry([E], medium, b or t3.ready(sheets=max(2, len(D.skins))), cells, frames=frames)[0]
-    q = sh[sheet]
-    P = np.asarray(X[sheet], float)                                 # [frames, along the span, along the chord, 3]
-    i = int(round(at * (q.n1 - 1)))
-    lead, trail = P[:, i, 0], P[:, i, -1]
-    mid = 0.5 * (lead + trail)
-    v = np.gradient(mid, axis=0)
-    chord = lead - trail
-    chord /= np.linalg.norm(chord, axis=1, keepdims=True)
-    span = P[:, -1].mean(1) - P[:, 0].mean(1)
-    span /= np.linalg.norm(span, axis=1, keepdims=True)
-    rest = chord[np.argmin(np.linalg.norm(v, axis=1))]              # (as it stands where it turns round: nearest to rest)
-    out = {}
-    for name, f in (("down", int(np.argmin(v[:, 2]))), ("up", int(np.argmax(v[:, 2])))):
-        way = v[f] / max(np.linalg.norm(v[f]), 1e-12)
-        level = np.cross(span[f], [0.0, 0.0, 1.0])                  # the level line across the span
-        level /= max(np.linalg.norm(level), 1e-12)
-        pitch = np.degrees(np.arctan2(chord[f] @ np.cross(level, span[f]), chord[f] @ level))
-        pitch = (pitch + 90.0) % 180.0 - 90.0                       # (a chord has no head: to within half a turn)
-        out[name] = dict(pitch=float(pitch), attack=float(np.degrees(np.arccos(min(1.0, abs(chord[f] @ way))))))
+def _about(x, axis, a):
+    axis = axis / np.linalg.norm(axis)
+    return x * np.cos(a) + np.cross(axis, x) * np.sin(a) + axis * (x @ axis) * (1 - np.cos(a))
+
+
+def seen(D, medium="air", sheet=0, at=0.6, cells=12.0, looks=720):
+    """dict(down, up, plane): the angle between the chord at ``at`` of the span of sheet ``sheet`` and the way it goes, at the fastest moment of
+    each stroke (degrees, 0 to 90); and how far the stroke plane stands from the level in the box (90: it beats straight up and down)."""
+    sh = d3.sheets(D, medium, cells)[sheet]
+    o, e1, e2 = sh.hinge()
+    X, i = np.asarray(sh.X0, float), int(round(at * (sh.n1 - 1)))
+    ends = X[i, 0] - o, X[i, -1] - o
+    F, L = D.root[medium][sheet]
+    ph = np.linspace(0, 2 * np.pi, looks, endpoint=False)
+    f, l = F[0] + F[1] * np.cos(ph) + F[2] * np.sin(ph), L[0] + L[1] * np.cos(ph) + L[2] * np.sin(ph)
+    P = np.array([[_about(_about(x, e1, b), e2, a) for x in ends] for a, b in zip(f, l)])
+    v = np.gradient(P.mean(1), axis=0)
+    out = dict(plane=float(np.degrees(np.arccos(abs(e2[2])))))      # the plane is across the line the flap turns about
+    for name, j in (("down", int(np.argmin(v[:, 2]))), ("up", int(np.argmax(v[:, 2])))):
+        c, w = P[j, 0] - P[j, 1], v[j]
+        out[name] = float(np.degrees(np.arccos(min(1.0, abs(c @ w) / max(np.linalg.norm(c) * np.linalg.norm(w), 1e-30))))) if np.linalg.norm(w) > 0 else None
     return out
 
 
 if __name__ == "__main__":
     k = dict(a.split("=", 1) for a in sys.argv[1:])
-    b = t3.ready(sheets=2)
+    medium = k.get("medium", "air")
     for n in k.get("names", ",".join(d3.HOW)).split(","):
-        try:
-            r = seen(d3.start(n), k.get("medium", "air"), b)
-            print(f"{n:11s} down: pitch {r['down']['pitch']:+6.1f}, to its path {r['down']['attack']:5.1f}   up: pitch {r['up']['pitch']:+6.1f}, to its path {r['up']['attack']:5.1f}", flush=True)
-        except Exception as e:                                      # (a start whose first sheet does not beat in this medium)
-            print(f"{n:11s} {type(e).__name__}: {e}", flush=True)
+        m = S.STARTS[n]["measured"]
+        m = dict(m, **m.get("flight" if medium == "air" else "water", {}))
+        for j, q in enumerate(d3.HOW[n]["strokes"][medium]):
+            if q["flap"] and "along" not in q:                      # (a fin that bends along its span is not a stiff wing on a hinge)
+                r = seen(d3.start(n), medium, j, float(k.get("at", 0.6)))
+                print(f"{n:11s} sheet {j}: chord to its path going down {r['down']:5.1f}, going up {r['up']:5.1f}" + (f" (its source: {m['attack']['down']} and {m['attack']['up']})" if "attack" in m else "")
+                      + f"; stroke plane {r['plane']:5.1f} from the level in the box" + (f" (its source: {m['plane']})" if "plane" in m else ""), flush=True)

@@ -48,6 +48,29 @@ def main() -> int:
     if not ok:
         print("1 FAILED")
         return 1
+    import contextlib
+    import io
+    import numpy as np
+    import design3 as d3
+    import starts3d as S
+    view = all(d3.HOW[n] is d["drive"] and "stroke" not in d for n, d in S.STARTS.items())
+    view = view and all({"shells", "drive", "measured", "table", "body"} <= set(d) and d3.start(n).name == n for n, d in S.STARTS.items())      # every entry is whole and builds
+    was, first = S.told("hawkmoth"), d3.fitted("hawkmoth")
+    q = S.STARTS["hawkmoth"]["drive"]["strokes"]["air"][0]
+    q["flap"] += 1                                                  # the table is changed: what was set in the flow for the old one is not this start's
+    try:
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            changed, plain = d3.fitted("hawkmoth"), d3.start("hawkmoth")
+        now = S.told("hawkmoth")
+    finally:
+        q["flap"] -= 1
+    again = d3.fitted("hawkmoth")
+    ok = (view and first.fit == "stored" and again.fit == "stored" and now != was and changed.fit == "table" and "another table" in said.getvalue()
+          and all(np.array_equal(changed.root[m], plain.root[m]) for m in d3.MEDIA) and not np.array_equal(first.root["air"], d3.start("hawkmoth").root["air"]))
+    print("  [ok] a start's stroke stands in its own entry alone, and drives set in the flow for another table than today's are not used" if ok else f"  [FAIL] a start's entry and its stored drives: view {view}, {first.fit}, {changed.fit}, {again.fit}")
+    if not ok:
+        print("1 FAILED")
+        return 1
     print("all field-constant checks passed")
     return 0
 

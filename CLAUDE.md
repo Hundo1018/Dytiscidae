@@ -336,6 +336,10 @@ then films (`dytiscidae/viz/film.py`) into `runs/<run>/media/`, embedded in
   wings' swing a beat about its up; the rotor start at 24 cells a twelfth of its sheets' greatest in two beats). The body is now given all the
   sheets came by, and the whole keeps what it had (0.1 % at 24 cells over three beats). Every reading of a machine free to turn about any axis
   (free flight since 2026-12-27, `steer`, the rotor's own turning) is not comparable across it; a machine whose attitude is held reads as before.
+- **Three starts' strokes, 2027-01-02 (`experiments/field/RESULT_STARTS_AUDIT.md`).** The dragonfly's chord now stands to its path as its source has it
+  (feather 65 about a pitch of 29, was 42 about 0), the manta's muscles beat later towards the tip (a wave, 2.23 radians root to tip), and a start's
+  drives set in the flow are used only while its entry is what they were set for (`starts3d.told`): the rotor, the dragonfly and the manta go by
+  their tables until `trial3.py strokes` is run again. No reading of these three is comparable across this date.
 - `sink_rate` is the difference of two endpoints of the late airborne window, so
   it reads zero for a machine that drops and comes back. `station_keeping` sees
   the path between; where they disagree, trust `station_keeping` (arch37: 10x

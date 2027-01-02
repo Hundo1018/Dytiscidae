@@ -106,9 +106,8 @@ def draw(path, dpi=130, style=None):
         lo, hi = paint(ax, scene(d))
         r, up, f = camera(-118, 26)
         for sh, dphase in zip(d["shells"], range(9)):                 # the arc of the wing tip
-            amp = d["stroke"]["amplitude"] if not (key == "beetle" and dphase == 1) else d["stroke"]["flight"]["amplitude"]
-            if key == "flyingfish" and dphase == 1:
-                amp = d["stroke"]["water"]["tail"]
+            told = d["drive"]["strokes"]                              # the sweep it is told in air, or in water where in air it is still
+            amp = told["air"][dphase]["flap"] or told["water"][dphase]["flap"]
             tip = S.place(sh, S.surface(sh, 1.0, 0.5))
             T = np.stack([flap(sh, tip, a) for a in np.linspace(-amp / 2, amp / 2, 40)])
             t2 = np.stack([T @ r, T @ up], -1)
