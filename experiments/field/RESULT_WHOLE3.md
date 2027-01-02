@@ -433,3 +433,23 @@ keeps the telling on while it leans, cannot be read of it held.  It costs such a
 The jellyfish start at 12 cells: against, -0.490 and -0.497 g; with the sign turned, **+0.453 g ahead and +0.456 g to the side**, aloft
 through all four flights, its up at most 0.21 rad off, drifting 0.009 and 0.025 g whatever it is told.  It heads off by 0.53 rad, which
 nothing holds.
+
+## 2027-01-02: what the sheets' solver leaves over parts a whole machine from its own image
+
+The flying fish built whole, no fluid, a contact reaching 10 cells, a quarter period (73 steps; `tests/test_turn3.py`, the mirror that
+pushes as what stands behind it). How far its two wings stand from each other's image, cells, against the tolerance the sheets' steps
+are solved to (1e-4 relative in a trial; the cap of 150 steps was not what ended them: ten times the cap changes nothing):
+
+| tolerance | at the end | greatest on the way |
+|---|---|---|
+| ten times | 2.4e-4 | 5.1e-4 |
+| a trial's | 3.9e-5 | 7.8e-5 |
+| a tenth | 8.2e-5 | 9.1e-5 |
+| a hundredth | 1.0e-5 | 1.0e-5 |
+| a thousandth | 5.7e-6 | 5.7e-6 |
+
+It does not grow with the steps (7.8e-5 after 9 of them, 3.9e-5 after 73), so it is not a small difference blown up but what each
+solve leaves; under a hundredth the state's single precision is the floor. On the hosted runner the same check read 1.4e-3 at a
+trial's tolerance, twenty to forty times this machine's: why so much more there is not known (that machine cannot be had here). The
+check solves a hundred times closer since, for it holds the contact's law and not the solver. What follows for the search and is not
+mended: a machine built whole and free to turn carries a left-right difference of this size from its solver alone.
