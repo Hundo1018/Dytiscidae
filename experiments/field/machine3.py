@@ -21,6 +21,7 @@ SKIN = 1.4                                                        # times the fr
 EDGE = 1.3                                                        # cells by which the fluid sees a sheet reach past its last markers' area (see `drawn_in`)
 _INVERSES, INVERSES_KEPT = {}, 1.0e9                                # `Sheet.inverse` of the sheets last asked for, and how many bytes of them are kept
 ENDS = 2.0 / 3.0                                                    # the share of the solver's steps within which a point's own part has to end for a sheet to be given no more (`Sheet.choose`)
+B_AT, B_VEL, B_SPIN, B_OFF, B_OWED, B_QUAT, B_RATE, B_OWED_TURN, B_SHIFT, B_WIDER, B_SHIFT_APART, B_WIDER_APART, B_BORE_ALL, B_WAKE, B_WIDER_FORE = layout3.take("flow3.h", "B_AT", "B_VEL", "B_SPIN", "B_OFF", "B_OWED", "B_QUAT", "B_RATE", "B_OWED_TURN", "B_SHIFT", "B_WIDER", "B_SHIFT_APART", "B_WIDER_APART", "B_BORE_ALL", "B_WAKE", "B_WIDER_FORE")   # where in a body's numbers each thing lies: the header's names
 OUT, BN, QN, SNN, LN = layout3.take("flow3.h", "NO", "BN", "QN", "SNN", "LN")   # (`OUT` is the header's NO; (the three after: numbers a design, a sheet and a body have in `q`, `sn` and `last`)
 
 
@@ -490,7 +491,7 @@ class Batch:
                     pre = np.zeros((self.K * self.D, 3 * SN, 3 * SN), np.float32) if pre is None else pre
                     at = (np.arange(3)[:, None] * SN + np.arange(sh.n1 * sh.n2)[None]).reshape(-1)
                     pre[self.K * d + s][np.ix_(at, at)] = Q
-            bodies[d, :3] = m.get("at", (0, 0, 0))
+            bodies[d, B_AT:B_AT + 3] = m.get("at", (0, 0, 0))
             far[d, :3] = m.get("far", (0, 0, 0))
             if m.get("body") is not None:
                 bn[d] = m["body"].shape[1]
@@ -545,7 +546,7 @@ class Batch:
             self.H[self.K * design + s].ground, self.H[self.K * design + s].grip = (0.0, 0.0) if ground is None else (1.0, float(ground[0]))
         self.b.put(self.q, self.loose)
         B = np.array(self.b.get(self.bodies))
-        B[design, 11:14], B[design, 23:26] = 0.0, 0.0
+        B[design, B_OWED:B_OWED + 3], B[design, B_OWED_TURN:B_OWED_TURN + 3] = 0.0, 0.0
         if owed:                                                    # one copy's share, as `body_step` counts what the sheets take
             S = np.asarray(self.b.get(self.S[self.cur][self.K * design:self.K * (design + 1)]), np.float64)
             p, l = np.zeros(3), np.zeros(3)
@@ -553,8 +554,8 @@ class Batch:
                 k = sh.n1 * sh.n2
                 w = self.H[self.K * design + s].share * (np.asarray(P[s, MS, :k], np.float64) + np.asarray(P[s, ME, :k], np.float64))
                 p += (w * S[s, 3:6, :k]).sum(1)
-                l += (w * np.cross(S[s, :3, :k].T - B[design, :3].astype(np.float64), S[s, 3:6, :k].T).T).sum(1)
-            B[design, 11:14], B[design, 23:26] = -p * can * np.asarray(axes), -l * may * np.asarray(turn)
+                l += (w * np.cross(S[s, :3, :k].T - B[design, B_AT:B_AT + 3].astype(np.float64), S[s, 3:6, :k].T).T).sum(1)
+            B[design, B_OWED:B_OWED + 3], B[design, B_OWED_TURN:B_OWED_TURN + 3] = -p * can * np.asarray(axes), -l * may * np.asarray(turn)
         self.b.put(self.bodies, B)
 
     def steer(self, design, pitch=0.0, rate=0.0, lean=0.0, lift=0.0, ahead=0.0, upward=0.0, follow=0.0, most=(0.0, 0.0, 0.0), trim=(0.0, 0.0), beat=1.0, least=None, roll=0.0, rolls=0.0, over=0.0, aside=0.0, apart=0.0, fore=0.0):
@@ -577,21 +578,21 @@ class Batch:
     def going(self):
         """[design, 6]: velocity of the machines and how far they have gone, in the frame of the fluid far away."""
         B = self.b.get(self.bodies)
-        return np.concatenate([B[:, 3:6] - self.b.get(self.fl.far)[:, :3], self.b.get(self.way)[:, :3] + B[:, 8:11] + B[:, 3:6]], 1) if self.loose[:, 0].any() else np.concatenate([-self.b.get(self.fl.far)[:, :3], self.b.get(self.way)[:, :3]], 1)
+        return np.concatenate([B[:, B_VEL:B_VEL + 3] - self.b.get(self.fl.far)[:, :3], self.b.get(self.way)[:, :3] + B[:, B_OFF:B_OFF + 3] + B[:, B_VEL:B_VEL + 3]], 1) if self.loose[:, 0].any() else np.concatenate([-self.b.get(self.fl.far)[:, :3], self.b.get(self.way)[:, :3]], 1)
 
     def stands(self):
         """[design, 12]: how the bodies stand, a unit quaternion (scalar first), their rates of turn, radians a step, and what their drives are
         asked for beside their beat (the shift of the flaps' middle, radians, and how much wider they flap; and the same two as the two
         sides of a machine built whole are told apart: nought for any other); what a floor has borne of the body, summed over its steps; and by how much what stands ahead of its middle flaps wider and what stands behind narrower."""
         B = self.b.get(self.bodies)
-        return np.concatenate([1.0 + B[:, 19:20], B[:, 16:19], B[:, 20:23], B[:, 27:29], B[:, 98:100], B[:, 104:105], B[:, 146:147]], 1)
+        return np.concatenate([1.0 + B[:, B_QUAT + 3:B_QUAT + 4], B[:, B_QUAT:B_QUAT + 3], B[:, B_RATE:B_RATE + 3], B[:, B_SHIFT:B_WIDER + 1], B[:, B_SHIFT_APART:B_WIDER_APART + 1], B[:, B_BORE_ALL:B_BORE_ALL + 1], B[:, B_WIDER_FORE:B_WIDER_FORE + 1]], 1)
 
     def ask(self, design, shift=0.0, more=0.0, apart=(0.0, 0.0), fore=0.0):
         """Set what a held machine's drives do beside their beat, by hand (a free one that steers sets them itself).  ``apart``: a shift and
         a widening that the two sides of a whole machine (`whole3`) take opposite ways, over what both are told: the sheets of side +1 so
         much more, those of side -1 so much less; a sheet with no side (every sheet of a machine that is half one) takes no notice."""
         B = np.array(self.b.get(self.bodies))
-        B[design, 27:29], B[design, 98:100], B[design, 146] = (shift, more), apart, fore       # (``fore``: what stands ahead of the body's middle so much wider, what stands behind so much narrower: `Shell.fore`)
+        B[design, B_SHIFT:B_WIDER + 1], B[design, B_SHIFT_APART:B_WIDER_APART + 1], B[design, B_WIDER_FORE] = (shift, more), apart, fore       # (``fore``: what stands ahead of the body's middle so much wider, what stands behind so much narrower: `Shell.fore`)
         self.b.put(self.bodies, B)
 
     def wake(self, design, at=0.0):
@@ -599,7 +600,7 @@ class Batch:
         from then they come on over their ramp, as from a run's first step.  One far off (1e30) leaves them asleep.  A whole number of the
         machine's beats keeps the beat in step with what counts beats from the run's start (`evaluate3.Run.own`)."""
         B = np.array(self.b.get(self.bodies))
-        B[design, 145] = at
+        B[design, B_WAKE] = at
         self.b.put(self.bodies, B)
 
     def drive(self, shell, table):
@@ -640,7 +641,7 @@ class Batch:
         nought (the fluid is left as it is).  For finding where a machine comes to rest (kinetic damping, `trial3.landed`): it takes the
         machine's momentum away, so nothing is read across it.  Its held points go as the body takes them at the next step."""
         B = np.array(self.b.get(self.bodies))
-        B[design, 3:6], B[design, 11:14], B[design, 20:26] = 0.0, 0.0, 0.0
+        B[design, B_VEL:B_VEL + 3], B[design, B_OWED:B_OWED + 3], B[design, B_RATE:B_OWED_TURN + 3] = 0.0, 0.0, 0.0
         self.b.put(self.bodies, B)
         S = np.array(self.b.get(self.S[self.cur]))
         S[self.K * design:self.K * (design + 1), 3:6] = 0.0

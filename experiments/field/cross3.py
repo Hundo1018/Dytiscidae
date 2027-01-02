@@ -874,6 +874,7 @@ def leave(designs, ups, b, cells=32.0, tip=0.1, speeds=None, harsh=True, say=Non
     ``way``: "out"; "off", from rest with the body's middle at the surface, into the air; "into", from rest over the water into it, set to push
     down (nothing holds it back at the surface then: what does would pull it in).  ``null``: the run is brought back to its start and run once more, as long,
     with the machines told nothing, and ``by`` of each row is what `by_itself` makes of the two (None: could not be read).  For "off" and "into" always."""
+    import trial3 as t3
     turn = lambda D: shifted(D, D.switch[3]) if getattr(D, "switch", None) is not None and D.switch[3] else D
     jobs = [(turned(turn(D), up, down=way == "into"), way) for D, up in zip(designs, ups)]
     speeds = [None] * len(jobs) if speeds is None else speeds
@@ -895,7 +896,7 @@ def leave(designs, ups, b, cells=32.0, tip=0.1, speeds=None, harsh=True, say=Non
         dry = way == "into" and why[d] == GATED and min(v["lowest"] for v in L) > 0.0      # stopped over the water, which it never met: nothing was read of its going in
         q["by"] = None if dry else by_itself(L, [look[d] for look in C.still], C.U[d], C.cells, way, cap=q["w_end"] < 0.0 or why[d] == GATED)
         u = C.U[d]
-        q["read"] = dict(cells=float(cells), tip=float(tip), steps=int(q["steps"]), let_go=q["let_go"], whole=why[d] != GATED, **({} if q["by"] is None else dict(
+        q["read"] = t3.read_as(cells, tip, b, steps=int(q["steps"]), let_go=q["let_go"], whole=why[d] != GATED, **({} if q["by"] is None else dict(
             seconds=q["by"]["after"], beats_air=q["by"]["after"] / u["beat_air"], beats_water=q["by"]["after"] / u["beat_water"], beats_own=q["by"]["beats"])))
     return rows, C
 

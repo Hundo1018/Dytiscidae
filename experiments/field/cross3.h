@@ -108,19 +108,19 @@ HD void meet_body(const Level& L, const Sym& Y, const Sea& S, const char* mix, c
 
 // ---- go: the body moves on by the velocity it had.  B: as flow3.h has a body;  wb: as surf3.h has it (shape, place, velocity, ..)
 HD void sea_go(float* B, float* wb) {
-    for (int c = 0; c < 3; c++) { B[c] += B[3 + c]; B[8 + c] += B[3 + c]; wb[1 + c] = B[c]; wb[4 + c] = B[3 + c]; }
+    for (int c = 0; c < 3; c++) { B[c] += B[B_VEL + c]; B[B_OFF + c] += B[B_VEL + c]; wb[1 + c] = B[c]; wb[4 + c] = B[B_VEL + c]; }
     wb[18] = turns(B) ? 1.0f : 0.0f;
     if (!turns(B)) return;
-    V3 w = v3(B[20], B[21], B[22]), u = v3(B[16], B[17], B[18]);       // (as `body_step` of flow3.h: the turn of this step before the attitude it stood at)
+    V3 w = v3(B[B_RATE], B[B_RATE + 1], B[B_RATE + 2]), u = v3(B[B_QUAT], B[B_QUAT + 1], B[B_QUAT + 2]);       // (as `body_step` of flow3.h: the turn of this step before the attitude it stood at)
     float a = sqrtf(dot(w, w));
     if (a > 0.0f) {
-        float c = cosf(0.5f * a), qw = 1.0f + B[19];
+        float c = cosf(0.5f * a), qw = 1.0f + B[B_QUAT + 3];
         V3 d = (sinf(0.5f * a) / a) * w, nu = c * u + qw * d + cross(d, u);
         float nw = c * qw - dot(d, u), one = 1.0f / sqrtf(nw * nw + dot(nu, nu));
-        B[16] = one * nu.x; B[17] = one * nu.y; B[18] = one * nu.z; B[19] = one * nw - 1.0f;
+        B[B_QUAT] = one * nu.x; B[B_QUAT + 1] = one * nu.y; B[B_QUAT + 2] = one * nu.z; B[B_QUAT + 3] = one * nw - 1.0f;
     }
-    for (int c = 0; c < 3; c++) { wb[11 + c] = B[20 + c]; wb[14 + c] = B[16 + c]; }
-    wb[17] = B[19];
+    for (int c = 0; c < 3; c++) { wb[11 + c] = B[B_RATE + c]; wb[14 + c] = B[B_QUAT + c]; }
+    wb[17] = B[B_QUAT + 3];
 }
 
 // six equations with six unknowns, the greatest of a column first; what is held (f 0) stays where it is
@@ -164,7 +164,7 @@ enum { KEPT = 20 };
 HD void sea_turning(const float* q, float* B, const float* sn, const i64* o, const i64* bo, i64* last, const i64* sums, const float* grav, float* keep, i64* told, const i64* acc, const float* f3_, const float* r3_, float since) {
     const float per = 1.0f / q[3], free[6] = {q[4], q[5], q[6], q[12], q[13], q[14]};
     const int at[3][3] = {{0, 3, 4}, {3, 1, 5}, {4, 5, 2}};
-    double A[6][6], W[6][6], g[6], f[6], r[6], lift[6], v0[6] = {B[3], B[4], B[5], B[20], B[21], B[22]}, I0[3][3];
+    double A[6][6], W[6][6], g[6], f[6], r[6], lift[6], v0[6] = {B[B_VEL], B[B_VEL + 1], B[B_VEL + 2], B[B_RATE], B[B_RATE + 1], B[B_RATE + 2]}, I0[3][3];
     V3 lever = v3(0, 0, 0);
     for (int s = 0; s < SHEETS; s++) lever = lever + v3(sn[SNN * s + 36], sn[SNN * s + 37], sn[SNN * s + 38]);
     V3 from = cross(lever, v3(q[18], q[19], q[20])), gv = v3(grav[0], grav[1], grav[2]);
@@ -188,10 +188,10 @@ HD void sea_turning(const float* q, float* B, const float* sn, const i64* o, con
         const double took = r[3 + c] + RATIO * ((double)(bo[6 + c] - last[9 + c]) / QF);
         last[6 + c] = sum; last[9 + c] = bo[6 + c];
         if (since < 0.5f) {                                    // let go at the velocities it has; its weight pulls from this step on
-            B[11 + c] += q[4 + c] * per * q[7 + c];
-            B[23 + c] = q[12 + c] * (float)(I0[c][0] * v0[3] + I0[c][1] * v0[4] + I0[c][2] * v0[5] + fr[c] + B[23 + c]);      // (and what its sheets have of moment of momentum)
+            B[B_OWED + c] += q[4 + c] * per * q[7 + c];
+            B[B_OWED_TURN + c] = q[12 + c] * (float)(I0[c][0] * v0[3] + I0[c][1] * v0[4] + I0[c][2] * v0[5] + fr[c] + B[B_OWED_TURN + c]);      // (and what its sheets have of moment of momentum)
         }
-        else B[23 + c] = q[12 + c] * (float)(B[23 + c] - (since > 1.5f ? took : 0.0) + keep[15 + c] + fr[c]);
+        else B[B_OWED_TURN + c] = q[12 + c] * (float)(B[B_OWED_TURN + c] - (since > 1.5f ? took : 0.0) + keep[15 + c] + fr[c]);
     }
     for (int i = 0; i < 6; i++) for (int j = 0; j < 6; j++) {  // what the sheets take
         double k = 0.0;
@@ -214,7 +214,7 @@ HD void sea_turning(const float* q, float* B, const float* sn, const i64* o, con
         A[3 + j][i] += RATIO * (double)acc[9 + 3 * j + i] / QF;
     }
     for (int i = 0; i < 6; i++) for (int j = 0; j < 6; j++) A[i][j] += W[i][j];
-    for (int c = 0; c < 3; c++) { g[c] += B[11 + c] + RATIO * (double)acc[6 + c] / QF; g[3 + c] += B[23 + c] + RATIO * (double)acc[24 + c] / QF; }
+    for (int c = 0; c < 3; c++) { g[c] += B[B_OWED + c] + RATIO * (double)acc[6 + c] / QF; g[3 + c] += B[B_OWED_TURN + c] + RATIO * (double)acc[24 + c] / QF; }
     for (int i = 0; i < 6; i++) g[i] += f[i] - r[i] + lift[i];
     if (since < 0.5f) for (int i = 0; i < 6; i++) g[i] = v0[i];        // (what its sheets take is not known yet, so it goes on as it goes; what the water takes from it is owed all the
     else six(A, g, free);                                      // same.  Until that was so, a body let go spinning gave the water a quarter of what it holds for nothing)
@@ -224,7 +224,7 @@ HD void sea_turning(const float* q, float* B, const float* sn, const i64* o, con
         keep[i < 3 ? 6 + i : 12 + i] = free[i] * (float)gave;
         if (i < 3) told[i] += (i64)((double)keep[6 + i] * QF);
     }
-    for (int c = 0; c < 3; c++) { B[3 + c] = (float)g[c]; B[20 + c] = (float)g[3 + c]; }
+    for (int c = 0; c < 3; c++) { B[B_VEL + c] = (float)g[c]; B[B_RATE + c] = (float)g[3 + c]; }
 }
 HD void sea_ride(const Level& L, const Sym& Y, const char* air, const float* q, float* B0, float* wb, const float* bm, int stride, int marks, const float* sn, const i64* o, const i64* bo, i64* last,
                  const i64* sums, const float* grav, float* keep, i64* told, i64* acc) {
@@ -237,7 +237,7 @@ HD void sea_ride(const Level& L, const Sym& Y, const char* air, const float* q, 
         float a = OVER * bm[3 * stride + p];
         if (a <= 0.0f) continue;
         V3 x = body_place(B, bm, stride, p), u = sample(L, Y, 0, air, x), v = ride(B, x);
-        float c = cosf(B[7]), s = sinf(B[7]);
+        float c = cosf(B[B_ANGLE]), s = sinf(B[B_ANGLE]);
         V3 n = v3(c * bm[4 * stride + p] - s * bm[5 * stride + p], s * bm[4 * stride + p] + c * bm[5 * stride + p], bm[6 * stride + p]);
         if (turn) n = attitude(B, n);
         float b = rub(bm[7 * stride + p], v - u, n, a);
@@ -246,7 +246,7 @@ HD void sea_ride(const Level& L, const Sym& Y, const char* air, const float* q, 
         float T[9] = {a * n.x * n.x + b, a * n.y * n.y + b, a * n.z * n.z + b, a * n.x * n.y, a * n.x * n.z, a * n.y * n.z, w.x, w.y, w.z};
         for (int k = 0; k < 9; k++) addl(acc + k, (i64)(T[k] * QF));
         if (turn) {                                            // (as `body_step`: what goes with each turn, as a force and as its moment; and the moment of w)
-            V3 e = v3(x.x - B[0], x.y - B[1], x.z - B[2]), m = cross(e, w), H[3];
+            V3 e = v3(x.x - B[B_AT], x.y - B[B_AT + 1], x.z - B[B_AT + 2]), m = cross(e, w), H[3];
             for (int k = 0; k < 3; k++) {
                 V3 g = cross(v3(k == 0 ? 1.0f : 0.0f, k == 1 ? 1.0f : 0.0f, k == 2 ? 1.0f : 0.0f), e), h = (a * dot(n, g)) * n + b * g;
                 addl(acc + 9 + 3 * k, (i64)(h.x * QF)); addl(acc + 10 + 3 * k, (i64)(h.y * QF)); addl(acc + 11 + 3 * k, (i64)(h.z * QF));
@@ -259,12 +259,12 @@ HD void sea_ride(const Level& L, const Sym& Y, const char* air, const float* q, 
     SYNC
     PAR(n, 1) {
         if (q[0] > 0.5f) {
-            float per = 1.0f / q[3], since = B[14], r[3], S[6], C[6], I[6], g[3], f[3], K[6], cu = 0.0f, sliver = (float)((double)sums[7] / MF);
+            float per = 1.0f / q[3], since = B[B_SINCE], r[3], S[6], C[6], I[6], g[3], f[3], K[6], cu = 0.0f, sliver = (float)((double)sums[7] / MF);
             for (int c = 0; c < 3; c++) {
                 float f0 = (float)((double)sums[8 + c] / QF);
                 f[c] = 0.75f * f0 + 0.5f * keep[c] - 0.25f * keep[3 + c];
                 keep[3 + c] = keep[c]; keep[c] = f0;
-                cu += (float)((double)sums[17 + c] / QF) * B[3 + c];
+                cu += (float)((double)sums[17 + c] / QF) * B[B_VEL + c];
             }
             for (int k = 0; k < 6; k++) K[k] = (float)((double)sums[11 + k] / QF);
             for (int c = 0; c < 3; c++) {
@@ -273,8 +273,8 @@ HD void sea_ride(const Level& L, const Sym& Y, const char* air, const float* q, 
                 r[c] = (float)((double)(sum - last[c]) / QF);
                 float took = r[c] + RATIO * (float)((double)(bo[3 + c] - last[3 + c]) / QF);
                 last[c] = sum; last[3 + c] = bo[3 + c];
-                if (since < 0.5f) { B[11 + c] = q[4 + c] * (per * q[11] * B[3 + c] + B[11 + c]); continue; }       // let go at the velocity it has, owing what its sheets have (`Batch.free`; flow3.h, `body_step`)
-                B[11 + c] = q[4 + c] * (B[11 + c] - (since > 1.5f ? took : 0.0f) + keep[6 + c] + per * q[7 + c]);
+                if (since < 0.5f) { B[B_OWED + c] = q[4 + c] * (per * q[11] * B[B_VEL + c] + B[B_OWED + c]); continue; }       // let go at the velocity it has, owing what its sheets have (`Batch.free`; flow3.h, `body_step`)
+                B[B_OWED + c] = q[4 + c] * (B[B_OWED + c] - (since > 1.5f ? took : 0.0f) + keep[6 + c] + per * q[7 + c]);
             }
             if (turn) sea_turning(q, B, sn, o, bo, last, sums, grav, keep, told, acc, f, r, since);
             else if (since > 0.5f) {
@@ -282,10 +282,10 @@ HD void sea_ride(const Level& L, const Sym& Y, const char* air, const float* q, 
                 for (int k = 0; k < 9; k++) { Rm[k] = 0.0f; for (int s = 0; s < SHEETS; s++) Rm[k] += slope(sn, s, k); }
                 C[0] = Rm[0]; C[1] = Rm[4]; C[2] = Rm[8]; C[3] = 0.5f * (Rm[1] + Rm[3]); C[4] = 0.5f * (Rm[2] + Rm[6]); C[5] = 0.5f * (Rm[5] + Rm[7]);
                 for (int k = 0; k < 6; k++) { C[k] *= q[2]; S[k] = RATIO * (float)((double)acc[k] / QF) + C[k] + K[k]; }
-                float cv[3] = {C[0] * B[3] + C[3] * B[4] + C[4] * B[5], C[3] * B[3] + C[1] * B[4] + C[5] * B[5], C[4] * B[3] + C[5] * B[4] + C[2] * B[5]};
+                float cv[3] = {C[0] * B[B_VEL] + C[3] * B[B_VEL + 1] + C[4] * B[B_VEL + 2], C[3] * B[B_VEL] + C[1] * B[B_VEL + 1] + C[5] * B[B_VEL + 2], C[4] * B[B_VEL] + C[5] * B[B_VEL + 1] + C[2] * B[B_VEL + 2]};
                 for (int c = 0; c < 3; c++) {
                     S[c] = q[4 + c] > 0.5f ? S[c] - cu + per * q[11] : 1.0f;
-                    g[c] = q[4 + c] * (B[11 + c] + RATIO * (float)((double)acc[6 + c] / QF) - r[c] + cv[c] + f[c] - grav[c] * sliver);
+                    g[c] = q[4 + c] * (B[B_OWED + c] + RATIO * (float)((double)acc[6 + c] / QF) - r[c] + cv[c] + f[c] - grav[c] * sliver);
                 }
                 S[3] *= q[4] * q[5]; S[4] *= q[4] * q[6]; S[5] *= q[5] * q[6];
                 invert(S, I);
@@ -295,12 +295,12 @@ HD void sea_ride(const Level& L, const Sym& Y, const char* air, const float* q, 
                     keep[6 + c] = q[4 + c] * (f[c] - Kv[c] + cu * vv[c] - grav[c] * sliver);
                     told[c] += (i64)((double)keep[6 + c] * QF);
                 }
-                B[3] = v.x; B[4] = v.y; B[5] = v.z;
+                B[B_VEL] = v.x; B[B_VEL + 1] = v.y; B[B_VEL + 2] = v.z;
             }
-            B[14] = since < 2.0f ? since + 1.0f : since;
+            B[B_SINCE] = since < 2.0f ? since + 1.0f : since;
         }
         for (int c = 0; c < BN; c++) B0[c] = B[c];
-        for (int c = 0; c < 3; c++) { wb[4 + c] = B[3 + c]; wb[11 + c] = turn ? B[20 + c] : 0.0f; }
+        for (int c = 0; c < 3; c++) { wb[4 + c] = B[B_VEL + c]; wb[11 + c] = turn ? B[B_RATE + c] : 0.0f; }
     }
 }
 

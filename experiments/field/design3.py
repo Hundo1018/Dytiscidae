@@ -552,7 +552,7 @@ def dry(designs, medium, lib, cells=48.0, beats=3.0, frames=48, damp=1.5):
         T = M["period"]
         B = m3.Batch([dict(tiles=(1, 1, 1))], [dict(sheets=M["sheets"], kind=D.kind)], nu=0.01, backend=lib, sponge=0, axis=0 if "half" in D.kind else None)
         if D.turn:
-            B.bodies[0, 6] = 2 * np.pi * D.turn / T
+            B.bodies[0, m3.B_SPIN] = 2 * np.pi * D.turn / T
         n = T // frames
         X = []
         B.dry(int(T * beats) - n * frames)

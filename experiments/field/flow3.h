@@ -546,6 +546,10 @@ HD V3 at(const float* a, int n) { return v3(a[n], a[SN + n], a[2 * SN + n]); }
 HD void set(float* a, int n, V3 v) { a[n] = v.x; a[SN + n] = v.y; a[2 * SN + n] = v.z; }
 HD V3 frame(V3 e1, V3 e2, V3 n, float a, float b, float c) { return a * e1 + b * e2 + c * n; }
 
+// where in a body's numbers each thing lies (the text before `BN` says what each is).  A name with more than one number has them from its place on:
+// B_AT, B_VEL, B_OFF, B_OWED, B_RATE, B_OWED_TURN three each; B_QUAT four (a vector and a scalar less one); B_SUMS three (pitch, speed ahead, speed upward);
+// B_RING 20 x 3; B_SUMS_SIDE two (roll, speed to the side); B_RING_SIDE 20 x 2.  Python takes these from here (`layout3`).
+enum { B_AT = 0, B_VEL = 3, B_SPIN = 6, B_ANGLE = 7, B_OFF = 8, B_OWED = 11, B_SINCE = 14, B_FAST = 15, B_QUAT = 16, B_RATE = 20, B_OWED_TURN = 23, B_TURNS = 26, B_SHIFT = 27, B_WIDER = 28, B_PART = 29, B_SUMS = 30, B_RING_AT = 33, B_ASK_SHIFT = 34, B_ASK_WIDER = 35, B_PARTS = 36, B_RING = 37, B_SUM_STEPS = 97, B_SHIFT_APART = 98, B_WIDER_APART = 99, B_SUMS_SIDE = 100, B_ASK_APART = 102, B_BORE = 103, B_BORE_ALL = 104, B_RING_SIDE = 105, B_WAKE = 145, B_WIDER_FORE = 146, B_ASK_FORE = 147 };
 // what a drive does at time t: five numbers, `by` places apart, that come on over the ramp
 HD float beat(const float* q, int by, const Shell& H, float t) {
     float r = t >= H.ramp ? 1.0f : t <= 0 ? 0.0f : 0.5f - 0.5f * cosf(3.14159265f * t / H.ramp), w = H.omega * t;
@@ -555,11 +559,11 @@ HD float beat(const float* q, int by, const Shell& H, float t) {
 HD float muscle(const float* P, int n, int c, const Shell& H, float t) { return beat(P + (ACT + 5 * c) * SN + n, SN, H, t); }
 // what the drives of sheet H are asked for beside their beat: what the whole machine is told and, one way on one side and the other way on the
 // other, what its two sides are told apart.  By how many radians the middle of its flap is shifted; by what share it beats wider
-HD float shifted(const Shell& H, const float* B) { return B[27] + H.side * B[98]; }
-HD float wider(const Shell& H, const float* B) { return B[28] + H.side * B[99] + H.fore * B[146]; }
-// the same as its body is asked to beat wider or narrower (B[28], as `held` takes it for a flap at the root): what a machine is told reaches
+HD float shifted(const Shell& H, const float* B) { return B[B_SHIFT] + H.side * B[B_SHIFT_APART]; }
+HD float wider(const Shell& H, const float* B) { return B[B_WIDER] + H.side * B[B_WIDER_APART] + H.fore * B[B_WIDER_FORE]; }
+// the same as its body is asked to beat wider or narrower (B[B_WIDER], as `held` takes it for a flap at the root): what a machine is told reaches
 // every drive a sheet has, not the root's alone (2026-12-28: told to beat wider in water, a sheet that swims by its muscles took no notice)
-HD float flexed(const float* P, int n, int c, const Shell& H, float t, const float* B) { return (1.0f + wider(H, B)) * muscle(P, n, c, H, t - B[145]); }
+HD float flexed(const float* P, int n, int c, const Shell& H, float t, const float* B) { return (1.0f + wider(H, B)) * muscle(P, n, c, H, t - B[B_WAKE]); }
 HD V3 about(V3 q, V3 a, float w) { float c = cosf(w), s = sinf(w); return c * q + s * cross(a, q) + ((1 - c) * dot(a, q)) * a; }
 // numbers of a body: its place (3) and its velocity (3) in its box, its rate of turn about z and its angle; how far it stands from where it was at rest in its box (3),
 // the momentum that is owed it (3), steps since it was let go, 1 if it went too fast to be followed (`body_step`);
@@ -583,11 +587,11 @@ HD V3 about(V3 q, V3 a, float w) { float c = cosf(w), s = sinf(w); return c * q 
 // is [28] + side x [99] + fore x [146]); [147]: what `steer` asks of that, for a machine that holds its pitch so (q[46]): one whose sheets
 // stand round its up, which a shifted flap does not pitch (2026-12-29, the user: a machine that can only push upward goes anywhere by leaning)
 enum { BN = 148, QN = 47, SNN = 39, LN = 15, AN = 27 };
-HD float since(const float* B, float t) { return t - B[145]; }
+HD float since(const float* B, float t) { return t - B[B_WAKE]; }
 HD float slope(const float* sn, int s, int k) { return sn[SNN * s + 6 * (k / 3) + k % 3]; }          // of sheet s, what it takes along row k % 3 for the body's going along k / 3
-HD int turns(const float* B) { return B[26] > 0.5f; }
+HD int turns(const float* B) { return B[B_TURNS] > 0.5f; }
 HD V3 leant(const float* q, V3 x) { float c = cosf(q[40]), s = sinf(q[40]); return v3(c * x.x - s * x.z, x.y, s * x.x + c * x.z); }      // an axis of the body's own, in the box as the body is built
-HD V3 attitude(const float* B, V3 x) { V3 u = v3(B[16], B[17], B[18]), t = 2.0f * cross(u, x); return x + (1.0f + B[19]) * t + cross(u, t); }
+HD V3 attitude(const float* B, V3 x) { V3 u = v3(B[B_QUAT], B[B_QUAT + 1], B[B_QUAT + 2]), t = 2.0f * cross(u, x); return x + (1.0f + B[B_QUAT + 3]) * t + cross(u, t); }
 HD V3 spun(V3 x, V3 w) { float a = sqrtf(dot(w, w)); return a > 0.0f ? about(x, (1.0f / a) * w, a) : x; }                    // x turned by w: about its line, by its length
 // where a held point stands at the end of the step to time t, by its place at rest.  B: the body (it may turn about z, from time 0 on)
 HD V3 held(const Shell& H, const float* P, int n, const float* B, float t) {
@@ -596,9 +600,9 @@ HD V3 held(const Shell& H, const float* P, int n, const float* B, float t) {
     const float more = wider(H, B), shift = shifted(H, B);
     if (shift != 0.0f || more != 0.0f) f = (1.0f + more) * f + shift;
     if (f != 0.0f || l != 0.0f) q = o + about(about(x, v3(H.e1[0], H.e1[1], H.e1[2]), l), v3(H.e2[0], H.e2[1], H.e2[2]), f);
-    if (B[6] != 0.0f) { V3 b = v3(B[0] - B[8], B[1] - B[9], B[2] - B[10]); q = b + about(q - b, v3(0, 0, 1), B[6] * t); }
-    if (turns(B)) { V3 b = v3(B[0] - B[8], B[1] - B[9], B[2] - B[10]); q = b + spun(attitude(B, q - b), v3(B[20], B[21], B[22])); }      // as the body will stand at the step's end
-    return q + v3(B[8] + B[3], B[9] + B[4], B[10] + B[5]);
+    if (B[B_SPIN] != 0.0f) { V3 b = v3(B[B_AT] - B[B_OFF], B[B_AT + 1] - B[B_OFF + 1], B[B_AT + 2] - B[B_OFF + 2]); q = b + about(q - b, v3(0, 0, 1), B[B_SPIN] * t); }
+    if (turns(B)) { V3 b = v3(B[B_AT] - B[B_OFF], B[B_AT + 1] - B[B_OFF + 1], B[B_AT + 2] - B[B_OFF + 2]); q = b + spun(attitude(B, q - b), v3(B[B_RATE], B[B_RATE + 1], B[B_RATE + 2])); }      // as the body will stand at the step's end
+    return q + v3(B[B_OFF] + B[B_VEL], B[B_OFF + 1] + B[B_VEL + 1], B[B_OFF + 2] + B[B_VEL + 2]);
 }
 
 // second differences of A at point n: along i, along j, over the cell n is the first corner of (zero where the sheet ends).  Differences
@@ -788,7 +792,7 @@ HD int into(const Level& L, const Sym& Y, int& i, int& j, int& k, float* R) {
         if (!Y.on[f]) return 0;
         const int* S = Y.S[f];
         int a = S[0] * i + S[1] * j + S[2] * k + Y.t[f][0], b = S[3] * i + S[4] * j + S[5] * k + Y.t[f][1], d = S[6] * i + S[7] * j + S[8] * k + Y.t[f][2];
-        float B[9];
+        float B[B_OFF + 1];
         for (int p = 0; p < 3; p++) for (int q = 0; q < 3; q++) B[3 * p + q] = S[3 * p] * R[q] + S[3 * p + 1] * R[3 + q] + S[3 * p + 2] * R[6 + q];
         for (int p = 0; p < 9; p++) R[p] = B[p];
         i = a; j = b; k = d;
@@ -1023,19 +1027,19 @@ HD void share_out(const Shell& H, const float* mk, const float* ns, int stride, 
 HD V3 exchange(V3 r, V3 n, float a, float b) { return ((a - b) * dot(r, n)) * n + b * r; }
 HD float rub(float skin, V3 r, V3 n, float a) { V3 s = r - dot(r, n) * n; float b = skin * sqrtf(sqrtf(dot(s, s))); return b < a ? b : a; }
 HD V3 ride(const float* B, V3 x) {
-    V3 v = v3(B[3] - B[6] * (x.y - B[1]), B[4] + B[6] * (x.x - B[0]), B[5]);
-    return turns(B) ? v + cross(v3(B[20], B[21], B[22]), v3(x.x - B[0], x.y - B[1], x.z - B[2])) : v;
+    V3 v = v3(B[B_VEL] - B[B_SPIN] * (x.y - B[B_AT + 1]), B[B_VEL + 1] + B[B_SPIN] * (x.x - B[B_AT]), B[B_VEL + 2]);
+    return turns(B) ? v + cross(v3(B[B_RATE], B[B_RATE + 1], B[B_RATE + 2]), v3(x.x - B[B_AT], x.y - B[B_AT + 1], x.z - B[B_AT + 2])) : v;
 }
 
 // marker p of the rigid body, moving with it: where it is
 HD V3 body_place(const float* B, const float* bm, int stride, int p) {
-    float x = bm[p], y = bm[stride + p], c = cosf(B[7]), s = sinf(B[7]);
-    if (turns(B)) { V3 r = attitude(B, v3(c * x - s * y, s * x + c * y, bm[2 * stride + p])); return v3(B[0] + r.x, B[1] + r.y, B[2] + r.z); }
-    return v3(B[0] + c * x - s * y, B[1] + s * x + c * y, B[2] + bm[2 * stride + p]);
+    float x = bm[p], y = bm[stride + p], c = cosf(B[B_ANGLE]), s = sinf(B[B_ANGLE]);
+    if (turns(B)) { V3 r = attitude(B, v3(c * x - s * y, s * x + c * y, bm[2 * stride + p])); return v3(B[B_AT] + r.x, B[B_AT + 1] + r.y, B[B_AT + 2] + r.z); }
+    return v3(B[B_AT] + c * x - s * y, B[B_AT + 1] + s * x + c * y, B[B_AT + 2] + bm[2 * stride + p]);
 }
 // what it gives a fluid that moves at u there (bm: place, area, normal, friction times area); v: its own velocity
 HD V3 body_push(const float* B, const float* bm, int stride, int p, V3 x, V3 u, V3& v) {
-    float a = bm[4 * stride + p], b = bm[5 * stride + p], c = cosf(B[7]), s = sinf(B[7]), over = OVER * bm[3 * stride + p];
+    float a = bm[4 * stride + p], b = bm[5 * stride + p], c = cosf(B[B_ANGLE]), s = sinf(B[B_ANGLE]), over = OVER * bm[3 * stride + p];
     V3 n = v3(c * a - s * b, s * a + c * b, bm[6 * stride + p]);
     if (turns(B)) n = attitude(B, n);
     v = ride(B, x);
@@ -1043,7 +1047,7 @@ HD V3 body_push(const float* B, const float* bm, int stride, int p, V3 x, V3 u, 
 }
 // what a marker's impulse adds to the accumulators out[3 ..]: impulse on the fluid, its moment about the body's place, its work
 HD void tally(i64* out, const float* B, V3 x, V3 J, V3 v) {
-    V3 m = cross(v3(x.x - B[0], x.y - B[1], x.z - B[2]), J);
+    V3 m = cross(v3(x.x - B[B_AT], x.y - B[B_AT + 1], x.z - B[B_AT + 2]), J);
     addl(out + 3, (i64)(J.x * QF)); addl(out + 4, (i64)(J.y * QF)); addl(out + 5, (i64)(J.z * QF));
     addl(out + 6, (i64)(m.x * QF)); addl(out + 7, (i64)(m.y * QF)); addl(out + 8, (i64)(m.z * QF)); addl(out + 9, (i64)(dot(J, v) * QF));
 }
@@ -1227,18 +1231,18 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
             if (n < N && P[FIX * SN + n] > 0.5f && P[FIX * SN + n] < 1.5f) {
                 f = at(D, n) + heavy(H, P, n) * at(Q, n) - at(F, n) - at(C, n);
                 if (buf) f = f + layer(H, E, Q, n);
-                m = v3(at(X, n).x - B[0], at(X, n).y - B[1], at(X, n).z - B[2]);
+                m = v3(at(X, n).x - B[B_AT], at(X, n).y - B[B_AT + 1], at(X, n).z - B[B_AT + 2]);
             }
-            Z[n] = dot(f, at(Q, n)); Z[SN + n] = m.x * f.y - m.y * f.x; Z[2 * SN + n] = turns(B) ? dot(f, v3(B[3], B[4], B[5]) + cross(v3(B[20], B[21], B[22]), m)) : dot(f, v3(B[3], B[4], B[5]));           // its work, its turn about the body's axis, and what of the work only carries it along
+            Z[n] = dot(f, at(Q, n)); Z[SN + n] = m.x * f.y - m.y * f.x; Z[2 * SN + n] = turns(B) ? dot(f, v3(B[B_VEL], B[B_VEL + 1], B[B_VEL + 2]) + cross(v3(B[B_RATE], B[B_RATE + 1], B[B_RATE + 2]), m)) : dot(f, v3(B[B_VEL], B[B_VEL + 1], B[B_VEL + 2]));           // its work, its turn about the body's axis, and what of the work only carries it along
             V3 o = v3(H.root[0], H.root[1], H.root[2]), a = v3(H.e2[0], H.e2[1], H.e2[2]);
-            if (B[6] != 0.0f) { V3 b = v3(B[0] - B[8], B[1] - B[9], B[2] - B[10]); o = b + about(o - b, v3(0, 0, 1), B[6] * (t + 0.5f * tick)); a = about(a, v3(0, 0, 1), B[6] * (t + 0.5f * tick)); }
-            if (turns(B)) { V3 b = v3(B[0] - B[8], B[1] - B[9], B[2] - B[10]), h = 0.5f * v3(B[20], B[21], B[22]); o = b + spun(attitude(B, o - b), h); a = spun(attitude(B, a), h); }
-            o = o + v3(B[8] + 0.5f * B[3], B[9] + 0.5f * B[4], B[10] + 0.5f * B[5]);
+            if (B[B_SPIN] != 0.0f) { V3 b = v3(B[B_AT] - B[B_OFF], B[B_AT + 1] - B[B_OFF + 1], B[B_AT + 2] - B[B_OFF + 2]); o = b + about(o - b, v3(0, 0, 1), B[B_SPIN] * (t + 0.5f * tick)); a = about(a, v3(0, 0, 1), B[B_SPIN] * (t + 0.5f * tick)); }
+            if (turns(B)) { V3 b = v3(B[B_AT] - B[B_OFF], B[B_AT + 1] - B[B_OFF + 1], B[B_AT + 2] - B[B_OFF + 2]), h = 0.5f * v3(B[B_RATE], B[B_RATE + 1], B[B_RATE + 2]); o = b + spun(attitude(B, o - b), h); a = spun(attitude(B, a), h); }
+            o = o + v3(B[B_OFF] + 0.5f * B[B_VEL], B[B_OFF + 1] + 0.5f * B[B_VEL + 1], B[B_OFF + 2] + 0.5f * B[B_VEL + 2]);
             W.T[n] = dot(a, cross(at(X, n < N ? n : 0) - o, f));
         }
         SYNC
         float flap = gather(W.T, W.T) * (1.0f + wider(H, B)) * (beat(H.flap, 1, H, since(B, t + tick)) - beat(H.flap, 1, H, since(B, t)));
-        float carry = gather(Z + 2 * SN, W.T), all = gather(Z, W.T) - carry, spin = gather(Z + SN, W.T) * B[6] * tick, lead = all - flap - spin, net = all, pos = (flap > 0 ? flap : 0) + (lead > 0 ? lead : 0) + (spin > 0 ? spin : 0);
+        float carry = gather(Z + 2 * SN, W.T), all = gather(Z, W.T) - carry, spin = gather(Z + SN, W.T) * B[B_SPIN] * tick, lead = all - flap - spin, net = all, pos = (flap > 0 ? flap : 0) + (lead > 0 ? lead : 0) + (spin > 0 ? spin : 0);
         PAR(n, 1) { addl(out, (i64)(pos * QF)); addl(out + 1, (i64)(net * QF)); }
         SYNC
     }
@@ -1248,8 +1252,8 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
     // For a body that may turn there are three more: the body turning at one radian a step about x, y or z through its middle, so that a held
     // point goes at that axis cross its place from the middle; and of all six what the sheet then takes is told as a force and as its moment
     // about the body's middle.  sn [SNN]: [6 x column + row], and last the sheet's mass times where it stands from the body's middle (3).
-    if (sn && B[14] > 0.5f) for (int nc = turns(B) ? 6 : 3, col = B[14] < 1.5f ? 0 : ((int)t) % nc, end = B[14] < 1.5f ? nc : col + 1; col < end; col++) {
-        const V3 e = v3(col % 3 == 0 ? 1.0f : 0.0f, col % 3 == 1 ? 1.0f : 0.0f, col % 3 == 2 ? 1.0f : 0.0f), mid = v3(B[0], B[1], B[2]);
+    if (sn && B[B_SINCE] > 0.5f) for (int nc = turns(B) ? 6 : 3, col = B[B_SINCE] < 1.5f ? 0 : ((int)t) % nc, end = B[B_SINCE] < 1.5f ? nc : col + 1; col < end; col++) {
+        const V3 e = v3(col % 3 == 0 ? 1.0f : 0.0f, col % 3 == 1 ? 1.0f : 0.0f, col % 3 == 2 ? 1.0f : 0.0f), mid = v3(B[B_AT], B[B_AT + 1], B[B_AT + 2]);
         const int round = col >= 3;
         float *Y = F, *Rs = C;
         PAR(n, N) set(Y, n, P[FIX * SN + n] > 0.5f && P[FIX * SN + n] < 1.5f ? (round ? cross(e, at(X, n) - mid) : e) : v3(0, 0, 0));
@@ -1304,7 +1308,7 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
     if (sn && turns(B)) {                                      // the sheet's mass times where it stands from the body's middle: what a pull on all of its mass alike turns the machine by
         PAR(n, SN) {
             V3 y = v3(0, 0, 0);
-            if (n < N) y = (P[MS * SN + n] + P[ME * SN + n]) * (at(X, n) - v3(B[0], B[1], B[2]));
+            if (n < N) y = (P[MS * SN + n] + P[ME * SN + n]) * (at(X, n) - v3(B[B_AT], B[B_AT + 1], B[B_AT + 2]));
             Z[n] = y.x; Z[SN + n] = y.y; Z[2 * SN + n] = y.z;
         }
         SYNC
@@ -1361,7 +1365,7 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
                 // now goes, less that of where it was and how it went.  (Until 2026-12-30 its new place cross its gain of velocity, which leaves out
                 // how far it went cross how it went before: of a point whose path bends, the third power of its speed over the bend's radius, a step,
                 // always the same way round.  With no fluid the rotor start, free about its axis, came by a twelfth of its sheets' greatest in two beats.)
-                V3 mid = v3(B[0], B[1], B[2]), now = x - (v - was), old = at(S0, n);
+                V3 mid = v3(B[B_AT], B[B_AT + 1], B[B_AT + 2]), now = x - (v - was), old = at(S0, n);
                 V3 l = m * (cross(now - mid, was) - cross(old - mid, v3(S0[3 * SN + n], S0[4 * SN + n], S0[5 * SN + n])));
                 addl(out + 14, (i64)(l.x * QF)); addl(out + 15, (i64)(l.y * QF)); addl(out + 16, (i64)(l.z * QF));
             }
@@ -1420,10 +1424,10 @@ HD void shell_step(const Level& L, const Sym& Y, i64 base, const char* buf, cons
 //                       lifts twice its weight as it is built carries itself with flaps some three tenths narrower, and q[29] the other way was 0.3)
 //   each from where the machine is in trim, as it was read while held: q[32] the shift at which nothing pitches it, q[31] the widening at which it carries itself and no more
 //   the lean it wants to the side:  q[37] (its speed to the side - q[38] the speed asked for), no further than q[30] either way
-//   what stands ahead wider and what stands behind narrower (B[146]), in the place of the shift:  the same rule as the shift's, no further than q[46];
+//   what stands ahead wider and what stands behind narrower (B[B_WIDER_FORE]), in the place of the shift:  the same rule as the shift's, no further than q[46];
 //                       q[46] nought: its pitch is held by the shift
-//   one side's flaps wider and the other's narrower (B[99]):  q[35] (its roll - the roll it wants) + q[36] its rate of roll, no further than q[39];
-//                       q[39] nought: it has no hold on its roll and B[99] is left as it is
+//   one side's flaps wider and the other's narrower (B[B_WIDER_APART]):  q[35] (its roll - the roll it wants) + q[36] its rate of roll, no further than q[39];
+//                       q[39] nought: it has no hold on its roll and B[B_WIDER_APART] is left as it is
 //   What it wants is a lean of its up in the box, towards ahead and towards the side as they were when it was let go; what it asks of its drives is by
 //   how that lies to the way it now heads, so a machine that has turned about its up still goes where it was sent.
 // It goes by the mean of the beat just past (q[33] steps): within a beat a light body rocks against its own wings by more than it pitches
@@ -1440,60 +1444,60 @@ enum { PARTS = 16, RING = 20 };                                 // parts of a be
 HD void steer(const float* q, float* B, const float* far) {
     V3 g = v3(q[18], q[19], q[20]);
     float gn = sqrtf(dot(g, g)), part = q[33] / PARTS;
-    V3 up = gn > 0.0f ? (-1.0f / gn) * g : v3(0, 0, 1), ahead = v3(up.z, 0.0f, -up.x), side = cross(up, ahead), v = v3(B[3] - far[0], B[4] - far[1], B[5] - far[2]);
+    V3 up = gn > 0.0f ? (-1.0f / gn) * g : v3(0, 0, 1), ahead = v3(up.z, 0.0f, -up.x), side = cross(up, ahead), v = v3(B[B_VEL] - far[0], B[B_VEL + 1] - far[1], B[B_VEL + 2] - far[2]);
     V3 own = attitude(B, up), nose = attitude(B, ahead), flat = nose - dot(nose, up) * up;      // its own up and ahead as they now point; its ahead laid flat
     float fl = sqrtf(dot(flat, flat));
     V3 heads = fl > 1e-6f ? (1.0f / fl) * flat : ahead, beside = cross(up, heads);
-    B[29] += 1.0f; B[97] += 1.0f; B[30] += atan2f(dot(own, heads), dot(own, up)); B[31] += dot(v, ahead); B[32] += dot(v, up);
-    B[100] += atan2f(-dot(own, beside), dot(own, up)); B[101] += dot(v, side);
-    if (B[29] >= part) {                                       // a part of a beat is over: its means go into the ring, and it asks anew
-        int at = (int)(B[33] + 0.5f);
-        for (int c = 0; c < 3; c++) B[37 + 3 * at + c] = B[30 + c] / B[97];
-        for (int c = 0; c < 2; c++) B[105 + 2 * at + c] = B[100 + c] / B[97];
+    B[B_PART] += 1.0f; B[B_SUM_STEPS] += 1.0f; B[B_SUMS] += atan2f(dot(own, heads), dot(own, up)); B[B_SUMS + 1] += dot(v, ahead); B[B_SUMS + 2] += dot(v, up);
+    B[B_SUMS_SIDE] += atan2f(-dot(own, beside), dot(own, up)); B[B_SUMS_SIDE + 1] += dot(v, side);
+    if (B[B_PART] >= part) {                                       // a part of a beat is over: its means go into the ring, and it asks anew
+        int at = (int)(B[B_RING_AT] + 0.5f);
+        for (int c = 0; c < 3; c++) B[B_RING + 3 * at + c] = B[B_SUMS + c] / B[B_SUM_STEPS];
+        for (int c = 0; c < 2; c++) B[B_RING_SIDE + 2 * at + c] = B[B_SUMS_SIDE + c] / B[B_SUM_STEPS];
         at = (at + 1) % RING;
-        B[33] = (float)at; B[36] += 1.0f; B[29] -= part; B[97] = B[30] = B[31] = B[32] = B[100] = B[101] = 0.0f;
+        B[B_RING_AT] = (float)at; B[B_PARTS] += 1.0f; B[B_PART] -= part; B[B_SUM_STEPS] = B[B_SUMS] = B[B_SUMS + 1] = B[B_SUMS + 2] = B[B_SUMS_SIDE] = B[B_SUMS_SIDE + 1] = 0.0f;
         {                                                      // (a part it has not read yet is of the machine held: no pitch, no speed)
             float now[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f}, was[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
             for (int k = 1; k <= PARTS; k++) {
                 int a = (at - k + 2 * RING) % RING, b = (at - k - (RING - PARTS) + 2 * RING) % RING;
-                for (int c = 0; c < 3; c++) { now[c] += B[37 + 3 * a + c] / PARTS; was[c] += B[37 + 3 * b + c] / PARTS; }
-                for (int c = 0; c < 2; c++) { now[3 + c] += B[105 + 2 * a + c] / PARTS; was[3 + c] += B[105 + 2 * b + c] / PARTS; }
+                for (int c = 0; c < 3; c++) { now[c] += B[B_RING + 3 * a + c] / PARTS; was[c] += B[B_RING + 3 * b + c] / PARTS; }
+                for (int c = 0; c < 2; c++) { now[3 + c] += B[B_RING_SIDE + 2 * a + c] / PARTS; was[3 + c] += B[B_RING_SIDE + 2 * b + c] / PARTS; }
             }
             float rate = (now[0] - was[0]) / ((RING - PARTS) * part), rolls = (now[3] - was[3]) / ((RING - PARTS) * part);
             V3 want = kept_in(q[23] * (now[1] - q[25]), q[30]) * ahead + kept_in(q[37] * (now[4] - q[38]), q[30]) * side;      // the lean it wants, in the box
             float pitching = q[21] * (now[0] - dot(want, heads)) + q[22] * rate;
-            if (q[46] > 0.0f) { B[34] = kept_in(q[32], q[28]); B[147] = kept_in(pitching, q[46]); }      // (its pitch held by its fore and aft told apart: the shift stays in trim)
-            else B[34] = kept_in(q[32] + pitching, q[28]);
-            B[35] = kept_between(q[31] + q[24] * (now[2] - q[26]), q[34], q[29]);
-            B[102] = kept_in(q[35] * (now[3] + dot(want, beside)) + q[36] * rolls, q[39]);      // (a roll about the way it heads leans its up from the side: the roll it wants is minus the lean to the side)
+            if (q[46] > 0.0f) { B[B_ASK_SHIFT] = kept_in(q[32], q[28]); B[B_ASK_FORE] = kept_in(pitching, q[46]); }      // (its pitch held by its fore and aft told apart: the shift stays in trim)
+            else B[B_ASK_SHIFT] = kept_in(q[32] + pitching, q[28]);
+            B[B_ASK_WIDER] = kept_between(q[31] + q[24] * (now[2] - q[26]), q[34], q[29]);
+            B[B_ASK_APART] = kept_in(q[35] * (now[3] + dot(want, beside)) + q[36] * rolls, q[39]);      // (a roll about the way it heads leans its up from the side: the roll it wants is minus the lean to the side)
         }
     }
-    if (B[36] < 0.5f) { B[34] = kept_in(q[32], q[28]); B[35] = kept_between(q[31], q[34], q[29]); B[102] = 0.0f; B[147] = 0.0f; }      // until its first part is read: as it is in trim
-    B[27] += q[27] * (B[34] - B[27]); B[28] += q[27] * (B[35] - B[28]);
-    if (q[39] > 0.0f) B[99] += q[27] * (B[102] - B[99]);
-    if (q[46] > 0.0f) B[146] += q[27] * (B[147] - B[146]);
+    if (B[B_PARTS] < 0.5f) { B[B_ASK_SHIFT] = kept_in(q[32], q[28]); B[B_ASK_WIDER] = kept_between(q[31], q[34], q[29]); B[B_ASK_APART] = 0.0f; B[B_ASK_FORE] = 0.0f; }      // until its first part is read: as it is in trim
+    B[B_SHIFT] += q[27] * (B[B_ASK_SHIFT] - B[B_SHIFT]); B[B_WIDER] += q[27] * (B[B_ASK_WIDER] - B[B_WIDER]);
+    if (q[39] > 0.0f) B[B_WIDER_APART] += q[27] * (B[B_ASK_APART] - B[B_WIDER_APART]);
+    if (q[46] > 0.0f) B[B_WIDER_FORE] += q[27] * (B[B_ASK_FORE] - B[B_WIDER_FORE]);
 }
 HD void body_step(const Level& L, const Sym& Y, i64 base, const char* buf, const float* q, float* B0, const float* bm, int stride, int marks, const float* sn, const i64* o, const i64* bo, i64* last, const float* far, i64* acc) {
     float B[BN];
     for (int c = 0; c < BN; c++) B[c] = B0[c];
-    for (int c = 0; c < 3; c++) { B[c] += B[3 + c]; B[8 + c] += B[3 + c]; }
+    for (int c = 0; c < 3; c++) { B[c] += B[B_VEL + c]; B[B_OFF + c] += B[B_VEL + c]; }
     const int turn = q[12] + q[13] + q[14] > 0.5f;
-    B[26] = turn ? 1.0f : 0.0f;
+    B[B_TURNS] = turn ? 1.0f : 0.0f;
     if (turn) {                                                // and turns on by the rate it had: the turn of this step before the attitude it stood at
-        V3 w = v3(B[20], B[21], B[22]), u = v3(B[16], B[17], B[18]);
+        V3 w = v3(B[B_RATE], B[B_RATE + 1], B[B_RATE + 2]), u = v3(B[B_QUAT], B[B_QUAT + 1], B[B_QUAT + 2]);
         float a = sqrtf(dot(w, w));
         if (a > 0.0f) {
-            float c = cosf(0.5f * a), qw = 1.0f + B[19];
+            float c = cosf(0.5f * a), qw = 1.0f + B[B_QUAT + 3];
             V3 d = (sinf(0.5f * a) / a) * w, nu = c * u + qw * d + cross(d, u);
             float nw = c * qw - dot(d, u), one = 1.0f / sqrtf(nw * nw + dot(nu, nu));
-            B[16] = one * nu.x; B[17] = one * nu.y; B[18] = one * nu.z; B[19] = one * nw - 1.0f;
+            B[B_QUAT] = one * nu.x; B[B_QUAT + 1] = one * nu.y; B[B_QUAT + 2] = one * nu.z; B[B_QUAT + 3] = one * nw - 1.0f;
         }
     }
     PAR(n, AN) acc[n] = 0;
     SYNC
     if (buf) PAR(p, marks) {
         V3 u = sample(L, Y, base, buf, body_place(B, bm, stride, p)), v = ride(B, body_place(B, bm, stride, p));
-        float c = cosf(B[7]), s = sinf(B[7]), a = OVER * bm[3 * stride + p];
+        float c = cosf(B[B_ANGLE]), s = sinf(B[B_ANGLE]), a = OVER * bm[3 * stride + p];
         V3 n = v3(c * bm[4 * stride + p] - s * bm[5 * stride + p], s * bm[4 * stride + p] + c * bm[5 * stride + p], bm[6 * stride + p]);
         if (turn) n = attitude(B, n);
         float b = rub(bm[7 * stride + p], v - u, n, a);
@@ -1504,7 +1508,7 @@ HD void body_step(const Level& L, const Sym& Y, i64 base, const char* buf, const
         if (turn) {
             // what the marker gives for the body turning at one about each axis (it then goes at that axis cross its place from the middle), as a
             // force [9 + 3 axis + row] and as that force's moment about the middle [18 ..: xx, yy, zz, xy, xz, yz]; and the moment of w [24 ..]
-            V3 x = body_place(B, bm, stride, p), r = v3(x.x - B[0], x.y - B[1], x.z - B[2]), m = cross(r, w), H[3];
+            V3 x = body_place(B, bm, stride, p), r = v3(x.x - B[B_AT], x.y - B[B_AT + 1], x.z - B[B_AT + 2]), m = cross(r, w), H[3];
             for (int k = 0; k < 3; k++) {
                 V3 g = cross(v3(k == 0 ? 1.0f : 0.0f, k == 1 ? 1.0f : 0.0f, k == 2 ? 1.0f : 0.0f), r), h = (a * dot(n, g)) * n + b * g;
                 addl(acc + 9 + 3 * k, (i64)(h.x * QF)); addl(acc + 10 + 3 * k, (i64)(h.y * QF)); addl(acc + 11 + 3 * k, (i64)(h.z * QF));
@@ -1516,7 +1520,7 @@ HD void body_step(const Level& L, const Sym& Y, i64 base, const char* buf, const
     }
     SYNC
     PAR(n, 1) {
-        float per = 1.0f / q[3], since = B[14], r[3], S[6], C[6], I[6], g[3];
+        float per = 1.0f / q[3], since = B[B_SINCE], r[3], S[6], C[6], I[6], g[3];
         for (int c = 0; c < 3; c++) {
             i64 sum = 0;
             for (int s = 0; s < SHEETS; s++) sum += o[s * NO + 3 + c] + o[s * NO + 11 + c];
@@ -1524,7 +1528,7 @@ HD void body_step(const Level& L, const Sym& Y, i64 base, const char* buf, const
             float took = r[c] + (float)((double)(bo[3 + c] - last[3 + c]) / QF);
             last[c] = sum; last[3 + c] = bo[3 + c];
             if (since < 0.5f) continue;                        // the last step of the hand that holds it: from it, what the sheets take
-            B[11 + c] = q[4 + c] * ((since > 1.5f ? B[11 + c] - took : B[11 + c]) + per * (q[7 + c] + q[1] * far[3 + c]));      // (its first step: what it is owed as it is let go, see below)
+            B[B_OWED + c] = q[4 + c] * ((since > 1.5f ? B[B_OWED + c] - took : B[B_OWED + c]) + per * (q[7 + c] + q[1] * far[3 + c]));      // (its first step: what it is owed as it is let go, see below)
         }
         float ra[3] = {0.0f, 0.0f, 0.0f};
         if (turn) {
@@ -1543,14 +1547,14 @@ HD void body_step(const Level& L, const Sym& Y, i64 base, const char* buf, const
                 float took = ra[c] + (float)((double)(bo[6 + c] - last[9 + c]) / QF);
                 last[6 + c] = sum; last[9 + c] = bo[6 + c];
                 if (since < 0.5f) continue;
-                B[23 + c] = q[12 + c] * ((since > 1.5f ? B[23 + c] - took : B[23 + c]) + fr[c]);
+                B[B_OWED_TURN + c] = q[12 + c] * ((since > 1.5f ? B[B_OWED_TURN + c] - took : B[B_OWED_TURN + c]) + fr[c]);
             }
         }
         if (since > 0.5f && turn) {
             // (Mb + A + C) (v, w) = (p, l) + b - r + C (v, w)(before), six numbers: the velocity and the rate of turn at once, since a sheet that
             // is carried along pulls at the body off its middle and one that is turned pushes it aside.  Mb: the mass, and the body's own
             // moments of inertia (q[15 ..], about its axes) as it now stands.
-            double A[6][6], g[6], was[6] = {B[3], B[4], B[5], B[20], B[21], B[22]};
+            double A[6][6], g[6], was[6] = {B[B_VEL], B[B_VEL + 1], B[B_VEL + 2], B[B_RATE], B[B_RATE + 1], B[B_RATE + 2]};
             float f[6] = {q[4], q[5], q[6], q[12], q[13], q[14]};
             const int at[3][3] = {{0, 3, 4}, {3, 1, 5}, {4, 5, 2}};
             for (int i = 0; i < 6; i++) for (int j = 0; j < 6; j++) {
@@ -1572,8 +1576,8 @@ HD void body_step(const Level& L, const Sym& Y, i64 base, const char* buf, const
                 for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) A[3 + i][3 + j] += per * q[15 + k] * ek[i] * ek[j];
             }
             for (int c = 0; c < 3; c++) {
-                g[c] += B[11 + c] + (double)acc[6 + c] / QF - r[c];
-                g[3 + c] += B[23 + c] + (double)acc[24 + c] / QF - ra[c];
+                g[c] += B[B_OWED + c] + (double)acc[6 + c] / QF - r[c];
+                g[3 + c] += B[B_OWED_TURN + c] + (double)acc[24 + c] / QF - ra[c];
             }
             // A floor at z = 0 (q[41]): where the body's ellipsoid stands lowest, and what a unit push there along each axis would be to
             // the six numbers, so that the push that keeps it off the floor can be found in the same solve.
@@ -1636,7 +1640,7 @@ HD void body_step(const Level& L, const Sym& Y, i64 base, const char* buf, const
                 u[0] = g[0] + g[4] * ar[2] - g[5] * ar[1] - far[0];
                 u[1] = g[1] + g[5] * ar[0] - g[3] * ar[2] - far[1];
                 u[2] = g[2] + g[3] * ar[1] - g[4] * ar[0];
-                const double low = (double)B[2] + ar[2], want = low < 0.0 ? 0.0 : -low;
+                const double low = (double)B[B_AT + 2] + ar[2], want = low < 0.0 ? 0.0 : -low;
                 if (low + u[2] < 0.0 && K[2][2] > 0.0) {
                     const double d[3] = {-u[0], -u[1], want - u[2]};
                     const double det = K[0][0] * (K[1][1] * K[2][2] - K[1][2] * K[2][1]) - K[0][1] * (K[1][0] * K[2][2] - K[1][2] * K[2][0]) + K[0][2] * (K[1][0] * K[2][1] - K[1][1] * K[2][0]);
@@ -1655,30 +1659,30 @@ HD void body_step(const Level& L, const Sym& Y, i64 base, const char* buf, const
                         J[2] = bears > 0.0 ? bears : 0.0; J[0] = q[42] * J[2] * tx; J[1] = q[42] * J[2] * ty;
                     }
                     for (int i = 0; i < 6; i++) g[i] += J[0] * U[0][i] + J[1] * U[1][i] + J[2] * U[2][i];
-                    B[11] += (float)J[0]; B[12] += (float)J[1]; B[13] += (float)J[2];
-                    B[23] += (float)(ar[1] * J[2] - ar[2] * J[1]); B[24] += (float)(ar[2] * J[0] - ar[0] * J[2]); B[25] += (float)(ar[0] * J[1] - ar[1] * J[0]);
-                    B[103] = (float)J[2]; B[104] += (float)J[2];  // what the floor bore of the body in this step, and in all: told, nothing goes by it
-                } else B[103] = 0.0f;
-                if (low < 0.0) { B[2] -= (float)(0.2 * low); B[10] -= (float)(0.2 * low); }
+                    B[B_OWED] += (float)J[0]; B[B_OWED + 1] += (float)J[1]; B[B_OWED + 2] += (float)J[2];
+                    B[B_OWED_TURN] += (float)(ar[1] * J[2] - ar[2] * J[1]); B[B_OWED_TURN + 1] += (float)(ar[2] * J[0] - ar[0] * J[2]); B[B_OWED_TURN + 2] += (float)(ar[0] * J[1] - ar[1] * J[0]);
+                    B[B_BORE] = (float)J[2]; B[B_BORE_ALL] += (float)J[2];  // what the floor bore of the body in this step, and in all: told, nothing goes by it
+                } else B[B_BORE] = 0.0f;
+                if (low < 0.0) { B[B_AT + 2] -= (float)(0.2 * low); B[B_OFF + 2] -= (float)(0.2 * low); }
             }
-            if (B[15] > 0.5f) for (int i = 0; i < 6; i++) { g[i] = 0.0; B[11 + i % 3] = 0.0f; B[23 + i % 3] = 0.0f; }
-            B[3] = (float)g[0]; B[4] = (float)g[1]; B[5] = (float)g[2]; B[20] = (float)g[3]; B[21] = (float)g[4]; B[22] = (float)g[5];
+            if (B[B_FAST] > 0.5f) for (int i = 0; i < 6; i++) { g[i] = 0.0; B[B_OWED + i % 3] = 0.0f; B[B_OWED_TURN + i % 3] = 0.0f; }
+            B[B_VEL] = (float)g[0]; B[B_VEL + 1] = (float)g[1]; B[B_VEL + 2] = (float)g[2]; B[B_RATE] = (float)g[3]; B[B_RATE + 1] = (float)g[4]; B[B_RATE + 2] = (float)g[5];
         }
         if (since > 0.5f && !turn) {
             float Rm[9];
             for (int k = 0; k < 9; k++) { Rm[k] = 0.0f; for (int s = 0; s < SHEETS; s++) Rm[k] += slope(sn, s, k); }
             C[0] = Rm[0]; C[1] = Rm[4]; C[2] = Rm[8]; C[3] = 0.5f * (Rm[1] + Rm[3]); C[4] = 0.5f * (Rm[2] + Rm[6]); C[5] = 0.5f * (Rm[5] + Rm[7]);
             for (int k = 0; k < 6; k++) { C[k] *= q[2]; S[k] = (float)((double)acc[k] / QF) + C[k]; }
-            float cv[3] = {C[0] * B[3] + C[3] * B[4] + C[4] * B[5], C[3] * B[3] + C[1] * B[4] + C[5] * B[5], C[4] * B[3] + C[5] * B[4] + C[2] * B[5]};
-            for (int c = 0; c < 3; c++) { S[c] = q[4 + c] > 0.5f ? S[c] + per * q[11] : 1.0f; g[c] = q[4 + c] * (B[11 + c] + (float)((double)acc[6 + c] / QF) - r[c] + cv[c]); }
+            float cv[3] = {C[0] * B[B_VEL] + C[3] * B[B_VEL + 1] + C[4] * B[B_VEL + 2], C[3] * B[B_VEL] + C[1] * B[B_VEL + 1] + C[5] * B[B_VEL + 2], C[4] * B[B_VEL] + C[5] * B[B_VEL + 1] + C[2] * B[B_VEL + 2]};
+            for (int c = 0; c < 3; c++) { S[c] = q[4 + c] > 0.5f ? S[c] + per * q[11] : 1.0f; g[c] = q[4 + c] * (B[B_OWED + c] + (float)((double)acc[6 + c] / QF) - r[c] + cv[c]); }
             S[3] *= q[4] * q[5]; S[4] *= q[4] * q[6]; S[5] *= q[5] * q[6];
             invert(S, I);
             V3 v = v3(I[0] * g[0] + I[3] * g[1] + I[4] * g[2], I[3] * g[0] + I[1] * g[1] + I[5] * g[2], I[4] * g[0] + I[5] * g[1] + I[2] * g[2]);
-            if (B[15] > 0.5f) { v = v3(0, 0, 0); B[11] = B[12] = B[13] = 0.0f; }
-            B[3] = v.x; B[4] = v.y; B[5] = v.z;
+            if (B[B_FAST] > 0.5f) { v = v3(0, 0, 0); B[B_OWED] = B[B_OWED + 1] = B[B_OWED + 2] = 0.0f; }
+            B[B_VEL] = v.x; B[B_VEL + 1] = v.y; B[B_VEL + 2] = v.z;
         }
         if (q[27] > 0.0f) steer(q, B, far);                    // (one that may not pitch still widens its flaps to rise)
-        B[14] = since < 2.0f ? since + 1.0f : since;
+        B[B_SINCE] = since < 2.0f ? since + 1.0f : since;
         for (int c = 0; c < BN; c++) B0[c] = B[c];
     }
 }
@@ -1693,10 +1697,10 @@ HD void let_go(const float* q, float* B, float* far, float* way) {
     float n = q[10], h = 1.0f / (CHASE * n), was[3] = {far[0], far[1], far[2]};
     for (int c = 0; c < 3; c++) {
         way[c] -= n * far[c];
-        float a = (c == 2 && q[41] > 0.5f ? 0.0f : q[4 + c]) * h * (2.0f * B[3 + c] + h * (B[8 + c] + B[3 + c]));      // (over a floor the box goes along it with the body, and not off it)
+        float a = (c == 2 && q[41] > 0.5f ? 0.0f : q[4 + c]) * h * (2.0f * B[B_VEL + c] + h * (B[B_OFF + c] + B[B_VEL + c]));      // (over a floor the box goes along it with the body, and not off it)
         far[3 + c] = -a; far[c] -= n * a;
     }
-    if (far[0] * far[0] + far[1] * far[1] + far[2] * far[2] > TOP * TOP) { for (int c = 0; c < 3; c++) { far[c] = was[c]; far[3 + c] = 0.0f; } B[15] = 1.0f; }
+    if (far[0] * far[0] + far[1] * far[1] + far[2] * far[2] > TOP * TOP) { for (int c = 0; c < 3; c++) { far[c] = was[c]; far[3 + c] = 0.0f; } B[B_FAST] = 1.0f; }
 }
 
 // ---------------------------------------------------------------- on the GPU

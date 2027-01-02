@@ -187,7 +187,7 @@ def reach(designs, medium, b, cells=CELLS, frames=20, beats=2.0, damp=1.5):
     T = np.array([m["period"] for m in M])
     for i, D in enumerate(designs):
         if D.turn:
-            B.bodies[i, 6] = 2 * np.pi * D.turn / float(T[i])
+            B.bodies[i, m3.B_SPIN] = 2 * np.pi * D.turn / float(T[i])
     n = int(T.max() // frames)
     B.dry(int(T.max() * beats) - n * frames)
     out = np.zeros((len(designs), 2, 3))
@@ -342,6 +342,24 @@ def begin(name, best=False):
 
 # ---------------------------------------------------------------- the trial
 _made_once = None
+
+
+def switches(b=None):
+    """What was set from outside when a number was read: every environment variable the field code goes by that is set (those named DYTISCIDAE_..
+    and SURF3_..), and the compile-time names the kernel was built with (``b``: the backend; None where none is at hand).  Found here and
+    nowhere else, so that a switch that is added is in every result's record without anyone remembering it."""
+    env = {k: v for k, v in sorted(os.environ.items()) if k.startswith(("DYTISCIDAE_", "SURF3_"))}
+    return dict(env=env, defines=None if b is None else sorted(getattr(b, "defines", ())))
+
+
+def read_as(cells, tip=None, b=None, **own):
+    """How a number was read, to go with it (CLAUDE.md, measurement rule 10): the grid, the step, the rule of contact, the switches, and what
+    the reading has of its own.  The one place such a record is made (`tools/field_concerns.py check`)."""
+    out = dict(cells=float(cells), contact=CONTACT, switches=switches(b))
+    if tip is not None:
+        out["tip"] = float(tip)
+    out.update(own)
+    return out
 
 
 def made():
@@ -801,7 +819,7 @@ def whole_flown(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72
                           gone=np.array([g[0] for g in R.gone], np.float32), stood=np.array([g[0] for g in R.stood], np.float32),
                           **{f"{w}_{key}": v for w in ("one", "side") for key, v in (q.get("_" + w) or {}).items()}))
         q = {key: v for key, v in q.items() if not key.startswith("_")}
-        q.update(air=air, made=made(), read=dict(cells=float(cells), tip=float(tip), contact=CONTACT, settle=[float(least), float(most)], whole=True, **{key: FLOWN[key] for key in FLOWN}),
+        q.update(air=air, made=made(), read=read_as(cells, tip, b, settle=[float(least), float(most)], whole=True, **{key: FLOWN[key] for key in FLOWN}),
                  cost=dict(nodes=float(R.B.fl.cells()), steps=int(R.B.fl.steps), seconds=time.time() - t0))
         if say:
             print(f"{D0.name}: {q['cost']}", flush=True)
@@ -837,7 +855,7 @@ def whole_swum(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72,
         n = float(k - t["since"])
         swim = dict(read(R, 0, n, float(k), go), pace=R.pace(0, n, float(k), go).tolist(), told=t, each=kept(R, 0, k, go, pace=True))
         q = swum(R, [0], go, k, whole=True)[0]
-        q.update(held=held, swim=swim, made=made(), read=dict(cells=float(cells), tip=float(tip), contact=CONTACT, whole=True, settle={w: list(map(float, v)) for w, v in way.items()}, **SWUM),
+        q.update(held=held, swim=swim, made=made(), read=read_as(cells, tip, b, whole=True, settle={w: list(map(float, v)) for w, v in way.items()}, **SWUM),
                  cost=dict(nodes=float(R.B.fl.cells()), steps=int(R.B.fl.steps), seconds=time.time() - t0))
         if say:
             print(f"{D0.name}: {q['cost']}", flush=True)
@@ -932,7 +950,7 @@ def landed(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72, 72)
         cost = lambda: dict(nodes=float(R.B.fl.cells()), steps=int(R.B.fl.steps), seconds=time.time() - t0)
         if not fastest <= calm:
             out.append(dict(why=f"it has not come to rest on the floor after {k} beats with its drives asleep", crawl=None, walk=None, swerve=None, rested=None, calmed=fastest, lift=float(lift),
-                            made=made(), read=dict(cells=float(cells), tip=float(tip), contact=CONTACT, whole=True, **A), cost=cost()))
+                            made=made(), read=read_as(cells, tip, b, whole=True, **A), cost=cost()))
             if looks is not None:
                 looks(i, dict(kept_looks, units=np.array([dx, dt, rho], float), period=np.array([R.T[0]], float)))
             continue
@@ -1015,7 +1033,7 @@ def landed(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72, 72)
             q.update(q["flaps"][f"{best:+.2f}"], flap=best)
         q.setdefault("told", tolds)
         q.update(still=None if got["still"] is None else got["still"].tolist(), bore_still=bore["still"], tipped_still=tips["still"], lift=float(lift), rested=k, calmed=fastest, made=made(),
-                 read=dict(cells=float(cells), tip=float(tip), contact=CONTACT, whole=True, **dict(A, flaps=list(flaps))), cost=cost())
+                 read=read_as(cells, tip, b, whole=True, **dict(A, flaps=list(flaps))), cost=cost())
         q.setdefault("why", None)
         if looks is not None:
             looks(i, dict(kept_looks, units=np.array([dx, dt, rho], float), period=np.array([R.T[0]], float)))
@@ -1169,7 +1187,7 @@ def apart(designs, b, cells=CELLS, tip=TIP, room=0.08, grow=((16, 16), (72, 72))
         def turning(arm):
             """[beat, 2]: roll and yaw about the centre of mass."""
             return (np.array(each[arm]["moment"]) - np.cross(centre, np.array(each[arm]["force"]))) @ lines.T
-        q = dict(up=up.tolist(), centre=centre.tolist(), inertia=about.tolist(), each=each, made=made(), read=dict(cells=float(cells), tip=float(tip), contact=CONTACT, **A))
+        q = dict(up=up.tolist(), centre=centre.tolist(), inertia=about.tolist(), each=each, made=made(), read=read_as(cells, tip, b, **A))
         for w in ("wider", "shifted"):
             k = int(A["least"])
             while True:
@@ -1222,7 +1240,7 @@ def trial(designs, b, cells=CELLS, tip=TIP, most=None, parts=("air", "water"), b
     beats = dict(BEATS, **(beats or {}))
     # every design's numbers carry what they were read over: a number of one reading is not held against one of another unawares
     # (an archive's lift of beats 1.5 to 3 was taken for one of beats 7 and 8: PREREG_ATTITUDE3.md, 2026-12-26)
-    T = [dict(weight=weight(D), wings=wings(D), made=made(), read=dict(cells=float(cells), tip=float(tip), contact=CONTACT, told=TOLD, beats={k: list(map(float, v)) for k, v in beats.items()}, settle={k: list(map(float, v)) for k, v in (settle or {}).items()})) for D in designs]
+    T = [dict(weight=weight(D), wings=wings(D), made=made(), read=read_as(cells, tip, b, told=TOLD, beats={k: list(map(float, v)) for k, v in beats.items()}, settle={k: list(map(float, v)) for k, v in (settle or {}).items()})) for D in designs]
     runs = {}
     for medium in parts:
         if medium == "cross":

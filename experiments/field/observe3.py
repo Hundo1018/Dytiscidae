@@ -465,7 +465,7 @@ def dry_many(designs, medium, lib, cells, beats=2.0, phases=PHASES, damp=1.5, ti
     B = m3.Batch([dict(tiles=(1, 1, 1))], [dict(sheets=m["sheets"], kind="half-turn" if "half-turn" in m["kind"] else "open") for m in M], nu=0.01, backend=lib, sponge=0, axis=0)
     for i, D in enumerate(designs):
         if D.turn:
-            B.bodies[i, 6] = 2 * np.pi * D.turn / T
+            B.bodies[i, m3.B_SPIN] = 2 * np.pi * D.turn / T
     B.dry(int(T * beats) - T)
     every = max(1, T // (2 * phases))
     acc, count = None, np.zeros(phases)
@@ -1328,7 +1328,7 @@ def growing(G, x0, cells=12.0, rounds=4, each=6, seed=0, beats=None, free=None, 
     lo, share, hi = SHARES
     rows, runs, picks = [], 0, []
     done = lambda: dict(name=G.name, cells=cells, rounds=rows, x=x.tolist(), free=free, picks=np.array(picks), runs=runs, tally={f"{a} {w}": v for (a, w), v in tally.items()},
-                        read=dict(cells=cells, beats=no_swim(beats), made=t3.made(), lots=int(lots), contact=t3.CONTACT))
+                        read=t3.read_as(cells, None, None, beats=no_swim(beats), made=t3.made(), lots=int(lots)))
     sent = yield [G.make(x, free)]
     if sent is None:
         return done()
