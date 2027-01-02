@@ -59,7 +59,7 @@ def slots():
     out = []
     for f in ("flow3.h", "cross3.h"):
         for i, line in enumerate((FIELD / f).read_text().splitlines(), 1):
-            if re.search(r"\bB\[\d+\](?!\[)", line.partition("//")[0]) and not re.search(r"\b(int|float) [^;]*\bB\[\d+\]", line):
+            if re.search(r"\bB\[\d+\](?!\[)", line.partition("//")[0]) and not re.search(r"\b(?:int|float)\s+(?:[A-Za-z_]\w*(?:\[[^\]]*\])*\s*,\s*)*B\[\d+\]", line):      # (but not where an array called B is declared)
                 out.append((f, i))
     for m in MODULES:
         if m != "surf3":                                            # (its tank's bodies are another array, with a layout of its own)
