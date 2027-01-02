@@ -680,7 +680,9 @@ def test_a_swimmer_that_takes_no_notice_reads_nothing_and_one_that_is_told_does(
     told, there, after = swim(1.0)
     v = told["paces"]
     check("one that is told to beat wider and narrower goes faster after the one than after the other, from the same state", told["faster"] > 0 and v["faster"][1] != v["faster"][2], f"{v['faster'][1]:.4f} and {v['faster'][2]:.4f} m/s from {v['faster'][0]:.4f}; {told['faster']:.2e} g")
-    check("and with its flaps' middle shifted either way it goes to either side", told["veer"] > 0 and v["veer"][1] * v["veer"][2] < 0, f"{v['veer'][1]:+.4f} and {v['veer'][2]:+.4f} m/s across; {told['veer']:.2e} g")
+    null = deaf["paces"]["veer"][1]                                 # (what it goes across told nothing, from the same state: a wing whose stroke plane leans, as its source has it, goes across by itself)
+    check("and with its flaps' middle shifted either way it goes to either side of where it goes told nothing", told["veer"] > 0 and (v["veer"][1] - null) * (v["veer"][2] - null) < 0,
+          f"{v['veer'][1]:+.4f} and {v['veer'][2]:+.4f} m/s across, {null:+.4f} told nothing; {told['veer']:.2e} g")
     check("the run is left where it stood before anything was told", there[0] == after[0] and np.array_equal(there[1], after[1]))
     still = N(B=N(fl=N(steps=0), ask=lambda *a: None), own=lambda d, k: int(100 * k), pace=lambda *a: np.zeros(3), span=lambda *a: [], mark=lambda: N(back=lambda: None), to=lambda *a: None, jobs=[(D, "water")], cells=cells, T=np.array([100.0]))
     q = t3.swum(still, [0], 0, 1)[0]
